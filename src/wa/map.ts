@@ -37,29 +37,55 @@ export function chatToSummary(c: any): ChatSummary {
   };
 }
 
+export const BOT_PENDING_TTL_MS = 15_000;
+const MAX_IDS = 2000;
+
+/** Parte do que identifica uma mensagem enviada (para casar com o envio pendente do bot). */
+export interface SentSignature { body?: string; caption?: string; filename?: string }
+export interface SendExpectation { text?: string; attachmentName?: string }
+
+/** `true_5531@c.us_ABC` e `ABC` viram a mesma chave. */
+const idKey = (id: string) => id.split('_').pop() ?? id;
+
 /**
  * Distingue mensagens enviadas pelo bot das digitadas por uma pessoa.
- * O evento da mensagem pode chegar antes de o envio devolver o id; por isso, enquanto
- * há envio pendente naquela conversa, uma mensagem nossa nova é tratada como do bot.
+ * O evento da mensagem pode chegar antes de o envio devolver o id. Por isso cada envio pendente
+ * reserva UMA mensagem nossa daquela conversa com o mesmo conteúdo (texto ou nome do arquivo),
+ * e a reserva expira após o TTL. Nada além disso é tratado como do bot.
  */
-export function createBotTracker() {
+export function createBotTracker(now: () => number = Date.now) {
   const ids = new Set<string>();
-  const pending = new Map<string, number>();
+  const pending = new Set<{ chatId: string; expect: SendExpectation; expires: number }>();
+  const remember = (id: string) => {
+    ids.add(idKey(id));
+    if (ids.size > MAX_IDS) ids.delete(ids.values().next().value as string);
+  };
+  const purge = () => {
+    const t = now();
+    for (const p of pending) if (p.expires <= t) pending.delete(p);
+  };
+  const matches = (e: SendExpectation, sig: SentSignature) =>
+    e.attachmentName !== undefined
+      ? sig.filename === e.attachmentName || (!!e.text && sig.caption === e.text)
+      : e.text !== undefined && sig.body === e.text;
   return {
-    begin(chatId: string): (msgId: string | undefined) => void {
-      pending.set(chatId, (pending.get(chatId) ?? 0) + 1);
+    begin(chatId: string, expect: SendExpectation): (msgId: string | undefined) => void {
+      const entry = { chatId, expect, expires: now() + BOT_PENDING_TTL_MS };
+      pending.add(entry);
       return (msgId) => {
-        if (msgId) ids.add(msgId);
-        const n = (pending.get(chatId) ?? 1) - 1;
-        if (n > 0) pending.set(chatId, n);
-        else pending.delete(chatId);
+        pending.delete(entry);
+        if (msgId) remember(msgId);
       };
     },
-    isBot(msgId: string, chatId: string): boolean {
-      if (ids.has(msgId)) return true;
-      if ((pending.get(chatId) ?? 0) > 0) {
-        ids.add(msgId);
-        return true;
+    isBot(msgId: string, chatId: string, sig: SentSignature = {}): boolean {
+      if (ids.has(idKey(msgId))) return true;
+      purge();
+      for (const p of pending) {
+        if (p.chatId === chatId && matches(p.expect, sig)) {
+          pending.delete(p);
+          remember(msgId);
+          return true;
+        }
       }
       return false;
     },

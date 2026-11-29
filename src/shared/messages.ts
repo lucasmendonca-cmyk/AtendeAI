@@ -66,3 +66,6 @@ export interface WaResult {
 
 /** Comando sem o `reqId` (a ponte coloca o seu). */
 export type WaCommandInput = WaCommand extends infer C ? (C extends unknown ? Omit<C, 'reqId'> : never) : never;
+
+/** Mensagem do painel (iframe) ao content script, sem resposta: pede o reenvio de wa:ready/wa:me. */
+export type PanelHello = { t: 'panel:hello' };

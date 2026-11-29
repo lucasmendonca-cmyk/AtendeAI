@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { chatToSummary, createBotTracker, msgToInbound, numberOf } from '../../src/wa/map';
+import { BOT_PENDING_TTL_MS, chatToSummary, createBotTracker, msgToInbound, numberOf } from '../../src/wa/map';
 
 const msg = (o: any = {}) => ({
   id: { _serialized: 'ID1', fromMe: false, remote: { _serialized: '5531@c.us' } },
@@ -37,25 +37,49 @@ describe('numberOf', () => {
 });
 
 describe('createBotTracker', () => {
-  test('id registrado ao terminar o envio é do bot', () => {
+  test('id devolvido pelo envio (com ou sem prefixo) é do bot', () => {
     const t = createBotTracker();
-    const done = t.begin('c1');
+    t.begin('c1', { text: 'oi' })('true_5531@c.us_M1');
+    expect(t.isBot('M1', 'c1')).toBe(true);
+    expect(t.isBot('M2', 'c1', { body: 'oi' })).toBe(false);
+  });
+  test('mensagem do bot que chega antes do retorno do envio é do bot (uma vez só)', () => {
+    const t = createBotTracker();
+    const done = t.begin('c1', { text: 'oi' });
+    expect(t.isBot('m1', 'c1', { body: 'oi' })).toBe(true);
+    expect(t.isBot('m2', 'c1', { body: 'oi' })).toBe(false);
     done('m1');
     expect(t.isBot('m1', 'c1')).toBe(true);
-    expect(t.isBot('m2', 'c1')).toBe(false);
   });
-  test('evento que chega antes do retorno do envio também é do bot', () => {
+  test('mensagem humana durante o envio pendente não é do bot', () => {
     const t = createBotTracker();
-    const done = t.begin('c1');
-    expect(t.isBot('m1', 'c1')).toBe(true);
-    done('m1');
-    expect(t.isBot('m1', 'c1')).toBe(true);
-    expect(t.isBot('m9', 'c1')).toBe(false);
+    t.begin('c1', { text: 'resposta do bot' });
+    expect(t.isBot('h1', 'c1', { body: 'digitei isto' })).toBe(false);
+    expect(t.isBot('h2', 'outra', { body: 'resposta do bot' })).toBe(false);
+    expect(t.isBot('b1', 'c1', { body: 'resposta do bot' })).toBe(true);
   });
-  test('envio que falhou libera o pendente', () => {
+  test('anexo casa pelo nome do arquivo', () => {
     const t = createBotTracker();
-    const done = t.begin('c1');
-    done(undefined);
-    expect(t.isBot('m1', 'c1')).toBe(false);
+    t.begin('c1', { attachmentName: 'tabela.pdf' });
+    expect(t.isBot('x', 'c1', { body: 'base64...' })).toBe(false);
+    expect(t.isBot('y', 'c1', { filename: 'tabela.pdf' })).toBe(true);
+  });
+  test('envio travado expira após o TTL', () => {
+    let now = 0;
+    const t = createBotTracker(() => now);
+    t.begin('c1', { text: 'oi' });
+    now = BOT_PENDING_TTL_MS + 1;
+    expect(t.isBot('h1', 'c1', { body: 'oi' })).toBe(false);
+  });
+  test('falha no envio libera a reserva', () => {
+    const t = createBotTracker();
+    t.begin('c1', { text: 'oi' })(undefined);
+    expect(t.isBot('h1', 'c1', { body: 'oi' })).toBe(false);
+  });
+  test('guarda no máximo 2000 ids (descarta os mais antigos)', () => {
+    const t = createBotTracker();
+    for (let i = 0; i < 2001; i++) t.begin('c', { text: 'x' })(`id${i}`);
+    expect(t.isBot('id0', 'c')).toBe(false);
+    expect(t.isBot('id2000', 'c')).toBe(true);
   });
 });

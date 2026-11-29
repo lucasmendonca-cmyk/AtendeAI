@@ -18,13 +18,27 @@ export function createPanelRelay({ win, iframe, extensionId, bridge }: PanelRela
   const origin = `chrome-extension://${extensionId}`;
   const toPanel = (payload: object) => iframe.contentWindow?.postMessage(payload, origin);
 
-  const offEvents = bridge.onEvent((e: WaEvent) => toPanel(e));
+  // wa:ready e wa:me só acontecem uma vez; guardamos para o iframe que carregar depois (ou recarregar).
+  let ready: WaEvent | null = null;
+  let me: WaEvent | null = null;
+  const replay = () => {
+    if (ready) toPanel(ready);
+    if (me) toPanel(me);
+  };
+  const offEvents = bridge.onEvent((e: WaEvent) => {
+    if (e.t === 'wa:ready') ready = e;
+    else if (e.t === 'wa:me') me = e;
+    toPanel(e);
+  });
+  iframe.addEventListener('load', replay);
 
   const onMessage = (ev: MessageEvent) => {
     if (ev.origin !== origin) return;
     if (!iframe.contentWindow || ev.source !== iframe.contentWindow) return;
     const d = ev.data as { t?: unknown; reqId?: unknown } | null;
-    if (!d || typeof d !== 'object' || typeof d.t !== 'string' || !ALLOWED.has(d.t)) return;
+    if (!d || typeof d !== 'object' || typeof d.t !== 'string') return;
+    if (d.t === 'panel:hello') return replay();
+    if (!ALLOWED.has(d.t)) return;
     const { reqId, ...cmd } = d as { reqId?: string } & Record<string, unknown>;
     void bridge.send(cmd as unknown as WaCommandInput).then((res) => {
       if (typeof reqId === 'string') toPanel({ t: 'wa:result', reqId, ...res });
@@ -35,6 +49,7 @@ export function createPanelRelay({ win, iframe, extensionId, bridge }: PanelRela
   return {
     dispose() {
       offEvents();
+      iframe.removeEventListener('load', replay);
       win.removeEventListener('message', onMessage);
     },
   };

@@ -14,23 +14,38 @@ function emit(e: WaEvent | WaResult) {
   window.postMessage({ __atendeai: NONCE, ...e }, location.origin);
 }
 
+const SEND_TIMEOUT_MS = 30_000;
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const t = new Promise<never>((_, rej) => (timer = setTimeout(() => rej(new Error('timeout')), ms)));
+  return Promise.race([p, t]).finally(() => clearTimeout(timer));
+}
+
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 200);
 
 async function run(cmd: WaCommand): Promise<void> {
   switch (cmd.t) {
     case 'wa:send': {
-      const done = tracker.begin(cmd.chatId);
+      const text = cmd.text?.trim() ? cmd.text : undefined;
+      if (!text && !cmd.attachment) {
+        emit({ t: 'wa:result', reqId: cmd.reqId, ok: false, error: 'nada para enviar' });
+        return;
+      }
+      const done = tracker.begin(cmd.chatId, { text, attachmentName: cmd.attachment?.name });
       let msgId: string | undefined;
       try {
-        const r = cmd.attachment
-          ? await WPP.chat.sendFileMessage(cmd.chatId, cmd.attachment.dataUrl, {
+        const r = await withTimeout(
+          cmd.attachment
+          ? WPP.chat.sendFileMessage(cmd.chatId, cmd.attachment.dataUrl, {
               type: 'auto-detect',
               filename: cmd.attachment.name,
               mimetype: cmd.attachment.mime,
               caption: cmd.text,
               createChat: true,
             })
-          : await WPP.chat.sendTextMessage(cmd.chatId, cmd.text ?? '', { createChat: true });
+          : WPP.chat.sendTextMessage(cmd.chatId, text ?? '', { createChat: true }),
+          SEND_TIMEOUT_MS,
+        );
         msgId = r.id;
       } finally {
         done(msgId);
@@ -71,7 +86,7 @@ function start() {
   WPP.on('chat.new_message', (m) => {
     const msg = msgToInbound(m);
     if (!msg.id || msg.isStatus) return;
-    if (msg.fromMe) emit({ t: 'wa:outgoing', chatId: msg.chatId, msgId: msg.id, fromBot: tracker.isBot(msg.id, msg.chatId) });
+    if (msg.fromMe) emit({ t: 'wa:outgoing', chatId: msg.chatId, msgId: msg.id, fromBot: tracker.isBot(msg.id, msg.chatId, { body: msg.body, caption: (m as any).caption, filename: (m as any).filename }) });
     else emit({ t: 'wa:message', msg });
   });
   emit({ t: 'wa:ready' });

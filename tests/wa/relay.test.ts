@@ -59,6 +59,22 @@ describe('createPanelRelay', () => {
     t.relay.dispose();
   });
 
+  test('reenvia wa:ready e wa:me quando o iframe carrega e quando o painel diz olá', () => {
+    const t = setup();
+    t.emit({ t: 'wa:ready' });
+    t.emit({ t: 'wa:me', number: '5531' });
+    t.postToPanel.mockClear();
+    t.iframe.dispatchEvent(new Event('load'));
+    expect(t.postToPanel.mock.calls).toEqual([[{ t: 'wa:ready' }, ORIGIN], [{ t: 'wa:me', number: '5531' }, ORIGIN]]);
+    t.postToPanel.mockClear();
+    t.fromPanel({ t: 'panel:hello' });
+    expect(t.postToPanel).toHaveBeenCalledTimes(2);
+    t.postToPanel.mockClear();
+    t.fromPanel({ t: 'panel:hello' }, { origin: 'https://evil.example' });
+    expect(t.postToPanel).not.toHaveBeenCalled();
+    t.relay.dispose();
+  });
+
   test('dispose para de ouvir', async () => {
     const t = setup();
     t.relay.dispose();
