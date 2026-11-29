@@ -38,7 +38,7 @@ describe('licença compatível com o gerador', () => {
     const reason = async (c: string, o: object = {}) => { const r = await validateLicense(c, { ...base, ...o }); return r.ok ? 'ok' : r.reason; };
     expect(await reason(issue({ product: 'imobdesk' }))).toBe('produto');
     const ok = issue({ expires: '2026-12-10' });
-    expect(await reason(ok.slice(0, -2) + 'AA')).toBe('assinatura');
+    expect(await reason(ok.slice(0, -2) + (ok.endsWith('AA') ? 'BB' : 'AA'))).toBe('assinatura');
     expect(await reason(ok, { now: new Date(2026, 11, 11) })).toBe('vencida');
     expect(await reason(ok, { now: new Date(2026, 11, 1), lastSeen: '2026-12-05' })).toBe('relogio');
     expect(await reason('lixo')).toBe('formato');
