@@ -19,6 +19,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "autoprefixer": "^10.7.1",
     "esbuild": "^0.28.2",
+    "fake-indexeddb": "^6.2.8",
     "jsdom": "^31.0.1",
     "postcss": "^8.5.34",
     "react": "^19.3.1",
@@ -31,6 +32,7 @@
   "dependencies": {
     "@noble/ed25519": "^3.2.0",
     "@noble/hashes": "^2.4.0",
+    "dexie": "^4.4.7",
     "fflate": "^0.8.3"
   },
   "engines": {

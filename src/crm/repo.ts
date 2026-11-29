@@ -1,0 +1,93 @@
+import { db } from './db';
+import { newId, nowIso } from '../shared/ids';
+import type { Lead, Note, QuickReply, Stage } from '../shared/types';
+
+function leadDefaults(id: string): Lead {
+  return {
+    id, phone: '', name: '', ownerId: null, provisional: false, stage: 'novo', tags: [],
+    botActive: false, lastInboundAt: null, lastOutboundAt: null, firstResponseMs: null,
+    history: [], noAutomation: false, followupAttempts: 0, followupLastAt: null,
+  };
+}
+
+export async function upsertLead(p: Partial<Lead> & { id: string }): Promise<Lead> {
+  return db.transaction('rw', db.leads, async () => {
+    const cur = await db.leads.get(p.id);
+    const defined = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined));
+    const next = { ...(cur ?? leadDefaults(p.id)), ...defined } as Lead;
+    await db.leads.put(next);
+    return next;
+  });
+}
+
+export async function setStage(leadId: string, stage: Stage): Promise<void> {
+  await db.transaction('rw', db.leads, async () => {
+    const l = await db.leads.get(leadId);
+    if (!l || l.stage === stage) return;
+    l.history = [...l.history, { at: nowIso(), type: 'etapa', from: l.stage, to: stage }];
+    l.stage = stage;
+    await db.leads.put(l);
+  });
+}
+
+export async function addTag(leadId: string, tag: string): Promise<void> {
+  const name = tag.trim();
+  if (!name) return;
+  await db.transaction('rw', db.leads, db.tags, async () => {
+    await db.tags.put({ name });
+    const l = await db.leads.get(leadId);
+    if (l && !l.tags.includes(name)) await db.leads.put({ ...l, tags: [...l.tags, name] });
+  });
+}
+
+export async function removeTag(leadId: string, tag: string): Promise<void> {
+  await db.transaction('rw', db.leads, async () => {
+    const l = await db.leads.get(leadId);
+    if (l && l.tags.includes(tag)) await db.leads.put({ ...l, tags: l.tags.filter(t => t !== tag) });
+  });
+}
+
+export async function listLeads(
+  f: { ownerId?: string | null; stage?: Stage; tag?: string; search?: string } = {},
+): Promise<Lead[]> {
+  let rows = f.tag !== undefined ? await db.leads.where('tags').equals(f.tag).toArray() : await db.leads.toArray();
+  if (f.ownerId !== undefined) rows = rows.filter(l => l.ownerId === f.ownerId);
+  if (f.stage) rows = rows.filter(l => l.stage === f.stage);
+  const q = f.search?.trim().toLowerCase();
+  if (q) rows = rows.filter(l => l.name.toLowerCase().includes(q) || l.phone.includes(q));
+  return rows;
+}
+
+export async function addNote(leadId: string, text: string): Promise<Note> {
+  const n: Note = { id: newId(), leadId, text, at: nowIso() };
+  await db.notes.add(n);
+  return n;
+}
+
+export async function listNotes(leadId: string): Promise<Note[]> {
+  const rows = await db.notes.where('leadId').equals(leadId).toArray();
+  return rows.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+export async function deleteNote(id: string): Promise<void> {
+  await db.notes.delete(id);
+}
+
+export async function saveQuickReply(q: QuickReply): Promise<void> {
+  await db.quickReplies.put(q);
+}
+
+export async function deleteQuickReply(id: string): Promise<void> {
+  await db.quickReplies.delete(id);
+}
+
+export async function listQuickReplies(): Promise<QuickReply[]> {
+  return db.quickReplies.orderBy('order').toArray();
+}
+
+const normShortcut = (s: string) => s.trim().replace(/^\//, '').toLowerCase();
+
+export async function findByShortcut(s: string): Promise<QuickReply | undefined> {
+  const k = normShortcut(s);
+  return (await db.quickReplies.toArray()).find(q => normShortcut(q.shortcut) === k);
+}
