@@ -35,6 +35,7 @@ export function sendRuntime<T extends RuntimeMsg>(m: T): Promise<RuntimeReply<T>
 /** Eventos da página do WhatsApp Web (mundo MAIN) para o content script. */
 export type WaEvent =
   | { t: 'wa:ready' }
+  | { t: 'wa:me'; number: string }
   | { t: 'wa:message'; msg: InboundMsg }
   | { t: 'wa:outgoing'; chatId: string; msgId: string; fromBot: boolean }
   | { t: 'wa:chats'; chats: ChatSummary[] };
@@ -49,5 +50,19 @@ export type WaCommand =
       attachment?: { name: string; mime: string; dataUrl: string };
     }
   | { t: 'wa:listChats'; reqId: string }
+  | { t: 'wa:activeChat'; reqId: string }
   | { t: 'wa:typing'; chatId: string; on: boolean }
   | { t: 'wa:openChat'; chatId: string };
+
+/** Resposta da página a um comando com `reqId`. */
+export interface WaResult {
+  t: 'wa:result';
+  reqId: string;
+  ok: boolean;
+  msgId?: string;
+  chatId?: string;
+  error?: string;
+}
+
+/** Comando sem o `reqId` (a ponte coloca o seu). */
+export type WaCommandInput = WaCommand extends infer C ? (C extends unknown ? Omit<C, 'reqId'> : never) : never;
