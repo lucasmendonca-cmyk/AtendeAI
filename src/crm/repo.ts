@@ -91,3 +91,7 @@ export async function findByShortcut(s: string): Promise<QuickReply | undefined>
   const k = normShortcut(s);
   return (await db.quickReplies.toArray()).find(q => normShortcut(q.shortcut) === k);
 }
+
+export async function getLead(id: string): Promise<Lead | undefined> {
+  return db.leads.get(id);
+}

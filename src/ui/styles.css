@@ -1,0 +1,6 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { --aa-primary: #5B8DEF; --aa-accent: #7FD1B9; --aa-bg: #F7F9FC; --aa-text: #1F2937; }
+body { margin: 0; background: var(--aa-bg); color: var(--aa-text); font: 14px/1.4 system-ui, sans-serif; }
