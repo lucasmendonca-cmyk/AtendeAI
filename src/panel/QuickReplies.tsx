@@ -21,11 +21,15 @@ export function QuickReplies({ wa, chatId, list, onChanged }: Props) {
   const [input, setInput] = useState('');
   const [editing, setEditing] = useState<QuickReply | 'new' | null>(null);
   const [msg, setMsg] = useState('');
+  const [sending, setSending] = useState(false);
 
   const run = async (q: QuickReply) => {
+    if (sending) return;
     if (!chatId) return setMsg('Abra uma conversa no WhatsApp primeiro.');
     setMsg('Enviando...');
+    setSending(true);
     const r = await sendReply(wa, chatId, q);
+    setSending(false);
     setMsg(r.ok ? 'Enviado.' : 'Não foi possível enviar. Tente de novo.');
   };
 
@@ -54,7 +58,7 @@ export function QuickReplies({ wa, chatId, list, onChanged }: Props) {
               <div className="flex items-center justify-between gap-2">
                 <strong className="text-sm">{q.shortcut}</strong>
                 <span className="flex gap-1">
-                  <Button onClick={() => void run(q)} disabled={!chatId}>Enviar</Button>
+                  <Button onClick={() => void run(q)} disabled={!chatId || sending}>Enviar</Button>
                   <Button variant="ghost" onClick={() => setEditing(q)}>Editar</Button>
                   <Button variant="danger" aria-label={`Excluir ${q.shortcut}`} onClick={async () => { await deleteQuickReply(q.id); onChanged(); }}>Excluir</Button>
                 </span>

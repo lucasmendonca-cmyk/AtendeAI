@@ -85,7 +85,7 @@ export async function listQuickReplies(): Promise<QuickReply[]> {
   return db.quickReplies.orderBy('order').toArray();
 }
 
-const normShortcut = (s: string) => s.trim().replace(/^\//, '').toLowerCase();
+export const normShortcut = (s: string) => s.trim().replace(/^\//, '').toLowerCase();
 
 export async function findByShortcut(s: string): Promise<QuickReply | undefined> {
   const k = normShortcut(s);
@@ -94,4 +94,12 @@ export async function findByShortcut(s: string): Promise<QuickReply | undefined>
 
 export async function getLead(id: string): Promise<Lead | undefined> {
   return db.leads.get(id);
+}
+
+/** Cria o contato na primeira ação (etiqueta, etapa, nota) e completa o nome se estava vazio. */
+export async function ensureLead(chatId: string, name: string): Promise<Lead> {
+  const cur = await db.leads.get(chatId);
+  if (!cur) return upsertLead({ id: chatId, phone: chatId.split('@')[0], name });
+  if (!cur.name && name) return upsertLead({ id: chatId, name });
+  return cur;
 }

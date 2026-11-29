@@ -22,6 +22,7 @@ export function QuickReplyEditor({ wa, chatId, order, initial, onSaved, onCancel
   const [text, setText] = useState(initial?.text ?? '');
   const [attachments, setAttachments] = useState<Attachment[]>(initial?.attachments ?? []);
   const [msg, setMsg] = useState('');
+  const [sending, setSending] = useState(false);
 
   const draft = (): QuickReply => {
     const s = shortcut.trim().replace(/^\/+/, '');
@@ -44,9 +45,11 @@ export function QuickReplyEditor({ wa, chatId, order, initial, onSaved, onCancel
   };
 
   const send = async () => {
-    if (!chatId) return;
+    if (!chatId || sending) return;
     setMsg('Enviando...');
+    setSending(true);
     const r = await sendReply(wa, chatId, draft());
+    setSending(false);
     setMsg(r.ok ? 'Enviado.' : 'Não foi possível enviar. Tente de novo.');
   };
 
@@ -75,7 +78,7 @@ export function QuickReplyEditor({ wa, chatId, order, initial, onSaved, onCancel
       )}
       <div className="flex gap-2">
         <Button onClick={save}>Salvar</Button>
-        <Button variant="ghost" onClick={send} disabled={!chatId} title={chatId ? undefined : 'Abra uma conversa para enviar'}>Enviar</Button>
+        <Button variant="ghost" onClick={send} disabled={!chatId || sending} title={chatId ? undefined : 'Abra uma conversa para enviar'}>Enviar</Button>
         {onCancel && <Button variant="ghost" onClick={onCancel}>Fechar</Button>}
       </div>
       {msg && <p role="status" className="text-xs text-gray-600">{msg}</p>}

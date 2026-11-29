@@ -65,7 +65,10 @@ export function createWaClient({ parent = window.parent, win = window, timeoutMs
   };
 }
 
-/** Um cliente por painel; encerra quando o componente sai. */
+/**
+ * Um cliente por painel; encerra quando o componente sai.
+ * Não use <StrictMode> no painel: ele desmonta e remonta o componente, e o cliente já encerrado seria reaproveitado.
+ */
 export function useWa(): WaClient {
   const [client] = useState(() => createWaClient());
   useEffect(() => () => client.dispose(), [client]);

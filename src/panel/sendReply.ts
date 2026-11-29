@@ -1,7 +1,7 @@
 import type { WaClient } from './useWa';
 import type { QuickReply } from '../shared/types';
 
-const normShortcut = (s: string) => s.trim().replace(/^\//, '').toLowerCase();
+import { normShortcut } from '../crm/repo';
 
 /** O texto termina em `/xxx` e `xxx` bate exatamente com o atalho de uma resposta. */
 export function expandShortcut(input: string, list: QuickReply[]): QuickReply | null {

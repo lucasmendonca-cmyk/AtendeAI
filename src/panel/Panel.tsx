@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { db } from '../crm/db';
-import { getLead, listLeads, listQuickReplies, upsertLead } from '../crm/repo';
+import { listLeads, listQuickReplies } from '../crm/repo';
 import { collectHwRaw } from '../license/hwid';
 import { computeStatus, type LicStatus } from '../license/status';
+import { logger } from '../shared/logger';
+import { isIndividualChat } from '../shared/ids';
+import { resolveActiveLead } from './activeLead';
 import { sendRuntime, type ChatSummary } from '../shared/messages';
 import type { Lead, QuickReply, Seller, Settings } from '../shared/types';
 import { Button } from '../ui/components/Button';
@@ -62,20 +65,32 @@ export function Panel() {
 
   useEffect(() => {
     void readPalette().then((p) => { setPalette(p); applyPalette(p); });
-    void readLicense().then(setStatus).catch(() => undefined);
     reloadLeads();
     reloadReplies();
   }, [reloadLeads, reloadReplies]);
 
+  // Licença: ao abrir, a cada 5 minutos e ao voltar para a janela.
+  useEffect(() => {
+    const check = () => { readLicense().then(setStatus).catch((e) => logger.error('Falha ao verificar a licença', { error: String(e) })); };
+    check();
+    const id = setInterval(check, 5 * 60_000);
+    window.addEventListener('focus', check);
+    return () => { clearInterval(id); window.removeEventListener('focus', check); };
+  }, []);
+
   // Conversas e eventos da página.
   useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const off = wa.onEvent((e) => {
       if (e.t === 'wa:chats') setChats(e.chats);
       else if (e.t === 'wa:ready') void wa.send({ t: 'wa:listChats' });
-      else if (e.t === 'wa:message') void wa.send({ t: 'wa:listChats' });
+      else if (e.t === 'wa:message') {
+        clearTimeout(timer);
+        timer = setTimeout(() => void wa.send({ t: 'wa:listChats' }), 1500);
+      }
     });
     void wa.send({ t: 'wa:listChats' });
-    return off;
+    return () => { off(); clearTimeout(timer); };
   }, [wa]);
 
   // O WhatsApp Web não avisa quando a conversa muda; consultamos de tempos em tempos.
@@ -91,13 +106,9 @@ export function Panel() {
   }, [wa]);
 
   const loadActiveLead = useCallback(async () => {
-    if (!activeChatId) return setActiveLead(null);
-    const known = await getLead(activeChatId);
-    if (known) return setActiveLead(known);
-    const chat = chats.find((c) => c.chatId === activeChatId);
-    setActiveLead(await upsertLead({ id: activeChatId, phone: activeChatId.split('@')[0], name: chat?.name ?? '' }));
-    reloadLeads();
-  }, [activeChatId, chats, reloadLeads]);
+    const name = chats.find((c) => c.chatId === activeChatId)?.name ?? '';
+    setActiveLead(await resolveActiveLead(activeChatId, name));
+  }, [activeChatId, chats]);
   useEffect(() => { void loadActiveLead(); }, [loadActiveLead]);
 
   const togglePalette = async () => {
@@ -126,11 +137,12 @@ export function Panel() {
       </nav>
       <main className="flex-1 overflow-auto">
         {tab === 'conversas' && (
-          <ChatList chats={chats} leads={leads} sellers={sellers} activeChatId={activeChatId}
+          <ChatList chats={chats.filter((c) => isIndividualChat(c.chatId))} leads={leads} sellers={sellers} activeChatId={activeChatId}
             onOpen={(chatId) => { void wa.send({ t: 'wa:openChat', chatId }); }} />
         )}
-        {tab === 'contato' && (activeLead
-          ? <LeadCard key={activeLead.id} lead={activeLead} onChanged={() => { void loadActiveLead(); reloadLeads(); }} />
+        {tab === 'contato' && (activeChatId && isIndividualChat(activeChatId)
+          ? <LeadCard key={activeChatId} chatId={activeChatId} name={chats.find((c) => c.chatId === activeChatId)?.name ?? ''}
+              lead={activeLead} onChanged={() => { void loadActiveLead(); reloadLeads(); }} />
           : <p className="p-6 text-center text-sm text-gray-500">Abra uma conversa no WhatsApp para ver o contato.</p>)}
         {tab === 'respostas' && <QuickReplies wa={wa} chatId={activeChatId} list={replies} onChanged={reloadReplies} />}
       </main>

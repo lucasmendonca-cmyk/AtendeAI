@@ -6,7 +6,10 @@ import { QuickReplyEditor } from '../../src/panel/QuickReplyEditor';
 import { createWaClient, WA_ORIGIN } from '../../src/panel/useWa';
 import type { QuickReply } from '../../src/shared/types';
 
-vi.mock('../../src/crm/repo', () => ({ saveQuickReply: vi.fn(async () => undefined) }));
+vi.mock('../../src/crm/repo', () => ({
+  saveQuickReply: vi.fn(async () => undefined),
+  normShortcut: (s: string) => s.trim().replace(/^\//, '').toLowerCase(),
+}));
 import { saveQuickReply } from '../../src/crm/repo';
 
 const qr = (shortcut: string): QuickReply => ({ id: '1', shortcut, text: 'R$', attachments: [], order: 0 });

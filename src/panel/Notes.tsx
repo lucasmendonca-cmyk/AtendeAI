@@ -4,15 +4,15 @@ import type { Note } from '../shared/types';
 import { Button } from '../ui/components/Button';
 
 /** Anotações locais da conversa: ficam só neste computador. */
-export function Notes({ leadId }: { leadId: string }) {
+export function Notes({ leadId, ensure }: { leadId: string | null; ensure: () => Promise<string> }) {
   const [notes, setNotes] = useState<Note[]>([]);
   const [text, setText] = useState('');
-  const load = useCallback(() => { void listNotes(leadId).then(setNotes); }, [leadId]);
+  const load = useCallback(() => { if (leadId) void listNotes(leadId).then(setNotes); else setNotes([]); }, [leadId]);
   useEffect(load, [load]);
 
   const add = async () => {
     if (!text.trim()) return;
-    await addNote(leadId, text.trim());
+    await addNote(leadId ?? await ensure(), text.trim());
     setText('');
     load();
   };
