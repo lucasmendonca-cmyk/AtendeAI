@@ -36,6 +36,33 @@ describe('numberOf', () => {
   });
 });
 
+describe('createBotTracker (ids e texto)', () => {
+  test('id de 1 para 1 casa com o id curto', () => {
+    const t = createBotTracker();
+    t.begin('c1', { text: 'a' })('true_5531@c.us_ABC');
+    expect(t.isBot('false_5531@c.us_ABC', 'c1')).toBe(true);
+    expect(t.isBot('true_5531@c.us_XYZ', 'c1')).toBe(false);
+  });
+  test('ids de grupo com participante não colidem', () => {
+    const t = createBotTracker();
+    t.begin('g@g.us', { text: 'a' })('true_g@g.us_AAA_5599@c.us');
+    expect(t.isBot('true_g@g.us_AAA_5599@c.us', 'g@g.us')).toBe(true);
+    expect(t.isBot('true_g@g.us_BBB_5599@c.us', 'g@g.us')).toBe(false);
+    expect(t.isBot('false_g@g.us_CCC_5599@c.us', 'g@g.us')).toBe(false);
+  });
+  test('compara texto sem espaços nas pontas', () => {
+    const t = createBotTracker();
+    t.begin('c1', { text: 'oi  ' });
+    expect(t.isBot('m1', 'c1', { body: ' oi' })).toBe(true);
+  });
+  test('envio que termina depois do tempo limite ainda registra o id', () => {
+    const t = createBotTracker();
+    t.begin('c1', { text: 'oi' })(undefined); // estourou
+    t.record('true_c1_LATE');
+    expect(t.isBot('LATE', 'c1')).toBe(true);
+  });
+});
+
 describe('createBotTracker', () => {
   test('id devolvido pelo envio (com ou sem prefixo) é do bot', () => {
     const t = createBotTracker();

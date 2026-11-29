@@ -34,8 +34,7 @@ async function run(cmd: WaCommand): Promise<void> {
       const done = tracker.begin(cmd.chatId, { text, attachmentName: cmd.attachment?.name });
       let msgId: string | undefined;
       try {
-        const r = await withTimeout(
-          cmd.attachment
+        const sending = cmd.attachment
           ? WPP.chat.sendFileMessage(cmd.chatId, cmd.attachment.dataUrl, {
               type: 'auto-detect',
               filename: cmd.attachment.name,
@@ -43,9 +42,10 @@ async function run(cmd: WaCommand): Promise<void> {
               caption: cmd.text,
               createChat: true,
             })
-          : WPP.chat.sendTextMessage(cmd.chatId, text ?? '', { createChat: true }),
-          SEND_TIMEOUT_MS,
-        );
+          : WPP.chat.sendTextMessage(cmd.chatId, text ?? '', { createChat: true });
+        // Se estourar o tempo mas o envio terminar depois, o id ainda é registrado como do bot.
+        sending.then((x) => tracker.record(x.id), () => {});
+        const r = await withTimeout(sending, SEND_TIMEOUT_MS);
         msgId = r.id;
       } finally {
         done(msgId);
