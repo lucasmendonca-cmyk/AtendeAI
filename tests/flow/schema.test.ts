@@ -91,7 +91,8 @@ describe('validateFlow', () => {
   });
 });
 
-test('profundidade de menu vale para o pior caminho simples (sem memo errado)', () => {
+// O nível de um menu é o MENOR número de menus até ele: D é alcançável por S->A->C->D (3 menus), então é aceito.
+test('nível de menu usa o caminho mais curto (S/A/B/C/D aceito)', () => {
   const m = (id: string, ...nexts: string[]): Block => ({
     id, position: pos, type: 'menu', text: 't',
     options: nexts.map((n, i) => ({ key: String(i + 1), label: n, keywords: [], next: n })),
@@ -105,8 +106,28 @@ test('profundidade de menu vale para o pior caminho simples (sem memo errado)', 
     ],
   };
   const r = validateFlow(f) as any;
-  expect(r.ok).toBe(false);
-  expect(r.errors[0].code).toBe('menu_profundo');
+  expect(r.ok).toBe(true);
+});
+
+test('voltar ao menu não aumenta o nível', () => {
+  const f = structuredClone(menuChain(3));
+  (f.blocks[2] as any).options.push({ key: '2', label: 'Voltar', keywords: [], next: 'm1' });
+  expect(validateFlow(f).ok).toBe(true);
+});
+
+test('cadeia longa de condições que se juntam valida rápido', () => {
+  const blocks: Block[] = [
+    { id: 'm', position: pos, type: 'menu', text: 't', options: [{ key: '1', label: 'a', keywords: [], next: 'c0' }] },
+  ];
+  for (let i = 0; i < 100; i++) {
+    const nx = i === 99 ? 'fim' : `c${i + 1}`;
+    blocks.push({ id: `c${i}`, position: pos, type: 'condicao', variable: 'v', op: 'vazio', value: '', yes: nx, no: nx });
+  }
+  blocks.push({ id: 'fim', position: pos, type: 'conclusao' });
+  const f: Flow = { version: 1, id: 'p', name: 'P', startId: 'm', fallback: fb, blocks };
+  const t0 = performance.now();
+  expect(validateFlow(f).ok).toBe(true);
+  expect(performance.now() - t0).toBeLessThan(200);
 });
 
 describe('validateFlow: formato', () => {

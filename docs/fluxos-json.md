@@ -91,7 +91,7 @@ Se alguma regra for quebrada, o fluxo é recusado com uma mensagem em português
 4. **Blocos soltos** (`orfao`): todo bloco precisa ser alcançável a partir do início.
 5. **Final** (`sem_final`): precisa existir pelo menos um bloco `transferencia` ou `conclusao`.
 6. **Todo caminho termina** (`caminho_sem_final`): de qualquer bloco alcançável tem de existir um caminho até uma `transferencia` ou `conclusao`. Isso impede laços sem saída. Voltar a um bloco anterior (por exemplo, ao menu) é permitido, desde que haja uma saída.
-7. **Menus aninhados** (`menu_profundo`): em qualquer caminho, no máximo 3 menus em sequência.
+7. **Menus aninhados** (`menu_profundo`): o cliente nunca precisa passar por mais de 3 menus para chegar a qualquer ponto do fluxo. Conta-se o menor número de menus entre o início e cada bloco; voltar a um menu anterior não aumenta essa conta.
 
 O código `ciclo_sem_saida` está reservado no tipo de erro, mas hoje laços sem saída são reportados como `caminho_sem_final`.
 

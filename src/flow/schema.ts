@@ -131,27 +131,37 @@ function targets(b: Block): string[] {
 
 const isFinal = (b: Block) => b.type === 'transferencia' || b.type === 'conclusao';
 
-/** Devolve o id do menu que ultrapassa o limite de aninhamento em algum caminho simples, ou null. */
+/**
+ * Nível de menu de um bloco = menor número de menus pelos quais o cliente passa desde o início
+ * até o bloco (inclusive). Busca 0-1 (peso 1 ao entrar em menu). Devolve o primeiro menu com nível
+ * acima do limite, ou null.
+ */
 function findDeepMenu(startId: string, byId: Map<string, Block>): string | null {
-  interface Frame { id: string; targets: string[]; i: number; menus: number }
-  const open = (id: string, menus: number): Frame => {
-    const b = byId.get(id)!;
-    const m = menus + (b.type === 'menu' ? 1 : 0);
-    return { id, targets: targets(b), i: 0, menus: m };
-  };
-  const first = open(startId, 0);
-  if (first.menus > MAX_MENU_DEPTH) return startId;
-  const stack: Frame[] = [first];
-  const onPath = new Set<string>([startId]);
-  while (stack.length) {
-    const top = stack[stack.length - 1];
-    if (top.i >= top.targets.length) { onPath.delete(top.id); stack.pop(); continue; }
-    const t = top.targets[top.i++];
-    if (!byId.has(t) || onPath.has(t)) continue;
-    const f = open(t, top.menus);
-    if (f.menus > MAX_MENU_DEPTH) return t;
-    onPath.add(t);
-    stack.push(f);
+  const weight = (id: string) => (byId.get(id)!.type === 'menu' ? 1 : 0);
+  const level = new Map<string, number>([[startId, weight(startId)]]);
+  const done = new Set<string>();
+  // 0-1 BFS: pesos 0 vão para a frente, pesos 1 para o fim (deque simulado com dois vetores)
+  let cur: string[] = [startId];
+  let next: string[] = [];
+  let lv = level.get(startId)!;
+  while (cur.length) {
+    while (cur.length) {
+      const id = cur.pop()!;
+      if (done.has(id) || level.get(id) !== lv) continue;
+      done.add(id);
+      for (const t of targets(byId.get(id)!)) {
+        if (!byId.has(t) || done.has(t)) continue;
+        const nl = lv + weight(t);
+        if (nl < (level.get(t) ?? Infinity)) {
+          level.set(t, nl);
+          (nl === lv ? cur : next).push(t);
+        }
+      }
+    }
+    cur = next; next = []; lv++;
+  }
+  for (const [id, l] of level) {
+    if (l > MAX_MENU_DEPTH && byId.get(id)!.type === 'menu') return id;
   }
   return null;
 }
@@ -208,8 +218,7 @@ export function validateFlow(input: unknown): FlowResult {
     }
   }
 
-  // profundidade de menus: máximo de menus em um caminho simples (sem repetir bloco) a partir do início.
-  // DFS iterativo com conjunto de visitados por caminho; para assim que achar o 4º menu.
+  // profundidade de menus: nível mínimo de menus até cada bloco (veja findDeepMenu).
   const tooDeep = findDeepMenu(flow.startId, byId);
   if (tooDeep) {
     errors.push({
