@@ -18,6 +18,7 @@ describe('manifest', () => {
     expect(m.web_accessible_resources?.[0].resources).toEqual(expect.arrayContaining(['injected.js', 'panel.html']));
     expect(m.web_accessible_resources?.[0].matches).toEqual(['https://web.whatsapp.com/*']);
     expect(typeof m.key).toBe('string');
+    expect(m.action).toEqual({ default_title: 'AtendeAI' });
     expect(m.version).toBe('1.0.0');
     expect(m.description!.length).toBeLessThanOrEqual(132);
     expect(Object.keys(m.icons!)).toEqual(['16', '32', '48', '128']);
