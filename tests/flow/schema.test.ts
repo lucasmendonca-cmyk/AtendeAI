@@ -91,19 +91,57 @@ describe('validateFlow', () => {
   });
 });
 
+test('profundidade de menu vale para o pior caminho simples (sem memo errado)', () => {
+  const m = (id: string, ...nexts: string[]): Block => ({
+    id, position: pos, type: 'menu', text: 't',
+    options: nexts.map((n, i) => ({ key: String(i + 1), label: n, keywords: [], next: n })),
+  });
+  const f: Flow = {
+    version: 1, id: 'r', name: 'R', startId: 'S', fallback: fb,
+    blocks: [
+      { id: 'S', position: pos, type: 'condicao', variable: 'v', op: 'vazio', value: '', yes: 'A', no: 'B' },
+      m('A', 'B', 'C'), m('B', 'A', 'fim'), m('C', 'D'), m('D', 'fim'),
+      { id: 'fim', position: pos, type: 'conclusao' },
+    ],
+  };
+  const r = validateFlow(f) as any;
+  expect(r.ok).toBe(false);
+  expect(r.errors[0].code).toBe('menu_profundo');
+});
+
 describe('validateFlow: formato', () => {
   const bad = (v: unknown) => {
     const r = validateFlow(v) as any;
     expect(r.ok).toBe(false);
-    expect(codes(r)).toEqual(['formato']);
-    r.errors.forEach((e: any) => expect(e.message).toMatch(/[a-zá-ú]/i));
+    expect(new Set(codes(r))).toEqual(new Set(['formato']));
     return r;
   };
   test.each([null, undefined, 42, 'x', []])('entrada inválida %p não lança', (v) => { bad(v); });
-  test('sem blocks', () => { const f: any = structuredClone(ex3); delete f.blocks; bad(f); });
+  test('sem blocks', () => {
+    const f: any = structuredClone(ex3); delete f.blocks;
+    expect(bad(f).errors.map((e: any) => e.message)).toContain('O fluxo precisa de uma lista de blocos ("blocks").');
+  });
   test('tipo de bloco desconhecido', () => { const f: any = structuredClone(ex3); f.blocks[0].type = 'foo'; bad(f); });
-  test('menu sem opções', () => { const f: any = structuredClone(ex3); f.blocks[1].options = []; bad(f); });
-  test('ids duplicados', () => { const f: any = structuredClone(ex3); f.blocks[1].id = 'b1'; bad(f); });
+  test('menu sem opções', () => {
+    const f: any = structuredClone(ex3); f.blocks[1].options = [];
+    const r = bad(f);
+    expect(r.errors).toEqual([{ code: 'formato', blockId: 'b2', message: 'O menu "b2" precisa de pelo menos uma opção.' }]);
+  });
+  test('menu sem texto e com opção inválida reporta os dois', () => {
+    const f: any = structuredClone(ex3); delete f.blocks[1].text; f.blocks[1].options[0] = { key: 1 };
+    const r = bad(f);
+    expect(r.errors).toHaveLength(2);
+    expect(r.errors.every((e: any) => e.blockId === 'b2')).toBe(true);
+  });
+  test('mais de 300 blocos', () => {
+    const f: any = structuredClone(ex3);
+    for (let i = 0; i < 300; i++) f.blocks.push({ id: `x${i}`, position: pos, type: 'conclusao' });
+    expect(bad(f).errors[0].message).toBe('Fluxo grande demais (máximo 300 blocos).');
+  });
+  test('ids duplicados', () => {
+    const f: any = structuredClone(ex3); f.blocks[1].id = 'b1';
+    expect(bad(f).errors).toEqual([{ code: 'formato', blockId: 'b1', message: 'Há mais de um bloco com o id "b1".' }]);
+  });
   test('versão errada', () => { const f: any = structuredClone(ex3); f.version = 2; bad(f); });
   test('fallback inválido', () => { const f: any = structuredClone(ex3); f.fallback.then = 'x'; bad(f); });
   test('position inválida', () => { const f: any = structuredClone(ex3); f.blocks[0].position = { x: 'a', y: 0 }; bad(f); });

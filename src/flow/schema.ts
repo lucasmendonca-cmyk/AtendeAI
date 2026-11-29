@@ -104,8 +104,8 @@ function checkShape(f: unknown): FlowError[] {
         if (b.action === 'campo') need(isStr(b.field) && !!b.field, '"field" (nome do campo)');
         break;
       case 'menu': {
-        if (!Array.isArray(b.options) || b.options.length === 0) { errs.push(fmt(`O menu "${id}" precisa de pelo menos uma opção.`, id)); break; }
         need(isStr(b.text), '"text"');
+        if (!Array.isArray(b.options) || b.options.length === 0) { errs.push(fmt(`O menu "${id}" precisa de pelo menos uma opção.`, id)); break; }
         b.options.forEach((o, j) => {
           const ok = isObj(o) && isStr(o.key) && isStr(o.label) && isStr(o.next)
             && Array.isArray(o.keywords) && o.keywords.every(isStr);
@@ -131,12 +131,40 @@ function targets(b: Block): string[] {
 
 const isFinal = (b: Block) => b.type === 'transferencia' || b.type === 'conclusao';
 
+/** Devolve o id do menu que ultrapassa o limite de aninhamento em algum caminho simples, ou null. */
+function findDeepMenu(startId: string, byId: Map<string, Block>): string | null {
+  interface Frame { id: string; targets: string[]; i: number; menus: number }
+  const open = (id: string, menus: number): Frame => {
+    const b = byId.get(id)!;
+    const m = menus + (b.type === 'menu' ? 1 : 0);
+    return { id, targets: targets(b), i: 0, menus: m };
+  };
+  const first = open(startId, 0);
+  if (first.menus > MAX_MENU_DEPTH) return startId;
+  const stack: Frame[] = [first];
+  const onPath = new Set<string>([startId]);
+  while (stack.length) {
+    const top = stack[stack.length - 1];
+    if (top.i >= top.targets.length) { onPath.delete(top.id); stack.pop(); continue; }
+    const t = top.targets[top.i++];
+    if (!byId.has(t) || onPath.has(t)) continue;
+    const f = open(t, top.menus);
+    if (f.menus > MAX_MENU_DEPTH) return t;
+    onPath.add(t);
+    stack.push(f);
+  }
+  return null;
+}
+
+export const MAX_BLOCKS = 300;
+
 export function validateFlow(input: unknown): FlowResult {
   let shape: FlowError[];
   try { shape = checkShape(input); } catch { shape = [fmt('Não foi possível ler o fluxo.')]; }
   if (shape.length) return { ok: false, errors: shape };
 
   const flow = input as Flow;
+  if (flow.blocks.length > MAX_BLOCKS) return { ok: false, errors: [fmt(`Fluxo grande demais (máximo ${MAX_BLOCKS} blocos).`)] };
   const byId = new Map(flow.blocks.map((b) => [b.id, b]));
   const errors: FlowError[] = [];
 
@@ -180,26 +208,13 @@ export function validateFlow(input: unknown): FlowResult {
     }
   }
 
-  // profundidade de menus (DFS com memo; voltas a blocos na pilha são ignoradas)
-  const memo = new Map<string, number>();
-  const onStack = new Set<string>();
-  const depth = (id: string): number => {
-    const known = memo.get(id);
-    if (known !== undefined) return known;
-    const b = byId.get(id)!;
-    onStack.add(id);
-    let best = 0;
-    for (const t of targets(b)) if (byId.has(t) && !onStack.has(t)) best = Math.max(best, depth(t));
-    onStack.delete(id);
-    const d = best + (b.type === 'menu' ? 1 : 0);
-    memo.set(id, d);
-    return d;
-  };
-  if (depth(flow.startId) > MAX_MENU_DEPTH) {
-    const culprit = flow.blocks.find((b) => b.type === 'menu' && reach.has(b.id) && memo.get(b.id) === MAX_MENU_DEPTH + 1);
+  // profundidade de menus: máximo de menus em um caminho simples (sem repetir bloco) a partir do início.
+  // DFS iterativo com conjunto de visitados por caminho; para assim que achar o 4º menu.
+  const tooDeep = findDeepMenu(flow.startId, byId);
+  if (tooDeep) {
     errors.push({
-      code: 'menu_profundo', blockId: culprit?.id,
-      message: `Há menus dentro de menus demais (o máximo é ${MAX_MENU_DEPTH} níveis)${culprit ? `, a partir do menu "${culprit.id}"` : ''}.`,
+      code: 'menu_profundo', blockId: tooDeep,
+      message: `Há menus dentro de menus demais (o máximo é ${MAX_MENU_DEPTH} níveis), a partir do menu "${tooDeep}".`,
     });
   }
 
