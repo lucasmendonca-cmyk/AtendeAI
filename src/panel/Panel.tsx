@@ -62,6 +62,8 @@ export interface PanelSync {
   dismissResult(): void;
 }
 
+export const NOT_REGISTERED = 'Este computador ainda não foi cadastrado pelo gerente.';
+
 function SyncBar({ role, status, result, onReconnect, onDismiss }: {
   role: Role | null; status: SyncStatus | null; result: SyncResult | null; onReconnect: () => void; onDismiss: () => void;
 }) {
@@ -112,6 +114,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
   const [replies, setReplies] = useState<QuickReply[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activeLead, setActiveLead] = useState<Lead | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   const statusRef = useRef<LicStatus | null>(null);
   statusRef.current = status;
@@ -216,7 +219,8 @@ export function Panel({ sync }: { sync: PanelSync }) {
 
   /** Pegar contato sem dono. Gerente offline ou contato que ele ainda não conhece: fica provisório até ele confirmar. */
   const take = async (chatId: string, name: string) => {
-    if (!me || !sync.client) return;
+    if (!me || !sync.client) { setNotice(NOT_REGISTERED); return; }
+    setNotice(null);
     const { state, status } = syncRef.current;
     const provisional = !status?.managerOnline || !state || !Object.hasOwn(state.leads, chatId);
     await ensureLead(chatId, name);
@@ -225,6 +229,10 @@ export function Panel({ sync }: { sync: PanelSync }) {
     void loadActiveLead();
     reloadLeads();
   };
+
+  // Vendedor sem cadastro no grupo não vê nem pega contatos: avisa em vez de mostrar uma tela vazia.
+  const shownNotice = notice ?? (role === 'vendedor' && !me ? NOT_REGISTERED : null);
+  useEffect(() => { setNotice(null); }, [activeChatId]);
 
   const togglePalette = async () => {
     const next = nextPalette(palette);
@@ -259,6 +267,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
           <ChatList chats={chats.filter((c) => isIndividualChat(c.chatId) && canSee(c.chatId))} leads={visibleLeads} sellers={sellers} activeChatId={activeChatId}
             onOpen={(chatId) => { void wa.send({ t: 'wa:openChat', chatId }); }} />
         )}
+        {tab === 'contato' && shownNotice && <p role="alert" className="px-3 pt-3 text-xs text-red-700">{shownNotice}</p>}
         {tab === 'contato' && (activeChatId && isIndividualChat(activeChatId)
           ? <LeadCard key={activeChatId} chatId={activeChatId} name={chats.find((c) => c.chatId === activeChatId)?.name ?? ''}
               lead={activeLead} onChanged={() => { void loadActiveLead(); reloadLeads(); }}

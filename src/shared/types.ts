@@ -96,5 +96,7 @@ export interface Settings {
   storeContent: boolean;
   distribution: DistributionConfig;
   managerServes: boolean;
+  /** Intervalo da sincronização pela pasta, em ms (padrão 3000). */
+  syncIntervalMs?: number;
   ai: { provider: 'anthropic' | 'openai' | null; keyEnc: string | null };
 }

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AtendeAIDb, db } from '../../src/crm/db';
 import { memoryFolder, type FolderLike } from '../../src/sync/folder';
 import {
-  createSyncClient, distributeWithoutFolder, FolderPermissionError, markProvisional, type SyncResult, type SyncStatus,
+  createSyncClient, distributeWithoutFolder, FolderPermissionError, markProvisional, syncInterval, type SyncResult, type SyncStatus,
 } from '../../src/sync/client';
 import {
   emptyGroup, readGroup, readRequests, writeGroup, writePresence, type GroupState, type SharedLead,
@@ -72,8 +72,12 @@ describe('sync client', () => {
     await v.tick(); expect(v.status().folder).toBe('offline'); expect(await db.outbox.count()).toBe(1);
     expect(v.status().pendingLocal).toBe(1);
     f.offline = false; await v.tick();
-    expect((await readRequests(f, PC2)).items).toHaveLength(1); expect(await db.outbox.count()).toBe(0);
+    expect((await readRequests(f, PC2)).items).toHaveLength(1);
+    // Entregue: a linha fica marcada até o gerente responder.
+    expect(await db.outbox.filter((r) => !r.sent).count()).toBe(0);
     expect(v.status()).toMatchObject({ folder: 'ok', pendingLocal: 0 });
+    await mgr(f).tick(); await v.tick();
+    expect(await db.outbox.count()).toBe(0);
   });
 
   test('outbox esvaziado em ordem e sem duplicar', async () => {
@@ -236,4 +240,98 @@ describe('markProvisional', () => {
     await markProvisional('123@g.us', 'Grupo');
     expect(await db.leads.get('123@g.us')).toBeUndefined();
   });
+});
+
+describe('sync client — revisão', () => {
+  const L2 = '5531900000002@c.us';
+
+  test('gerente com pasta offline: edição local depois de distribuir sobrevive à reconexão', async () => {
+    const f = memoryFolder(); await setup(f, { dist: { mode: 'roleta', members: ['s2'] }, leads: [lead(L2)] });
+    const g = mgr(f); const v = seller(f, PC2, 's2');
+    await v.tick(); await g.tick();
+    f.offline = true;
+    await g.distribute(L1, 'Pediu atendente');
+    await gerenteDb.leads.update(L2, { stage: 'aguardando' });
+    await g.tick(); await g.tick();
+    expect((await gerenteDb.leads.get(L2))?.stage).toBe('aguardando');
+    f.offline = false; await g.tick();
+    expect((await gerenteDb.leads.get(L2))?.stage).toBe('aguardando');
+    const s = (await readGroup(f))!;
+    expect(s.leads[L2].stage).toBe('aguardando');
+    expect(s.leads[L1].ownerId).toBe('s2');
+  });
+
+  test('edição local durante a leitura dos pedidos não é desfeita', async () => {
+    const mem = memoryFolder();
+    await setup(mem, { leads: [lead(L1, { ownerId: 's2' }), lead(L2, { ownerId: 's2' })] });
+    let hook: (() => Promise<void>) | null = null;
+    const f: FolderLike = {
+      ...mem,
+      readText: async (p) => {
+        if (hook && p.endsWith('pedidos.json')) { const h = hook; hook = null; await h(); }
+        return mem.readText(p);
+      },
+    };
+    const g = mgr(f); const v = seller(mem, PC2, 's2');
+    await g.tick();
+    await v.request({ kind: 'etapa', leadId: L1, stage: 'aguardando' });
+    hook = async () => {
+      await gerenteDb.leads.update(L2, { stage: 'perdido' });
+      await gerenteDb.leads.update(L1, { tags: ['vip'] }); // mesmo lead do pedido, campo diferente
+    };
+    await g.tick();
+    expect((await gerenteDb.leads.get(L2))?.stage).toBe('perdido');
+    expect(await gerenteDb.leads.get(L1)).toMatchObject({ stage: 'aguardando', tags: ['vip'] });
+    await g.tick();
+    const s = (await readGroup(mem))!;
+    expect(s.leads[L2].stage).toBe('perdido');
+    expect(s.leads[L1]).toMatchObject({ stage: 'aguardando', tags: ['vip'] });
+  });
+
+  test('gerente novo, pasta offline ao abrir: edições locais voltam por cima do estado da pasta', async () => {
+    const f = memoryFolder(); await setup(f, { leads: [lead(L1, { ownerId: 's2' }), lead(L2)] });
+    f.offline = true;
+    const g = mgr(f);
+    await g.tick();
+    await gerenteDb.leads.put({ ...lead(L2, { stage: 'atendimento' }), botActive: false });
+    await g.tick();
+    f.offline = false; await g.tick();
+    const s = (await readGroup(f))!;
+    expect(s.leads[L2].stage).toBe('atendimento');
+    expect(s.leads[L1].ownerId).toBe('s2');
+    expect((await gerenteDb.leads.get(L1))?.ownerId).toBe('s2');
+    expect(s.sellers.map((x) => x.id)).toEqual(['g1', 's2', 's3']);
+  });
+
+  test('pedido entregue sobrevive a recarregar o painel e a recusa ainda aparece', async () => {
+    const f = memoryFolder(); await setup(f, { leads: [lead(L1, { ownerId: 's3' })] });
+    const v1 = seller(f, PC2, 's2');
+    const reqId = await v1.request({ kind: 'pegar', leadId: L1 });
+    expect((await readRequests(f, PC2)).items).toHaveLength(1);
+    const v2 = seller(f, PC2, 's2'); // painel recarregado
+    await mgr(f).tick(); await v2.tick();
+    expect(v2.results).toEqual([{ reqId, ok: false, message: 'Lead já atribuído a Fulano' }]);
+    expect(await db.outbox.count()).toBe(0);
+  });
+
+  test('vendedor só avisa o painel quando o rev muda ou um pedido é respondido', async () => {
+    const f = memoryFolder(); await setup(f);
+    let n = 0;
+    const v = createSyncClient({
+      folder: async () => f, role: 'vendedor', pcId: PC2, sellerId: 's2', intervalMs: INTERVAL, now: () => new Date(), db,
+      onState: () => { n++; }, onStatus: () => {},
+    });
+    await v.tick(); expect(n).toBe(1);
+    await v.tick(); expect(n).toBe(1);
+    await v.request({ kind: 'nova_etiqueta', tag: 'x' });
+    await mgr(f).tick(); await v.tick(); expect(n).toBe(2);
+    await v.tick(); expect(n).toBe(2);
+  });
+});
+
+test('intervalo vem das configurações (padrão 3 s)', () => {
+  expect(syncInterval(undefined)).toBe(3000);
+  expect(syncInterval({ syncIntervalMs: 15_000 })).toBe(15_000);
+  expect(syncInterval({ syncIntervalMs: 10 })).toBe(3000);
+  expect(syncInterval({ syncIntervalMs: '5000' })).toBe(3000);
 });

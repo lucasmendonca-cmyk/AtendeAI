@@ -52,6 +52,12 @@ export interface SyncClient {
 const PC_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isPcId = (s: string) => PC_ID.test(s);
 
+/** Intervalo da sincronização: settings.syncIntervalMs (mínimo 1 s) ou o padrão de 3 s (rede local). */
+export function syncInterval(settings: { syncIntervalMs?: unknown } | undefined): number {
+  const v = settings?.syncIntervalMs;
+  return typeof v === 'number' && Number.isFinite(v) && v >= 1000 ? v : 3000;
+}
+
 /** Presença mais velha que isso = PC parado. */
 export const presenceTimeoutMs = (intervalMs: number) => 3 * intervalMs + 10_000;
 
@@ -117,12 +123,12 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   let dirty = false;
   /** Gerente: já comparou o estado local com o da pasta. */
   let checkedFolder = false;
+  /** Gerente: leads alterados aqui antes do primeiro contato com a pasta. */
+  const touchedBeforeFolder = new Set<string>();
   /** Vendedor: rev já espelhado no banco local. */
   let mirroredRev = -1;
   /** Presença por sellerId (última leitura). */
   let presences: Record<string, { online: boolean; absent: boolean }> = {};
-  /** Vendedor: pedidos já entregues na pasta, aguardando o gerente (reqId → leadId). */
-  const pending = new Map<string, string | undefined>();
   const status: SyncStatus = { folder: 'sem_pasta', managerOnline: gerente, pendingLocal: 0, lastSyncAt: null };
   let lastEmitted = '';
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -136,14 +142,14 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   };
 
   const emitStatus = async () => {
-    status.pendingLocal = gerente ? (dirty ? 1 : 0) : await d.outbox.count();
+    status.pendingLocal = gerente ? (dirty ? 1 : 0) : await unsentCount();
     const key = JSON.stringify(status);
     if (key !== lastEmitted) { lastEmitted = key; deps.onStatus({ ...status }); }
   };
   const emitState = () => { if (state) deps.onState(state); };
 
   /** Serializa e nunca lança: erro inesperado vai para o log; a pasta caída já vira status. */
-  const guarded = (fn: () => Promise<void>) => serial(async () => {
+  const guarded = (fn: () => Promise<unknown>) => serial(async () => {
     try { await fn(); } catch (e) { logger.error('Falha na sincronização', { error: String(e) }); }
     await emitStatus();
   });
@@ -163,16 +169,18 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   }
 
   /** Executa contra a pasta; pasta caída vira status `offline` (nunca lança por isso). */
-  async function withFolder(fn: (f: FolderLike) => Promise<void>): Promise<void> {
+  async function withFolder(fn: (f: FolderLike) => Promise<void>): Promise<boolean> {
     const f = await openFolder();
-    if (!f) return;
+    if (!f) return false;
     try {
       await fn(f);
       status.folder = 'ok';
       status.lastSyncAt = iso();
+      return true;
     } catch (e) {
       if (!(e instanceof FolderOfflineError)) throw e;
       status.folder = 'offline';
+      return false;
     }
   }
 
@@ -240,46 +248,98 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       const cur = Object.hasOwn(s.leads, l.id) ? s.leads[l.id] : undefined;
       if (!cur || !sameShared(cur, sh)) changed[l.id] = sh;
     }
-    if (!Object.keys(changed).length) return;
+    const ids = Object.keys(changed);
+    if (!ids.length) return;
+    if (!checkedFolder) ids.forEach((id) => touchedBeforeFolder.add(id));
     state = bump(s, { leads: { ...s.leads, ...changed } });
     dirty = true;
     await mirrorMeta(state);
   }
 
-  async function saveGerente() {
+  /**
+   * Grava no banco local só os leads que `next` mudou em relação a `base` (o estado logo após absorbLocal).
+   * Se o lead local mudou desde `base` (bot ou painel durante a leitura da pasta), mescla campo a campo:
+   * o que o pedido mudou vence; o resto fica como está aqui. O que sobrar diferente entra no próximo absorbLocal.
+   */
+  async function mirrorChanged(base: GroupState, next: GroupState) {
+    const baseOf = (id: string) => (Object.hasOwn(base.leads, id) ? base.leads[id] : undefined);
+    const ids = Object.keys(next.leads).filter((id) => { const b = baseOf(id); return !b || !sameShared(b, next.leads[id]); });
+    if (ids.length) {
+      await d.transaction('rw', d.leads, async () => {
+        const cur = await d.leads.bulkGet(ids);
+        const puts: Lead[] = [];
+        ids.forEach((id, i) => {
+          const n = next.leads[id];
+          const c = cur[i];
+          if (!c) { puts.push({ ...n, botActive: false }); return; }
+          const b = baseOf(id) ?? blankLead(id);
+          const merged = { ...c } as Record<string, unknown>;
+          for (const k of SHARED_KEYS) {
+            const j = (v: unknown) => JSON.stringify(v);
+            const reqChanged = j(n[k]) !== j(b[k]);
+            const localChanged = j(c[k]) !== j(b[k]);
+            if (k === 'history' && reqChanged && localChanged && j(c.history.slice(0, b.history.length)) === j(b.history)) {
+              merged.history = [...n.history, ...c.history.slice(b.history.length)];
+            } else if (reqChanged || !localChanged) {
+              merged[k] = n[k];
+            }
+          }
+          if (!sameShared(toShared(c), toShared(merged as unknown as Lead))) puts.push(merged as unknown as Lead);
+        });
+        if (puts.length) await d.leads.bulkPut(puts);
+      });
+    }
+    await mirrorMeta(next);
+  }
+
+  /** `base`: estado antes da mudança (já com o local absorvido). */
+  async function saveGerente(base: GroupState) {
     const s = state!;
-    await mirrorLeads(s);
+    await mirrorChanged(base, s);
     await withFolder(async (f) => { await writeGroup(f, s); if (state === s) dirty = false; });
   }
 
-  /** Primeiro contato com a pasta: só o gerente grava o estado, então a pasta vence se não estiver atrás do local (ex.: banco local apagado). */
+  /**
+   * Primeiro contato com a pasta: só o gerente grava o estado, então a pasta vence se não estiver atrás do local
+   * (ex.: banco local apagado). Leads alterados aqui antes desse contato voltam por cima do estado da pasta.
+   */
   async function checkFolderOnce(f: FolderLike) {
     if (checkedFolder) return;
     const remote = await readGroup(f);
-    if (remote && remote.rev >= state!.rev) { state = remote; await mirrorLeads(remote); }
+    const local = state!;
+    if (remote && remote.rev >= local.rev) {
+      const keep = Object.fromEntries([...touchedBeforeFolder].filter((id) => Object.hasOwn(local.leads, id)).map((id) => [id, local.leads[id]]));
+      const next = Object.keys(keep).length ? bump(remote, { leads: { ...remote.leads, ...keep } }) : remote;
+      if (next !== remote) dirty = true;
+      state = next;
+      await mirrorChanged(local, next);
+    }
     if (!remote) dirty = true;
     checkedFolder = true;
+    touchedBeforeFolder.clear();
   }
 
   async function tickGerente() {
     await ensureState();
-    await withFolder(async (f) => {
+    const reached = await withFolder(async (f) => {
       await checkFolderOnce(f);
       await writeMyPresence(f, true);
       presences = readOnline(await readPresences(f)).bySeller;
       await absorbLocal();
+      const s = state!;
       const batches: PcRequests[] = [];
       for (const pcId of await f.list('pcs')) {
         // O pcId vem do nome da pasta, nunca do conteúdo do arquivo.
         if (isPcId(pcId) && pcId !== deps.pcId) batches.push({ ...(await readRequests(f, pcId)), pcId });
       }
-      const s = state!;
+      // Edições locais feitas durante as leituras acima são preservadas pelo mirrorChanged (mescla com `s`).
       const sellerByPc = Object.fromEntries(s.sellers.filter((x) => x.pcId).map((x) => [x.pcId!, x]));
       const next = applyRequests(s, batches, { sellerByPc, now: iso(), managerOnline: true });
-      if (next !== s) { state = next; dirty = true; await mirrorLeads(next); }
+      if (next !== s) { state = next; dirty = true; await mirrorChanged(s, next); }
       if (dirty) { await writeGroup(f, state!); dirty = false; }
     });
-    if (dirty) await mirrorLeads(state!); // pasta indisponível: o local segue valendo até ela voltar
+    // Pasta indisponível: o local segue valendo (e entra no estado) até ela voltar.
+    if (!reached) await absorbLocal();
     emitState();
   }
 
@@ -302,7 +362,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       : lead;
     state = bump(s, { leads: { ...s.leads, [leadId]: nl }, distribution: cfg });
     dirty = true;
-    await saveGerente();
+    await saveGerente(s);
   }
 
   async function requestGerente(r: NewRequest): Promise<string> {
@@ -321,7 +381,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     delete next.acks[deps.pcId].results[reqId]; // o gerente recebe o resultado na hora; não guarda
     state = next;
     dirty = true;
-    await saveGerente();
+    await saveGerente(s);
     deps.onResult?.({ reqId, ok: res.ok, message: resultMessage(res, next, r.leadId) });
     emitState();
     return reqId;
@@ -329,63 +389,74 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
 
   // ---------- Vendedor ----------
 
-  const outboxRows = async () => (await d.outbox.toArray())
+  /** Linha do outbox. `sent`: já está na pasta; a linha só sai quando o gerente responde (sobrevive a recarregar o painel). */
+  type Row = OutboxRow & { order: number; req: NewRequest; sent?: boolean };
+  const outboxRows = async () => ((await d.outbox.toArray()) as Row[])
     .sort((a, b) => Number(a.order) - Number(b.order) || a.createdAt.localeCompare(b.createdAt));
+  const unsentCount = async () => (await d.outbox.toArray()).filter((r) => !r.sent).length;
 
-  /** Entrega o outbox em ordem. Pedido já presente na pasta (queda no meio da entrega) não é repetido. */
+  /**
+   * Entrega o outbox em ordem. Pedido já presente na pasta (queda no meio da entrega) não é repetido;
+   * pedido marcado como entregue que sumiu da pasta sem resposta é entregue de novo.
+   */
   async function flush(f: FolderLike) {
     const rows = await outboxRows();
     if (!rows.length) return;
     const acks = (await readGroup(f))?.acks[deps.pcId]?.results ?? {};
     const there = new Set((await readRequests(f, deps.pcId)).items.map((i) => i.reqId));
     for (const row of rows) {
-      const req = row.req as NewRequest;
-      if (!there.has(row.id) && !Object.hasOwn(acks, row.id)) {
-        await appendRequest(f, deps.pcId, { ...req, reqId: row.id, at: row.createdAt });
+      if (Object.hasOwn(acks, row.id) || there.has(row.id)) {
+        if (!row.sent) await d.outbox.update(row.id, { sent: true });
+        continue;
       }
-      await d.outbox.delete(row.id);
-      pending.set(row.id, req.leadId);
+      await appendRequest(f, deps.pcId, { ...row.req, reqId: row.id, at: row.createdAt });
+      await d.outbox.update(row.id, { sent: true });
     }
   }
 
-  async function adopt(remote: GroupState) {
+  /** Aplica o estado do gerente. Retorna true se algo mudou para o painel (rev novo ou pedido respondido). */
+  async function adopt(remote: GroupState): Promise<boolean> {
     const results = remote.acks[deps.pcId]?.results ?? {};
     let resolved = false;
-    for (const [reqId, leadId] of [...pending]) {
-      if (!Object.hasOwn(results, reqId)) continue;
-      pending.delete(reqId);
+    for (const row of await outboxRows()) {
+      if (!row.sent || !Object.hasOwn(results, row.id)) continue;
+      await d.outbox.delete(row.id);
       resolved = true;
-      const r = results[reqId];
-      deps.onResult?.({ reqId, ok: r.ok, message: resultMessage(r, remote, leadId) });
+      const r = results[row.id];
+      deps.onResult?.({ reqId: row.id, ok: r.ok, message: resultMessage(r, remote, row.req.leadId) });
     }
-    if (remote.rev !== mirroredRev || resolved) {
+    const changed = remote.rev !== mirroredRev || resolved;
+    if (changed) {
       // Mudança otimista com pedido ainda sem resposta fica como está até o gerente decidir.
       const skip = new Set<string>();
-      for (const id of pending.values()) if (id) skip.add(id);
-      for (const row of await d.outbox.toArray()) { const id = (row.req as NewRequest | undefined)?.leadId; if (id) skip.add(id); }
+      for (const row of await outboxRows()) if (row.req.leadId) skip.add(row.req.leadId);
       await mirrorLeads(remote, skip);
       mirroredRev = remote.rev;
     }
     state = remote;
+    return changed;
   }
 
+  let emittedOnce = false;
   async function tickVendedor() {
     await ensureState();
+    let changed = false;
     await withFolder(async (f) => {
       await writeMyPresence(f, true);
       await flush(f);
       status.managerOnline = readOnline(await readPresences(f)).managerOnline;
       const remote = await readGroup(f);
-      if (remote) await adopt(remote);
+      if (remote) changed = await adopt(remote);
     });
-    emitState();
+    // Só avisa o painel quando há novidade (o primeiro estado, local ou da pasta, sempre vai).
+    if (changed || !emittedOnce) { emittedOnce = true; emitState(); }
   }
 
   async function requestVendedor(r: NewRequest): Promise<string> {
     const reqId = newId();
     await d.transaction('rw', d.outbox, async () => {
       const last = (await d.outbox.toArray()).reduce((m, x) => Math.max(m, Number(x.order) || 0), 0);
-      await d.outbox.add({ id: reqId, createdAt: iso(), order: last + 1, req: r } satisfies OutboxRow);
+      await d.outbox.add({ id: reqId, createdAt: iso(), order: last + 1, req: r } satisfies Row);
     });
     // Já está guardado no outbox: falha na entrega só adia para o próximo tique.
     await guarded(() => withFolder(flush));

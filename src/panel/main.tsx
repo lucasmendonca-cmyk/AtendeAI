@@ -3,12 +3,10 @@ import '../ui/styles.css';
 import { db } from '../crm/db';
 import { logger } from '../shared/logger';
 import type { Role, Settings } from '../shared/types';
-import { createSyncClient, FolderPermissionError } from '../sync/client';
+import { createSyncClient, FolderPermissionError, syncInterval } from '../sync/client';
 import { fsFolder, getSavedFolder, type FolderLike } from '../sync/folder';
 import { Panel, type PanelSync, type SyncView } from './Panel';
 
-/** Intervalo da sincronização pela pasta (rede local). */
-const SYNC_INTERVAL_MS = 3000;
 
 /** A cada tique adota a última pasta salva (o seletor e o pedido de permissão só funcionam na página do app). */
 async function savedFolder(): Promise<FolderLike | null> {
@@ -22,14 +20,15 @@ async function startSync(): Promise<PanelSync> {
   const got = await chrome.storage.local.get(['role', 'pcId']);
   const role = (got.role as Role | undefined) ?? null;
   const pcId = (got.pcId as string | undefined) ?? '';
-  const sellerId = ((await db.kv.get('settings'))?.value as Partial<Settings> | undefined)?.sellerId ?? null;
+  const settings = (await db.kv.get('settings'))?.value as Partial<Settings> | undefined;
+  const sellerId = settings?.sellerId ?? null;
 
   let view: SyncView = { state: null, status: null, result: null };
   const listeners = new Set<() => void>();
   const set = (patch: Partial<SyncView>) => { view = { ...view, ...patch }; listeners.forEach((fn) => fn()); };
 
   const client = role && pcId ? createSyncClient({
-    folder: savedFolder, role, pcId, sellerId, intervalMs: SYNC_INTERVAL_MS, now: () => new Date(),
+    folder: savedFolder, role, pcId, sellerId, intervalMs: syncInterval(settings), now: () => new Date(),
     version: chrome.runtime.getManifest().version,
     onState: (state) => set({ state }),
     onStatus: (status) => set({ status }),
