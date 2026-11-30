@@ -9,6 +9,7 @@ import { isIndividualChat } from '../shared/ids';
 import { resolveActiveLead } from './activeLead';
 import { sendRuntime, type ChatSummary } from '../shared/messages';
 import type { Lead, QuickReply, Role, Settings } from '../shared/types';
+import type { Access } from '../sync/membership';
 import { markProvisional, type SyncClient, type SyncResult, type SyncStatus } from '../sync/client';
 import type { GroupState } from '../sync/protocol';
 import { Button } from '../ui/components/Button';
@@ -94,6 +95,32 @@ function SyncBar({ role, status, result, onReconnect, onDismiss }: {
   );
 }
 
+const ACCESS_TITLES = {
+  aguardando_aprovacao: 'Conectando ao grupo',
+  grupo_cheio: 'Grupo completo',
+  numero_diferente: 'Número diferente do da empresa',
+  sem_whatsapp: 'Entre no WhatsApp Web',
+} as const;
+
+/** Tela única quando o PC não pode usar o AtendeAI (sem vaga no grupo ou WhatsApp com outro número). */
+function AccessScreen({ access, canSwap, onConfirm, onCancel }: {
+  access: Extract<Access, { ok: false }>; canSwap: boolean; onConfirm: () => void; onCancel: () => void;
+}) {
+  const swap = canSwap && access.reason === 'numero_diferente';
+  return (
+    <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
+      <h1 className="text-lg font-semibold">{swap ? 'Trocar o número da empresa?' : ACCESS_TITLES[access.reason]}</h1>
+      <p className="text-sm text-gray-600">{access.message}</p>
+      {swap && (
+        <div className="flex gap-2">
+          <Button onClick={onConfirm}>Confirmar</Button>
+          <Button variant="ghost" onClick={onCancel}>Cancelar</Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 const version = () => {
   try { return chrome.runtime.getManifest().version; } catch { return '1.0.0'; }
 };
@@ -115,6 +142,10 @@ export function Panel({ sync }: { sync: PanelSync }) {
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activeLead, setActiveLead] = useState<Lead | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [swapDismissed, setSwapDismissed] = useState(false);
+  const access: Access = view.status?.access ?? { ok: true };
+  const accessRef = useRef(access);
+  accessRef.current = access;
 
   const statusRef = useRef<LicStatus | null>(null);
   statusRef.current = status;
@@ -144,7 +175,8 @@ export function Panel({ sync }: { sync: PanelSync }) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const off = wa.onEvent((e) => {
-      if (e.t === 'wa:chats') setChats(e.chats);
+      if (e.t === 'wa:me') sync.client?.setWaNumber(e.number);
+      else if (e.t === 'wa:chats') setChats(e.chats);
       else if (e.t === 'wa:ready') void wa.send({ t: 'wa:listChats' });
       else if (e.t === 'wa:message') {
         // Contingência: gerente offline, contato sem dono fica visível para a fila como provisório.
@@ -159,7 +191,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
     });
     void wa.send({ t: 'wa:listChats' });
     return () => { off(); clearTimeout(timer); };
-  }, [wa, role, reloadLeads]);
+  }, [wa, role, sync.client, reloadLeads]);
 
   // Bot: só no PC do gerente (no vendedor ele nunca liga). Com pasta, distribui pela sincronização.
   useEffect(() => {
@@ -168,7 +200,8 @@ export function Panel({ sync }: { sync: PanelSync }) {
       const st = syncRef.current.status;
       return sync.client && st?.folder !== 'sem_pasta' ? sync.client.distribute(leadId, reason) : distributeLocal(leadId, reason);
     };
-    return startBot(wa, () => !statusRef.current || statusRef.current.blocked, { distribute });
+    // Pausa também enquanto o PC estiver sem acesso (número diferente do da empresa).
+    return startBot(wa, () => !statusRef.current || statusRef.current.blocked || !accessRef.current.ok, { distribute });
   }, [wa, role, sync]);
 
   // O WhatsApp Web não avisa quando a conversa muda; consultamos de tempos em tempos.
@@ -243,6 +276,13 @@ export function Panel({ sync }: { sync: PanelSync }) {
 
   if (status?.blocked) {
     return <BlockedScreen status={status} onOpen={() => void sendRuntime({ t: 'app:open', page: 'licenca' })} />;
+  }
+
+  if (!access.ok) {
+    return (
+      <AccessScreen access={access} canSwap={role === 'gerente' && !swapDismissed}
+        onConfirm={() => { void sync.client?.confirmCompanyNumber(); }} onCancel={() => setSwapDismissed(true)} />
+    );
   }
 
   return (

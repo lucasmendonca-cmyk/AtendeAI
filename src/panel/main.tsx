@@ -1,6 +1,8 @@
 import { createRoot } from 'react-dom/client';
 import '../ui/styles.css';
 import { db } from '../crm/db';
+import { collectHwRaw } from '../license/hwid';
+import { machineKeyFromRaw } from '../license/core';
 import { logger } from '../shared/logger';
 import type { Role, Settings } from '../shared/types';
 import { createSyncClient, FolderPermissionError, syncInterval } from '../sync/client';
@@ -30,6 +32,10 @@ async function startSync(): Promise<PanelSync> {
   const client = role && pcId ? createSyncClient({
     folder: savedFolder, role, pcId, sellerId, intervalMs: syncInterval(settings), now: () => new Date(),
     version: chrome.runtime.getManifest().version,
+    identity: async () => {
+      const name = ((await chrome.storage.local.get('userName')).userName as string | undefined)?.trim();
+      return name ? { name, machineKey: await machineKeyFromRaw(await collectHwRaw()) } : null;
+    },
     onState: (state) => set({ state }),
     onStatus: (status) => set({ status }),
     onResult: (result) => { if (!result.ok) set({ result }); },

@@ -1,15 +1,16 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const CHAT = '5531900000001@c.us';
+const listeners = vi.hoisted(() => [] as Array<(e: unknown) => void>);
 vi.mock('../../src/panel/useWa', () => {
   const wa = {
     send: vi.fn(async (cmd: { t: string }) => (cmd.t === 'wa:activeChat'
       ? { t: 'wa:result', reqId: '', ok: true, chatId: CHAT }
       : { t: 'wa:result', reqId: '', ok: true, chats: [] })),
-    onEvent: () => () => {},
+    onEvent: (fn: (e: unknown) => void) => { listeners.push(fn); return () => {}; },
     dispose: () => {},
   };
   return { useWa: () => wa };
@@ -42,14 +43,45 @@ describe('Panel', () => {
     expect(await screen.findByText(NOT_REGISTERED)).toBeTruthy();
   });
   test('sem permissão na pasta: botão Reconectar pasta abre a configuração', async () => {
-    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn() };
+    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn() };
     render(<Panel sync={sync({ client, role: 'gerente' }, view({ status: { folder: 'sem_permissao', managerOnline: true, pendingLocal: 2, lastSyncAt: null } }))} />);
     await userEvent.click(screen.getByRole('button', { name: 'Reconectar pasta' }));
     expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ t: 'app:open', page: 'config' });
   });
   test('vendedor com gerente offline vê o aviso de bot pausado', () => {
-    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn() };
+    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn() };
     render(<Panel sync={sync({ client }, view({ status: { folder: 'ok', managerOnline: false, pendingLocal: 0, lastSyncAt: null } }))} />);
     expect(screen.getByText(/Gerente offline — bot pausado/)).toBeTruthy();
+  });
+  test('grupo completo bloqueia o painel inteiro', () => {
+    const access = { ok: false as const, reason: 'grupo_cheio' as const, message: 'Grupo completo (4 de 4). Peça ao gerente para liberar uma vaga.' };
+    render(<Panel sync={sync({}, view({ status: { folder: 'ok', managerOnline: true, pendingLocal: 0, lastSyncAt: null, access } }))} />);
+    expect(screen.getByText(access.message)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Contato' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+  });
+  test('gerente com outro número: pergunta, Confirmar grava; Cancelar mantém o bloqueio sem botões', async () => {
+    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(async () => {}) };
+    const access = { ok: false as const, reason: 'numero_diferente' as const, message: 'Este WhatsApp (…0757) não é o número da empresa (…1234). Entre com o número da empresa para usar o AtendeAI.' };
+    render(<Panel sync={sync({ client, role: 'gerente' }, view({ status: { folder: 'ok', managerOnline: true, pendingLocal: 0, lastSyncAt: null, access } }))} />);
+    expect(screen.getByText('Trocar o número da empresa?')).toBeTruthy();
+    expect(screen.getByText(access.message)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirmar' }));
+    expect(client.confirmCompanyNumber).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+    expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
+    expect(screen.getByText(access.message)).toBeTruthy();
+  });
+  test('vendedor com outro número não vê a troca de número', () => {
+    const access = { ok: false as const, reason: 'numero_diferente' as const, message: 'Este WhatsApp (…0757) não é o número da empresa (…1234). Entre com o número da empresa para usar o AtendeAI.' };
+    render(<Panel sync={sync({}, view({ status: { folder: 'ok', managerOnline: true, pendingLocal: 0, lastSyncAt: null, access } }))} />);
+    expect(screen.queryByText('Trocar o número da empresa?')).toBeNull();
+    expect(screen.getByText(access.message)).toBeTruthy();
+  });
+  test('número do WhatsApp (wa:me) vai para o client de sincronização', async () => {
+    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn() };
+    render(<Panel sync={sync({ client })} />);
+    act(() => { listeners.forEach((fn) => fn({ t: 'wa:me', number: '5531900001234' })); });
+    expect(client.setWaNumber).toHaveBeenCalledWith('5531900001234');
   });
 });

@@ -43,6 +43,9 @@ async function setup(f: FolderLike, o: { dist?: Partial<DistributionConfig>; lea
   s.sellers = o.sellers ?? [mkSeller('g1', GPC), mkSeller('s2', PC2), mkSeller('s3', PC3, 'Fulano')];
   s.distribution = { ...s.distribution, ...o.dist };
   s.leads = Object.fromEntries((o.leads ?? []).map((l) => [l.id, l]));
+  s.pcs = Object.fromEntries(s.sellers.filter((x) => x.pcId).map((x) => [x.pcId!, {
+    sellerId: x.id, approved: true, role: x.pcId === GPC ? 'gerente' as const : 'vendedor' as const, joinedAt: '2026-01-01T00:00:00Z',
+  }]));
   await writeGroup(f, s);
 }
 const mgr = (f: FolderLike) => wrap('gerente', async () => f, GPC, 'g1', gerenteDb);

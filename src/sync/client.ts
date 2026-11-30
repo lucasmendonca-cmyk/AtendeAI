@@ -6,8 +6,9 @@ import { logger } from '../shared/logger';
 import type { Lead, Perms, Role, Seller } from '../shared/types';
 import { applyRequests } from './authority';
 import { FolderOfflineError, type FolderLike } from './folder';
+import { admitJoins, checkAccess, readJoins, requestJoin, type Access } from './membership';
 import {
-  PATHS, appendRequest, emptyGroup, readGroup, readPresences, readRequests, writeGroup, writePresence,
+  PATHS, appendRequest, emptyGroup, readCompanyNumber, readGroup, readPresences, readRequests, withManager, writeCompanyNumber, writeGroup, writePresence,
   type GroupState, type PcRequests, type RequestResult, type SharedLead, type SyncRequest,
 } from './protocol';
 
@@ -19,7 +20,13 @@ export class FolderPermissionError extends Error {
   }
 }
 
-export type SyncStatus = { folder: 'ok' | 'sem_pasta' | 'sem_permissao' | 'offline'; managerOnline: boolean; pendingLocal: number; lastSyncAt: string | null };
+export type SyncStatus = {
+  folder: 'ok' | 'sem_pasta' | 'sem_permissao' | 'offline'; managerOnline: boolean; pendingLocal: number; lastSyncAt: string | null;
+  /** Número do WhatsApp da empresa (atendeai.json), quando já definido. */
+  companyNumber?: string | null;
+  /** Vaga no grupo e número da empresa; fora de `ok` o PC não lê leads nem envia pedidos. */
+  access?: Access;
+};
 export type SyncResult = { reqId: string; ok: boolean; message: string };
 export type NewRequest = Omit<SyncRequest, 'reqId' | 'seq' | 'at'>;
 
@@ -35,6 +42,8 @@ export interface SyncDeps {
   onStatus(st: SyncStatus): void;
   /** Resposta do gerente a cada pedido deste PC ("Lead já atribuído a Fulano"). */
   onResult?(r: SyncResult): void;
+  /** Nome e chave deste PC para pedir entrada no grupo (vendedor). Sem isso o pedido não é feito. */
+  identity?: () => Promise<{ name: string; machineKey: string } | null>;
   /** Banco local (padrão: o do app). */
   db?: AtendeAIDb;
   version?: string;
@@ -45,6 +54,10 @@ export interface SyncClient {
   stop(): void;
   request(r: NewRequest): Promise<string>;
   distribute(leadId: string, reason: string): Promise<void>;
+  /** Número do WhatsApp conectado neste PC (evento `wa:me`). */
+  setWaNumber(n: string | null): void;
+  /** Gerente: grava o número atual como o número da empresa (depois do aviso "Trocar o número da empresa?"). */
+  confirmCompanyNumber(): Promise<void>;
   tick(): Promise<void>;
 }
 
@@ -144,6 +157,13 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   const iso = () => deps.now().toISOString();
 
   let state: GroupState | null = null;
+  let sellerId = deps.sellerId;
+  let waNumber: string | null = null;
+  let companyNumber: string | null = null;
+  let hasFolder = false;
+  let access: Access = { ok: true };
+  /** Número com que este PC já pediu entrada (o pedido é feito uma vez; de novo só se o número mudar). */
+  let joinedFor: string | null = null;
   /**
    * Gerente — guardado em kv('group').sync (sobrevive a recarregar o painel):
    * groupId da pasta com que este PC já sincronizou ('' = pasta sem atendeai.json); baseRev = último rev lido ou
@@ -158,7 +178,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   let mirroredRev = -1;
   /** Presença por sellerId (última leitura). */
   let presences: Record<string, { online: boolean; absent: boolean }> = {};
-  const status: SyncStatus = { folder: 'sem_pasta', managerOnline: gerente, pendingLocal: 0, lastSyncAt: null };
+  const status: SyncStatus = { folder: 'sem_pasta', managerOnline: gerente, pendingLocal: 0, lastSyncAt: null, companyNumber: null, access };
   let lastEmitted = '';
   let timer: ReturnType<typeof setInterval> | undefined;
   let ticking = false;
@@ -183,15 +203,24 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     await emitStatus();
   });
 
-  const mySellerId = () => deps.sellerId ?? state?.sellers.find((x) => x.pcId === deps.pcId)?.id ?? null;
+  const mySellerId = () => sellerId ?? state?.sellers.find((x) => x.pcId === deps.pcId)?.id ?? null;
   const mySeller = (): Seller | undefined => { const id = mySellerId(); return state?.sellers.find((x) => x.id === id); };
+
+  /** Sem pasta (um só PC) não há grupo nem número da empresa a conferir. */
+  function recomputeAccess(s: GroupState | null = state) {
+    access = hasFolder ? checkAccess({ state: gerente ? null : s, pcId: deps.pcId, waNumber, companyNumber }) : { ok: true };
+    status.access = access;
+    status.companyNumber = companyNumber;
+  }
 
   async function openFolder(): Promise<FolderLike | null> {
     try {
       const f = await deps.folder();
+      hasFolder = !!f;
       if (!f) status.folder = 'sem_pasta';
       return f;
     } catch (e) {
+      hasFolder = true;
       status.folder = e instanceof FolderPermissionError ? 'sem_permissao' : 'offline';
       return null;
     }
@@ -285,7 +314,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   }
 
   const writeMyPresence = (f: FolderLike, online: boolean) => writePresence(f, deps.pcId, {
-    sellerId: mySellerId(), role: deps.role, online, absent: mySeller()?.absent ?? false, at: iso(), version,
+    sellerId: mySellerId(), role: deps.role, online, absent: mySeller()?.absent ?? false, at: iso(), version, waNumber,
   });
 
   // ---------- Gerente ----------
@@ -400,6 +429,12 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     const fresh = sync.groupId !== gid || sync.baseRev === null;
     const useRemote = !!remote && (fresh || remote.rev > (sync.baseRev ?? -1));
     let base = await mergeLocal(useRemote ? remote! : state!, useRemote && fresh);
+    // O PC do gerente ocupa uma das vagas do grupo.
+    const mine = base.pcs[deps.pcId];
+    if (!mine?.approved || (mySellerId() && mine.sellerId !== mySellerId())) {
+      base = withManager(base, deps.pcId, mySellerId() ?? mine?.sellerId ?? null);
+      sync.metaDirty = true;
+    }
     state = base;
     const inSync = !!remote && (useRemote || remote.rev === sync.baseRev);
     if (useRemote) sync = { ...sync, groupId: gid, baseRev: remote!.rev };
@@ -417,6 +452,14 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
         await mirrorChanged(base, next);
         sync.metaDirty = true;
         state = base = next;
+        await mirrorMeta(state);
+      }
+      // PCs novos entram sozinhos enquanto houver vaga; os que sobram ficam pendentes.
+      const joins = await readJoins(f, (id) => isPcId(id) && id !== deps.pcId && !base.pcs[id]);
+      const admitted = admitJoins(base, joins, iso());
+      if (admitted !== base) {
+        sync.metaDirty = true;
+        state = base = admitted;
         await mirrorMeta(state);
       }
     }
@@ -440,10 +483,16 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     const reached = await withFolder(async (f) => {
       await writeMyPresence(f, true);
       presences = readOnline(await readPresences(f)).bySeller;
-      await syncFolder(f, true);
+      companyNumber = await readCompanyNumber(f);
+      // Primeiro número visto num grupo sem número da empresa: vira o número da empresa (sem perguntar).
+      if (companyNumber === null && waNumber) { await writeCompanyNumber(f, waNumber); companyNumber = waNumber; }
+      recomputeAccess();
+      // Número diferente: o gerente não admite PCs nem grava leads até confirmar a troca.
+      if (access.ok) await syncFolder(f, true);
     });
     // Pasta indisponível: o local segue valendo (marcado como sujo) até ela voltar.
     if (!reached) await absorbLocal();
+    recomputeAccess();
     emitState();
   }
 
@@ -461,6 +510,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   }
 
   async function distributeGerente(leadId: string, reason: string) {
+    if (!access.ok) return;
     // Estado e presença do momento; com a pasta fora do ar vale a última lida.
     await withFolder(async (f) => { await syncFolder(f, false); presences = readOnline(await readPresences(f)).bySeller; });
     await absorbLocal();
@@ -480,7 +530,15 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     await commitGerente(s, { ...s, leads: { ...s.leads, [leadId]: nl }, distribution: cfg, updatedAt: iso() });
   }
 
+  /** Bloqueado pelo grupo ou pelo número da empresa: nada de pedido; o painel já mostra o motivo. */
+  function refused(): boolean {
+    if (access.ok) return false;
+    deps.onResult?.({ reqId: '', ok: false, message: access.message });
+    return true;
+  }
+
   async function requestGerente(r: NewRequest): Promise<string> {
+    if (refused()) return '';
     await withFolder((f) => syncFolder(f, false));
     await absorbLocal();
     const s = state!;
@@ -550,22 +608,52 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     return changed;
   }
 
+  /** O gerente informa o vendedor deste PC em pcs[pcId]; guarda para as próximas aberturas. */
+  async function learnSeller(remote: GroupState) {
+    const sid = remote.pcs[deps.pcId]?.sellerId;
+    if (!sid || sid === sellerId) return;
+    sellerId = sid;
+    const row = await d.kv.get('settings');
+    await d.kv.put({ key: 'settings', value: { ...((row?.value as object) ?? {}), sellerId: sid } });
+  }
+
+  /** Pede entrada no grupo uma vez (com nome, chave e número); de novo só se o número mudar. */
+  async function maybeJoin(f: FolderLike) {
+    if (!waNumber || joinedFor === waNumber) return;
+    const who = await deps.identity?.();
+    if (!who?.name) return;
+    await requestJoin(f, { pcId: deps.pcId, name: who.name, machineKey: who.machineKey, waNumber });
+    joinedFor = waNumber;
+  }
+
   let emittedOnce = false;
   async function tickVendedor() {
     await ensureState();
     let changed = false;
     await withFolder(async (f) => {
       await writeMyPresence(f, true);
-      await flush(f);
-      status.managerOnline = readOnline(await readPresences(f)).managerOnline;
+      companyNumber = await readCompanyNumber(f);
+      await maybeJoin(f);
       const remote = await readGroup(f);
-      if (remote) changed = await adopt(remote);
+      if (remote) await learnSeller(remote);
+      recomputeAccess(remote ?? state);
+      status.managerOnline = readOnline(await readPresences(f)).managerOnline;
+      if (access.ok) {
+        await flush(f);
+        if (remote) changed = await adopt(remote);
+      } else if (remote) {
+        // Sem vaga ou com outro número: só o necessário para saber quando liberar; nenhum lead é lido.
+        state = { ...remote, leads: {} };
+        changed = true;
+      }
     });
+    recomputeAccess();
     // Só avisa o painel quando há novidade (o primeiro estado, local ou da pasta, sempre vai).
     if (changed || !emittedOnce) { emittedOnce = true; emitState(); }
   }
 
   async function requestVendedor(r: NewRequest): Promise<string> {
+    if (refused()) return '';
     const reqId = newId();
     await d.transaction('rw', d.outbox, async () => {
       const last = (await d.outbox.toArray()).reduce((m, x) => Math.max(m, Number(x.order) || 0), 0);
@@ -601,6 +689,16 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       : requestVendedor(r),
     // No vendedor não há bot, então não há distribuição.
     distribute: (leadId, reason) => (gerente ? guarded(async () => { await ensureState(); await distributeGerente(leadId, reason); emitState(); }) : Promise.resolve()),
+    setWaNumber(n) {
+      if (n === waNumber) return;
+      waNumber = n;
+      void tick();
+    },
+    confirmCompanyNumber: () => guarded(async () => {
+      if (!gerente || !waNumber) return;
+      const n = waNumber;
+      if (await withFolder((f) => writeCompanyNumber(f, n))) companyNumber = n;
+    }).then(() => tick()),
     tick,
   };
 }

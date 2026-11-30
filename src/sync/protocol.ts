@@ -14,6 +14,7 @@ export const PATHS = {
   sugestaoAnexo: (id: string, anexo: string) => `gerente/sugestoes/${id}/${anexo}`,
   pedidos: (pcId: string) => `pcs/${pcId}/pedidos.json`,
   presenca: (pcId: string) => `pcs/${pcId}/presenca.json`,
+  entrada: (pcId: string) => `pcs/${pcId}/entrada.json`,
   respostas: (pcId: string) => `pcs/${pcId}/respostas.json`,
   licencaPc: (pcId: string) => `pcs/${pcId}/licenca.json`,
   backup: (pcId: string, dia: string) => `backup/${pcId}/${dia}.json`,
@@ -22,6 +23,9 @@ export const PATHS = {
 
 export type SharedLead = Omit<Lead, 'botActive'>;
 export type RequestResult = { ok: true } | { ok: false; reason: 'ja_atribuido' | 'sem_permissao' | 'invalido' };
+
+/** Vaga do grupo: o gerente também ocupa uma (role 'gerente'). */
+export interface PcEntry { sellerId: string | null; approved: boolean; role: Role; joinedAt: string }
 
 export interface GroupState {
   format: 1;
@@ -34,6 +38,10 @@ export interface GroupState {
   managerServes: boolean;
   flowActiveId: string | null;
   acks: Record<string, { lastReqSeq: number; results: Record<string, RequestResult> }>;
+  /** PCs do grupo (no máximo 4). */
+  pcs: Record<string, PcEntry>;
+  /** PCs removidos pelo gerente (pcId → quando): pedidos de entrada anteriores a isso não readmitem o PC. */
+  removed?: Record<string, string>;
 }
 
 export type SyncRequest = {
@@ -46,7 +54,7 @@ export type SyncRequest = {
 /** `seq` = último número já emitido por este PC (não volta a zero quando pedidos confirmados são removidos). */
 export interface PcRequests { pcId: string; seq: number; items: SyncRequest[] }
 
-export interface Presence { sellerId: string | null; role: Role; online: boolean; absent: boolean; at: string; version: string }
+export interface Presence { sellerId: string | null; role: Role; online: boolean; absent: boolean; at: string; version: string; waNumber?: string | null }
 
 async function readJson<T>(f: FolderLike, path: string): Promise<T | null> {
   const t = await f.readText(path);
@@ -55,7 +63,11 @@ async function readJson<T>(f: FolderLike, path: string): Promise<T | null> {
 }
 const writeJson = (f: FolderLike, path: string, v: unknown) => f.writeText(path, JSON.stringify(v));
 
-export const readGroup = (f: FolderLike) => readJson<GroupState>(f, PATHS.estado);
+export async function readGroup(f: FolderLike): Promise<GroupState | null> {
+  const g = await readJson<GroupState>(f, PATHS.estado);
+  // Pasta criada antes das vagas do grupo não tem `pcs`.
+  return g && (g.pcs && typeof g.pcs === 'object' ? g : { ...g, pcs: {} });
+}
 export const writeGroup = (f: FolderLike, s: GroupState) => writeJson(f, PATHS.estado, s);
 
 export async function readRequests(f: FolderLike, pcId: string): Promise<PcRequests> {
@@ -97,11 +109,18 @@ export async function readTrialStart(f: FolderLike): Promise<string | null> {
 export const emptyGroup = (): GroupState => ({
   format: 1, rev: 0, updatedAt: nowIso(), sellers: [], leads: {}, tags: [],
   distribution: { mode: 'manual', members: [], weights: {}, cursor: 0, assigned: {} },
-  managerServes: false, flowActiveId: null, acks: {},
+  managerServes: false, flowActiveId: null, acks: {}, pcs: {},
 });
 
+/** O PC do gerente ocupa uma das vagas do grupo desde o início. */
+export function withManager(s: GroupState, pcId: string, sellerId: string | null = null): GroupState {
+  return { ...s, pcs: { ...s.pcs, [pcId]: { sellerId, approved: true, role: 'gerente', joinedAt: s.pcs[pcId]?.joinedAt ?? nowIso() } } };
+}
+
 /** Prepara a pasta (gerente). Recusa se outro PC é gerente ativo (presença de gerente nos últimos 2 min). */
-export async function initFolder(f: FolderLike, company: string, pcId: string): Promise<'novo' | 'existente'> {
+export async function initFolder(
+  f: FolderLike, company: string, pcId: string, companyNumber: string | null = null,
+): Promise<'novo' | 'existente'> {
   const now = Date.now();
   for (const [id, p] of Object.entries(await readPresences(f))) {
     if (id !== pcId && p.role === 'gerente' && now - Date.parse(p.at) <= GERENTE_RECENTE_MS) {
@@ -109,16 +128,30 @@ export async function initFolder(f: FolderLike, company: string, pcId: string): 
     }
   }
   if (await f.readText(PATHS.root) !== null) {
-    if (await f.readText(PATHS.estado) === null) await writeGroup(f, emptyGroup());
+    if (await f.readText(PATHS.estado) === null) await writeGroup(f, withManager(emptyGroup(), pcId));
+    if (companyNumber && await readCompanyNumber(f) === null) await writeCompanyNumber(f, companyNumber);
     return 'existente';
   }
   // Estado primeiro: se cair no meio, atendeai.json ausente faz o próximo initFolder refazer tudo.
-  await writeGroup(f, emptyGroup());
-  await writeJson(f, PATHS.root, { format: FORMAT, company, groupId: newId(), createdAt: nowIso() });
+  await writeGroup(f, withManager(emptyGroup(), pcId));
+  await writeJson(f, PATHS.root, { format: FORMAT, company, companyNumber, groupId: newId(), createdAt: nowIso() });
   return 'novo';
 }
 
 export async function readCompany(f: FolderLike): Promise<string | null> {
   const r = await readJson<{ company?: unknown }>(f, PATHS.root);
   return typeof r?.company === 'string' ? r.company : null;
+}
+
+/** Número do WhatsApp da empresa (só dígitos), ou null se ainda não foi definido. */
+export async function readCompanyNumber(f: FolderLike): Promise<string | null> {
+  const r = await readJson<{ companyNumber?: unknown }>(f, PATHS.root);
+  return typeof r?.companyNumber === 'string' && r.companyNumber ? r.companyNumber : null;
+}
+
+/** Só o gerente chama. Sem atendeai.json (pasta ainda não preparada) não faz nada. */
+export async function writeCompanyNumber(f: FolderLike, number: string): Promise<void> {
+  const r = await readJson<Record<string, unknown>>(f, PATHS.root);
+  if (!r) return;
+  await writeJson(f, PATHS.root, { ...r, companyNumber: number });
 }
