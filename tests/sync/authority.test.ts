@@ -217,6 +217,25 @@ describe('follow-up', () => {
     expect(l.followupAttempts).toBe(0);
     expect(l.history.map((e) => e.type)).toEqual(['etapa', 'followup_enviado', 'comunicado_enviado']);
   });
+  test('etapa e followup no mesmo lote, processados tarde: o envio conta (gerente atrasado não zera a tentativa)', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'aguardando' })]);
+    const late = { ...ctxFor(st), now: '2026-12-01T12:00:00.000Z' };
+    const s = applyRequests(st, [batch('pc2',
+      { ...req('etapa', 1, { leadId: '1001@c.us', stage: 'perdido' }), at: '2026-12-01T08:00:00.000Z' },
+      req('followup', 2, { leadId: '1001@c.us', campaignId: 'c1', attempt: 1, sentAt: SENT, stage: 'perdido' }))], late);
+    const l = s.leads['1001@c.us'];
+    expect(l.stage).toBe('perdido');
+    expect(l).toMatchObject({ followupAttempts: 1, followupLastAt: SENT });
+  });
+  test('followup enviado com etapa antiga (o gerente já mudou o lead) não conta no ciclo da etapa nova', () => {
+    const moved = { at: '2026-12-01T09:30:00.000Z', type: 'etapa' as const, from: 'perdido', to: 'aguardando', reason: 'Etapa excluída' };
+    const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'aguardando', history: [moved] })]);
+    const s = applyRequests(st, [batch('pc2',
+      req('followup', 1, { leadId: '1001@c.us', campaignId: 'c1', attempt: 1, sentAt: '2026-12-01T09:45:00.000Z', stage: 'perdido', concludeAt: '2026-12-04T09:45:00.000Z' }))], ctxFor(st));
+    const l = s.leads['1001@c.us'];
+    expect(l).toMatchObject({ followupAttempts: 0, followupLastAt: null });
+    expect(l.history.map((e) => e.type)).toEqual(['etapa', 'followup_enviado']); // o envio fica registrado
+  });
   test('respondeu com a etapa-alvo da campanha do vendedor: só vale para o lead dele', () => {
     const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'aguardando' }), lead('1002@c.us', { ownerId: 's3', stage: 'aguardando' })],
       [seller('s2', 'pc2', { moverFunil: false }), seller('s3', 'pc3')]);

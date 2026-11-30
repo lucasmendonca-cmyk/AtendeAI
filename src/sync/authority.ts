@@ -1,7 +1,7 @@
 // Autoridade do gerente: aplica os pedidos dos vendedores ao estado do grupo. Funções puras.
 import { normalizePhone } from '../crm/csv';
-import { enterStage, entryStage, funnelOf, hasStage, isClosedStage, stageRules, stageSince } from '../crm/funnel';
-import { applyReply } from '../followup/rules';
+import { enterStage, entryStage, funnelOf, hasStage, isClosedStage, stageRules } from '../crm/funnel';
+import { applyReply, DEFAULT_FOLLOWUP_STAGE } from '../followup/rules';
 import { isIndividualChat, nowIso } from '../shared/ids';
 import type { Lead, LeadEvent, Perms, Seller } from '../shared/types';
 import type { GroupState, PcRequests, RequestResult, SharedLead, SyncRequest } from './protocol';
@@ -127,8 +127,11 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
         lead.history.push({ at, type, campaignId: r.campaignId, ...(type === 'followup_enviado' && isIso(r.concludeAt) ? { concludeAt: r.concludeAt } : {}) });
       }
       lead.lastOutboundAt = maxIso(lead.lastOutboundAt, at);
-      // Só conta no ciclo atual da etapa: se a resposta do cliente chegou antes do pedido, o lead já mudou de etapa e a contagem ficou zerada.
-      if (type === 'followup_enviado' && at >= (stageSince(lead, lead.stage) ?? '')) {
+      // Só conta se o lead ainda está na etapa da campanha (`r.stage`; pedido antigo sem ela = "perdido"). Se a resposta do
+      // cliente (ou o gerente) já tirou o lead dela, a contagem ficou zerada e o envio de uma etapa antiga não entra no ciclo novo.
+      // Nunca compara horários: a entrada na etapa leva a hora em que o gerente processou o pedido, que pode ser bem depois do envio.
+      const stage = isStr(r.stage) ? r.stage : DEFAULT_FOLLOWUP_STAGE;
+      if (type === 'followup_enviado' && lead.stage === stage) {
         lead.followupAttempts = Math.max(lead.followupAttempts, r.attempt!);
         lead.followupLastAt = maxIso(lead.followupLastAt, at);
       }

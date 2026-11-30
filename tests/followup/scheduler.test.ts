@@ -183,7 +183,7 @@ test('vendedor: envia só os seus, registra aqui e pede ao gerente', async () =>
   const ev = l.history.at(-1)!;
   expect(ev).toMatchObject({ type: 'followup_enviado', campaignId: 'c1' });
   expect(ev.concludeAt).toBe(new Date(TUE_10.getTime() + 3 * DAY).toISOString());
-  expect(s.request).toHaveBeenCalledWith({ kind: 'followup', leadId: '1@c.us', campaignId: 'c1', attempt: 1, sentAt: ev.at, concludeAt: ev.concludeAt });
+  expect(s.request).toHaveBeenCalledWith({ kind: 'followup', leadId: '1@c.us', campaignId: 'c1', attempt: 1, sentAt: ev.at, stage: 'perdido', concludeAt: ev.concludeAt });
   expect(s.changed).not.toHaveBeenCalled();
 });
 
@@ -371,6 +371,22 @@ describe('funil configurável', () => {
     expect((await db.leads.get('1@c.us'))!.stage).toBe('aguardando');
     expect((await db.leads.get('2@c.us'))!.stage).toBe('atendimento');
     expect(s.changed).not.toHaveBeenCalled();
+  });
+
+  test('campanha numa etapa "em aberto" faz as 3 tentativas e termina em "esgotou", sem a automação "sem resposta" tirar o lead', async () => {
+    await db.leads.put(lead('1@c.us', { stage: 'aguardando' }));
+    const s = setup({ campaigns: [cfg({ stageId: 'aguardando' })] }); // padrões: 3 dias para "sem resposta", 3 dias entre tentativas
+    for (let i = 0; i < 3; i++) {
+      s.clock.now = new Date(TUE_10.getTime() + i * 7 * DAY);
+      await s.sched.tick();
+      expect((await db.leads.get('1@c.us'))!).toMatchObject({ stage: 'aguardando', followupAttempts: i + 1 });
+    }
+    expect(s.sent).toHaveLength(3);
+    s.clock.now = new Date(TUE_10.getTime() + 14 * DAY + 3 * DAY);
+    await s.sched.tick();
+    const l = (await db.leads.get('1@c.us'))!;
+    expect(l.stage).toBe('sem_retorno');
+    expect(l.history.filter((e) => e.type === 'etapa').map((e) => e.to)).toEqual(['sem_retorno']);
   });
 
   test('automações apontam para as etapas escolhidas pelo gerente', async () => {

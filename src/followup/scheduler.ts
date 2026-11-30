@@ -187,7 +187,7 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
     if (me.role === 'gerente') { deps.changed?.(); return; }
     await deps.request({
       kind: 'followup', leadId, campaignId: cfg.id, attempt: c.attempt, sentAt: c.event.at,
-      ...(cfg.kind === 'comunicado' ? { comunicado: true } : {}), ...(c.event.concludeAt ? { concludeAt: c.event.concludeAt } : {}),
+      ...(cfg.kind === 'comunicado' ? { comunicado: true } : { stage: cfg.stageId }), ...(c.event.concludeAt ? { concludeAt: c.event.concludeAt } : {}),
     });
   }
 

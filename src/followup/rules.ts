@@ -98,12 +98,15 @@ const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN);
 /**
  * Automação "sem resposta há X dias": leads em etapas "em aberto" (fora a própria etapa de destino) em que a última
  * mensagem foi nossa há `lostAfterDays` dias ou mais. Quem nunca escreveu fica de fora. Desligada (ou etapa excluída): nada.
+ * Lead numa etapa-alvo de campanha deste PC, ou que já recebeu follow-up na etapa atual (campanha de qualquer PC), também
+ * fica: a campanha segue até "esgotou".
  */
 export function markLostLeads(leads: Lead[], cfg: Pick<FollowupConfig, 'lostAfterDays'>, now: Date, r: StageRules): Array<{ leadId: string; to: string }> {
   const to = r.lost;
   if (to === null) return [];
   return leads.filter((l) => {
     if (l.stage === to || stageMark(r.funnel, l.stage) !== 'aberto' || !l.lastInboundAt || !l.lastOutboundAt) return false;
+    if (r.followupStages.includes(l.stage) || lastFollowup(l) !== undefined) return false;
     const out = ms(l.lastOutboundAt);
     return out > ms(l.lastInboundAt) && now.getTime() - out >= cfg.lostAfterDays * DAY_MS;
   }).map((l) => ({ leadId: l.id, to }));

@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, configure, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../src/panel/useWa', () => {
@@ -22,6 +22,9 @@ import { listSuggestionsFor, sendFollowupSuggestion, sendSuggestion } from '../.
 import { defaultCampaign } from '../../src/followup/rules';
 import { loadCampaigns, saveCampaigns } from '../../src/followup/store';
 import type { Seller } from '../../src/shared/types';
+
+// Estes testes montam o painel inteiro: com a suíte toda rodando junto, 1 s de espera não basta.
+configure({ asyncUtilTimeout: 5000 });
 
 const ana: Seller = { id: 's2', name: 'Ana', color: '#fff', pcId: 'pc2', absent: false, perms: { ...DEFAULT_PERMS } };
 const group = (absent = false) => ({ ...emptyGroup(), sellers: [{ ...ana, absent }] });

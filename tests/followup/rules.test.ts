@@ -139,3 +139,14 @@ test('tentativas esgotadas: conclui só depois do prazo e sem resposta', () => {
   const again = { ...l, history: [ev, { at: daysAgo(2), type: 'etapa' as const, from: 'atendimento', to: 'perdido' }] };
   expect(exhaustedLeads([again], now, R)).toEqual([]);
 });
+
+test('"sem resposta" não tira o lead de uma campanha: etapa-alvo deste PC ou follow-up já recebido na etapa', () => {
+  const l = lead({ stage: 'aguardando', lastInboundAt: daysAgo(9), lastOutboundAt: daysAgo(4) });
+  expect(markLostLeads([l], cfg(), now, R)).toEqual([{ leadId: l.id, to: 'perdido' }]);
+  expect(markLostLeads([l], cfg(), now, stageRules(null, ['aguardando']))).toEqual([]);
+  const fu = { ...l, history: [{ at: daysAgo(4), type: 'followup_enviado' as const, campaignId: 'cx' }] };
+  expect(markLostLeads([fu], cfg(), now, R)).toEqual([]);
+  // Follow-up de um ciclo anterior (o lead saiu e voltou para a etapa) não protege.
+  const old = { ...fu, history: [...fu.history, { at: daysAgo(3.5), type: 'etapa' as const, from: 'atendimento', to: 'aguardando' }] };
+  expect(markLostLeads([old], cfg(), now, R)).toEqual([{ leadId: l.id, to: 'perdido' }]);
+});

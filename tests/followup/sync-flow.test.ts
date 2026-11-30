@@ -5,6 +5,7 @@ import { beforeEach, expect, test } from 'vitest';
 import { AtendeAIDb } from '../../src/crm/db';
 import { createFollowupScheduler, followupInbound, type Me } from '../../src/followup/scheduler';
 import { defaultCampaign, type FollowupConfig } from '../../src/followup/rules';
+import { enterStage } from '../../src/crm/funnel';
 import { createSyncClient } from '../../src/sync/client';
 import { memoryFolder, type FolderLike } from '../../src/sync/folder';
 import { emptyGroup, readGroup, writeGroup, type SharedLead } from '../../src/sync/protocol';
@@ -141,4 +142,45 @@ test('gerente concluiu "Sem retorno" antes de receber a resposta à última tent
   expect(l.history.at(-1)).toMatchObject({ type: 'followup_respondido' });
   expect((await gdb.leads.get(L1))!.stage).toBe('atendimento');
   expect((await vdb.leads.get(L1))!.stage).toBe('atendimento');
+});
+
+test('gerente atrasado: etapa e 1ª tentativa chegam juntas; a tentativa conta e o vendedor não envia de novo', async () => {
+  const f = memoryFolder();
+  await setup(f);
+  const g0 = (await readGroup(f))!;
+  g0.sellers = g0.sellers.map((x) => ({ ...x, perms: { ...perms, moverFunil: true } }));
+  g0.leads[L1] = { ...g0.leads[L1], stage: 'aguardando', history: [] };
+  await writeGroup(f, g0);
+  const clock = { now: T0 };
+  const client = (role: 'gerente' | 'vendedor', pcId: string, sellerId: string, d: AtendeAIDb) =>
+    createSyncClient({ folder: async () => f, role, pcId, sellerId, intervalMs: 3000, now: () => clock.now, db: d, onState() {}, onStatus() {} });
+  const g = client('gerente', GPC, 'g1', gdb);
+  const v = client('vendedor', PC2, 's2', vdb);
+  const sent: string[] = [];
+  const bridge = { send: async (c: WaCommandInput): Promise<WaResult> => { if (c.t === 'wa:send') sent.push(c.chatId); return { t: 'wa:result', reqId: '', ok: true }; } };
+  const vs = createFollowupScheduler({
+    bridge, db: vdb, getCampaigns: async () => [cfg], cap: async () => undefined, me: () => ({ sellerId: 's2', role: 'vendedor' }),
+    now: () => clock.now, random: () => 0, delay: async () => {}, request: (r) => v.request(r),
+  });
+  await g.tick(); await v.tick();
+  // O vendedor move o lead para "Perdido" (etapa da campanha) e o follow-up dele sai logo depois; o gerente só lê horas depois.
+  const cur = (await vdb.leads.get(L1))!;
+  await vdb.leads.put(enterStage(cur, 'perdido', clock.now.toISOString()));
+  await v.request({ kind: 'etapa', leadId: L1, stage: 'perdido' });
+  clock.now = new Date(T0.getTime() + 5 * 60_000);
+  await vs.tick();
+  expect(sent).toEqual([L1]);
+  await v.tick();
+  clock.now = new Date(T0.getTime() + 2 * 3_600_000);
+  await g.tick(); await v.tick();
+  const shared = (await readGroup(f))!.leads[L1];
+  expect(shared).toMatchObject({ stage: 'perdido', followupAttempts: 1 });
+  expect((await vdb.leads.get(L1))!.followupAttempts).toBe(1);
+  // Nenhum reenvio da 1ª tentativa; a 2ª só depois do intervalo.
+  for (const h of [3, 24, 48]) { clock.now = new Date(T0.getTime() + h * 3_600_000); await vs.tick(); await v.tick(); await g.tick(); await v.tick(); }
+  expect(sent).toEqual([L1]);
+  clock.now = new Date(T0.getTime() + 3 * DAY + 3_600_000);
+  await vs.tick(); await v.tick(); await g.tick(); await v.tick();
+  expect(sent).toEqual([L1, L1]);
+  expect((await readGroup(f))!.leads[L1].followupAttempts).toBe(2);
 });

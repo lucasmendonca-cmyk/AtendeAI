@@ -57,7 +57,10 @@ export type SyncRequest = {
     | 'followup' | 'optout' | 'respondeu';
   leadId?: string; to?: string; stage?: Stage; tag?: string; add?: boolean; value?: boolean;
   rows?: Array<{ name: string; phone: string; tags: string[] }>;
-  /** followup: campanha, tentativa, quando saiu, se é comunicado e (última tentativa) quando concluir sem resposta. */
+  /**
+   * followup: campanha, tentativa, quando saiu, se é comunicado e (última tentativa) quando concluir sem resposta.
+   * `stage` (também do 'etapa'): no followup, a etapa da campanha; o gerente só conta a tentativa com o lead nela.
+   */
   campaignId?: string; attempt?: number; sentAt?: string; comunicado?: boolean; concludeAt?: string;
   /** respondeu: quando o cliente escreveu (visto no PC do vendedor). */
   inboundAt?: string;
