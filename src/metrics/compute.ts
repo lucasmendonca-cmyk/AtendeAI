@@ -9,9 +9,11 @@ export interface Metrics {
   transferRate: number;
   byStage: Record<Stage, number>;
   bySeller: Array<{ sellerId: string | null; total: number; concluded: number }>;
-  /** Preenchidos pelo follow-up (Tarefa 19b); por ora sempre 0. */
+  /** Follow-ups enviados no período (mensagens; comunicados não contam). */
   followupSent: number;
+  /** Clientes que responderam a um follow-up no período. */
   followupReplied: number;
+  /** 0..1: leads que responderam / leads que receberam follow-up no período. */
   recoveryRate: number;
 }
 
@@ -62,6 +64,31 @@ export function computeMetrics(leads: Lead[], range: { from: string; to: string 
 
   return {
     total: inRange.length, avgFirstResponseMs, transferRate, byStage, bySeller: [...sellers.values()],
-    followupSent: 0, followupReplied: 0, recoveryRate: 0,
+    ...followupMetrics(leads, range, sellerId),
   };
+}
+
+/** Contados pelos eventos do histórico dentro do período (o lead não precisa ter conversado no período). */
+function followupMetrics(leads: Lead[], range: { from: string; to: string }, sellerId?: string) {
+  const inDay = (at: string) => {
+    const t = Date.parse(at);
+    if (!Number.isFinite(t)) return false;
+    const day = todayLocal(new Date(t));
+    return day >= range.from && day <= range.to;
+  };
+  let followupSent = 0;
+  let followupReplied = 0;
+  let sentLeads = 0;
+  let repliedLeads = 0;
+  for (const l of leads) {
+    if (sellerId !== undefined && l.ownerId !== sellerId) continue;
+    const sent = l.history.filter((e) => e.type === 'followup_enviado' && inDay(e.at)).length;
+    const replied = l.history.filter((e) => e.type === 'followup_respondido' && inDay(e.at)).length;
+    followupSent += sent;
+    followupReplied += replied;
+    if (sent) sentLeads++;
+    if (replied) repliedLeads++;
+  }
+  const recoveryRate = sentLeads ? Math.min(1, repliedLeads / sentLeads) : 0;
+  return { followupSent, followupReplied, recoveryRate };
 }

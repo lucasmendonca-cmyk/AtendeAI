@@ -187,3 +187,42 @@ describe('deleteSeller', () => {
     expect(deleteSeller(st, 's2', null, NOW).leads['1001@c.us'].ownerId).toBeNull();
   });
 });
+
+describe('follow-up', () => {
+  const SENT = '2026-12-01T09:00:00.000Z';
+  test('optout: sempre aceito, marca "não automatizar"', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's3' })], [seller('s2', 'pc2', { moverFunil: false, etiquetas: false })]);
+    const s = applyRequests(st, [batch('pc2', req('optout', 1, { leadId: '1001@c.us' }))], ctxFor(st));
+    expect(s.acks.pc2.results.r1).toEqual({ ok: true });
+    expect(s.leads['1001@c.us'].noAutomation).toBe(true);
+    const bad = applyRequests(st, [batch('pc2', req('optout', 1, { leadId: '9@c.us' }))], ctxFor(st));
+    expect(bad.acks.pc2.results.r1).toEqual({ ok: false, reason: 'invalido' });
+  });
+  test('followup registra tentativa, data e evento (sem permissão de funil)', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'perdido' })], [seller('s2', 'pc2', { moverFunil: false })]);
+    const s = applyRequests(st, [batch('pc2', req('followup', 1, { leadId: '1001@c.us', campaignId: 'c1', attempt: 3, sentAt: SENT, concludeAt: '2026-12-04T09:00:00.000Z' }))], ctxFor(st));
+    const l = s.leads['1001@c.us'];
+    expect(s.acks.pc2.results.r1).toEqual({ ok: true });
+    expect(l).toMatchObject({ followupAttempts: 3, followupLastAt: SENT, lastOutboundAt: SENT, stage: 'perdido' });
+    expect(l.history).toEqual([{ at: SENT, type: 'followup_enviado', campaignId: 'c1', concludeAt: '2026-12-04T09:00:00.000Z' }]);
+  });
+  test('followup de lead que já voltou ao atendimento só registra o evento; comunicado não conta tentativa', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'atendimento' })]);
+    const s = applyRequests(st, [batch('pc2',
+      req('followup', 1, { leadId: '1001@c.us', campaignId: 'c1', attempt: 1, sentAt: SENT }),
+      req('followup', 2, { leadId: '1001@c.us', campaignId: 'com', attempt: 1, sentAt: SENT, comunicado: true }))], ctxFor(st));
+    const l = s.leads['1001@c.us'];
+    expect(l.followupAttempts).toBe(0);
+    expect(l.history.map((e) => e.type)).toEqual(['followup_enviado', 'comunicado_enviado']);
+  });
+  test('followup malformado é recusado', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'perdido' })]);
+    const s = applyRequests(st, [batch('pc2', req('followup', 1, { leadId: '1001@c.us', campaignId: 'c1', attempt: 9, sentAt: SENT }))], ctxFor(st));
+    expect(s.acks.pc2.results.r1).toEqual({ ok: false, reason: 'invalido' });
+  });
+  test('etapa para perdido começa um ciclo novo de follow-up', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'atendimento', followupAttempts: 2, followupLastAt: SENT })]);
+    const s = applyRequests(st, [batch('pc2', req('etapa', 1, { leadId: '1001@c.us', stage: 'perdido' }))], ctxFor(st));
+    expect(s.leads['1001@c.us']).toMatchObject({ stage: 'perdido', followupAttempts: 0, followupLastAt: null });
+  });
+});

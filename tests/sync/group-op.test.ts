@@ -121,3 +121,12 @@ describe('dispatchGroupOp', () => {
     expect((await readGroup(f))!.sellers[1].name).toBe('Outro');
   });
 });
+
+test('teto do follow-up por hora: gerente grava no grupo (1 a 30) e cada PC lê do espelho local', async () => {
+  const { f, client } = await setup();
+  await client.tick();
+  expect(await client.applyOp({ t: 'setFollowupCap', perHour: 99 })).toEqual({ ok: true });
+  expect((await readGroup(f))!.followupMaxPerHour).toBe(30);
+  expect(((await gdb.kv.get('group'))!.value as { followupMaxPerHour?: number }).followupMaxPerHour).toBe(30);
+  expect(applyGroupOp((await readGroup(f))!, { t: 'setFollowupCap', perHour: 0 }).followupMaxPerHour).toBe(1);
+});

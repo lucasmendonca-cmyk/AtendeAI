@@ -63,3 +63,14 @@ describe('Dashboard', () => {
     expect(await screen.findByText('Você não tem acesso ao dashboard.')).toBeTruthy();
   });
 });
+
+test('cartões de follow-up', async () => {
+  setRole('gerente'); await put(null);
+  const at = new Date().toISOString();
+  await db.leads.put({ ...lead('fu', 's2', new Date()), history: [{ at, type: 'followup_enviado' }, { at, type: 'followup_enviado' }, { at, type: 'followup_respondido' }] });
+  render(<Dashboard />);
+  const box = await screen.findByRole('region', { name: 'Follow-up' });
+  expect(within(box).getByText('Follow-ups enviados').nextSibling!.textContent).toBe('2');
+  expect(within(box).getByText('Clientes que responderam').nextSibling!.textContent).toBe('1');
+  expect(within(box).getByText('Recuperados').nextSibling!.textContent).toBe('100%');
+});

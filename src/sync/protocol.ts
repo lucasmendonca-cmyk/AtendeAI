@@ -42,13 +42,18 @@ export interface GroupState {
   pcs: Record<string, PcEntry>;
   /** PCs removidos pelo gerente (pcId → quando): pedidos de entrada anteriores a isso não readmitem o PC. */
   removed?: Record<string, string>;
+  /** Teto de envios de follow-up por hora em cada PC (gerente define; padrão 10, máximo 30). */
+  followupMaxPerHour?: number;
 }
 
 export type SyncRequest = {
   reqId: string; seq: number; at: string;
-  kind: 'pegar' | 'transferir' | 'etapa' | 'etiqueta' | 'nova_etiqueta' | 'ausente' | 'provisorio' | 'csv' | 'distribuir';
+  kind: 'pegar' | 'transferir' | 'etapa' | 'etiqueta' | 'nova_etiqueta' | 'ausente' | 'provisorio' | 'csv' | 'distribuir'
+    | 'followup' | 'optout';
   leadId?: string; to?: string; stage?: Stage; tag?: string; add?: boolean; value?: boolean;
   rows?: Array<{ name: string; phone: string; tags: string[] }>;
+  /** followup: campanha, tentativa, quando saiu, se é comunicado e (última tentativa) quando concluir sem resposta. */
+  campaignId?: string; attempt?: number; sentAt?: string; comunicado?: boolean; concludeAt?: string;
 };
 
 /** `seq` = último número já emitido por este PC (não volta a zero quando pedidos confirmados são removidos). */

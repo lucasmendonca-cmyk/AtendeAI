@@ -5,6 +5,7 @@ import { Config } from './pages/Config';
 import { Dashboard } from './pages/Dashboard';
 import { Distribuicao } from './pages/Distribuicao';
 import { Fluxos } from './pages/Fluxos';
+import { Followup } from './pages/Followup';
 import { Licenca } from './pages/Licenca';
 import { Onboarding } from './pages/Onboarding';
 import { Vendedores } from './pages/Vendedores';
@@ -38,6 +39,7 @@ export function App() {
   if (page === 'licenca') return <Licenca />;
   if (page === 'fluxos') return <Fluxos />;
   if (page === 'dashboard') return <Dashboard />;
+  if (page === 'followup') return <Followup />;
   if (page === 'vendedores') return <GerenteOnly><Vendedores /></GerenteOnly>;
   if (page === 'distribuicao') return <GerenteOnly><Distribuicao /></GerenteOnly>;
   return <main className="p-6 text-center text-sm text-gray-500">Em breve</main>;

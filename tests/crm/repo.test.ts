@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { db } from '../../src/crm/db';
 import {
-  addNote, addTag, deleteNote, deleteQuickReply, findByShortcut, listLeads, listNotes,
+  addNote, addTag, deleteNote, deleteQuickReply, findByShortcut, getLead, listLeads, listNotes,
   listQuickReplies, removeTag, saveQuickReply, setStage, upsertLead,
 } from '../../src/crm/repo';
 
@@ -98,4 +98,10 @@ describe('respostas rápidas', () => {
     expect(att.blob.type).toBe('text/plain');
     expect(await att.blob.text()).toBe('conteudo-do-anexo');
   });
+});
+
+test('entrar em "perdido" zera o ciclo de follow-up', async () => {
+  await upsertLead({ id: 'fu@c.us', stage: 'atendimento', followupAttempts: 2, followupLastAt: '2026-12-01T10:00:00Z' });
+  await setStage('fu@c.us', 'perdido');
+  expect(await getLead('fu@c.us')).toMatchObject({ stage: 'perdido', followupAttempts: 0, followupLastAt: null });
 });

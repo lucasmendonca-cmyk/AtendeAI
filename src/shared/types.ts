@@ -24,11 +24,16 @@ export interface Seller {
 
 export type LeadEvent = {
   at: string;
-  type: 'atribuido' | 'transferido' | 'bot_transferiu' | 'etapa' | 'bot_saiu';
+  type: 'atribuido' | 'transferido' | 'bot_transferiu' | 'etapa' | 'bot_saiu'
+    | 'followup_enviado' | 'followup_respondido' | 'comunicado_enviado';
   from?: string | null;
   to?: string | null;
   reason?: string;
   blockId?: string;
+  /** Campanha de follow-up/comunicado que enviou (followup_enviado, comunicado_enviado). */
+  campaignId?: string;
+  /** Última tentativa do follow-up: sem resposta até esta data, o gerente conclui o lead. */
+  concludeAt?: string;
 };
 
 export interface Lead {

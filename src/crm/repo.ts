@@ -26,6 +26,8 @@ export async function setStage(leadId: string, stage: Stage): Promise<void> {
     if (!l || l.stage === stage) return;
     l.history = [...l.history, { at: nowIso(), type: 'etapa', from: l.stage, to: stage }];
     l.stage = stage;
+    // Entrar em "perdido" começa um ciclo novo de follow-up.
+    if (stage === 'perdido') { l.followupAttempts = 0; l.followupLastAt = null; }
     await db.leads.put(l);
   });
 }

@@ -23,6 +23,11 @@ import { QuickReplies } from './QuickReplies';
 import { Suggestions } from './Suggestions';
 import { isAiUnlocked, onAiLockChange, unlockAi } from './aiKey';
 import { distributeLocal, startBot } from './bot';
+import { createFollowupScheduler, followupInbound } from '../followup/scheduler';
+import { loadCampaigns } from '../followup/store';
+
+/** O agendador de follow-up confere a fila a cada minuto. */
+export const FOLLOWUP_TICK_MS = 60_000;
 import { useWa } from './useWa';
 
 type Tab = 'conversas' | 'contato' | 'respostas';
@@ -153,6 +158,10 @@ export function Panel({ sync }: { sync: PanelSync }) {
   useEffect(() => { setSwapDismissed(false); }, [accessKey]);
   const accessRef = useRef(access);
   accessRef.current = access;
+  const meRef = useRef(me);
+  meRef.current = me;
+  /** O WhatsApp Web já respondeu (pronto para enviar). */
+  const waReady = useRef(false);
 
   const statusRef = useRef<LicStatus | null>(null);
   statusRef.current = status;
@@ -182,6 +191,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const off = wa.onEvent((e) => {
+      if (e.t === 'wa:ready' || e.t === 'wa:me' || e.t === 'wa:chats') waReady.current = true;
       if (e.t === 'wa:me') sync.client?.setWaNumber(e.number);
       else if (e.t === 'wa:chats') setChats(e.chats);
       else if (e.t === 'wa:ready') void wa.send({ t: 'wa:listChats' });
@@ -191,6 +201,12 @@ export function Panel({ sync }: { sync: PanelSync }) {
         const m = e.msg;
         if (role === 'vendedor' && st?.folder === 'ok' && !st.managerOnline && !m.fromMe && isIndividualChat(m.chatId)) {
           void markProvisional(m.chatId, m.senderName).then(reloadLeads);
+        }
+        // Vendedor: resposta do cliente para o follow-up deste PC; palavra de saída vira "não automatizar" (no gerente, o runner faz isso).
+        if (role === 'vendedor' && accessRef.current.ok && sync.client) {
+          const c = sync.client;
+          void followupInbound(m, { db, now: () => new Date(), request: (r) => c.request(r) })
+            .catch((err) => logger.error('Falha ao registrar resposta do follow-up', { error: String(err) }));
         }
         clearTimeout(timer);
         timer = setTimeout(() => void wa.send({ t: 'wa:listChats' }), 1500);
@@ -209,6 +225,25 @@ export function Panel({ sync }: { sync: PanelSync }) {
     };
     // Pausa também enquanto o PC estiver sem acesso (número diferente do da empresa).
     return startBot(wa, () => !statusRef.current || statusRef.current.blocked || !accessRef.current.ok, { distribute });
+  }, [wa, role, sync]);
+
+  // Follow-up: em todos os PCs (o envio sai do PC do dono), só com licença válida, acesso ao grupo e WhatsApp pronto.
+  useEffect(() => {
+    if (!role) return;
+    const sched = createFollowupScheduler({
+      bridge: wa, db, getCampaigns: () => loadCampaigns(),
+      cap: async () => syncRef.current.state?.followupMaxPerHour,
+      me: () => ({ sellerId: meRef.current?.id ?? sync.sellerId, role }),
+      now: () => new Date(), random: Math.random, delay: (ms) => new Promise((r) => setTimeout(r, ms)),
+      request: (r) => (sync.client ? sync.client.request(r) : Promise.resolve('')),
+      changed: () => { void sync.client?.tick(); },
+    });
+    const run = () => {
+      const lic = statusRef.current;
+      if (lic && !lic.blocked && accessRef.current.ok && waReady.current) void sched.tick();
+    };
+    const id = setInterval(run, FOLLOWUP_TICK_MS);
+    return () => clearInterval(id);
   }, [wa, role, sync]);
 
   // O WhatsApp Web não avisa quando a conversa muda; consultamos de tempos em tempos.

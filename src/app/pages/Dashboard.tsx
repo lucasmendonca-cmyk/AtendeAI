@@ -104,6 +104,14 @@ export function Dashboard() {
         <Card label="Tempo médio de 1ª resposta" value={formatFirstResponse(m.avgFirstResponseMs)} />
         <Card label="Passou para humano" value={`${Math.round(m.transferRate * 100)}%`} />
       </div>
+      <section aria-label="Follow-up" className="space-y-2">
+        <h2 className="text-sm font-medium">Follow-up</h2>
+        <div className="grid grid-cols-3 gap-3">
+          <Card label="Follow-ups enviados" value={String(m.followupSent)} />
+          <Card label="Clientes que responderam" value={String(m.followupReplied)} />
+          <Card label="Recuperados" value={`${Math.round(m.recoveryRate * 100)}%`} />
+        </div>
+      </section>
       <Bars title="Conversas por etapa" bars={stageBars} />
       {access.kind === 'all' && <Bars title="Conversas por vendedor" bars={sellerBars} />}
     </main>

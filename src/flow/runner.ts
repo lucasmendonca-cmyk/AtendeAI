@@ -3,6 +3,8 @@ import { addTag, ensureLead, setStage } from '../crm/repo';
 import { isWithinHours, nextOpeningDate, shouldBotStart } from '../crm/ownership';
 import { isIndividualChat } from '../shared/ids';
 import { logger } from '../shared/logger';
+import { isOptOut, REPLIED_REASON } from '../followup/rules';
+import { botTyping, errCode, sendAsBot } from './botSend';
 import type { InboundMsg, WaCommandInput, WaResult } from '../shared/messages';
 import type { LeadEvent, Settings } from '../shared/types';
 import { resumeAfterAi, startSession, step, type Effect, type Session, type StepResult } from './engine';
@@ -49,14 +51,6 @@ type StoredSession = Session & { handled: string[]; stepSeq: number; pending?: P
 const HANDLED_MAX = 20;
 
 const firstInboundKey = (chatId: string) => `firstIn:${chatId}`;
-/** Só um código curto vai para o log (nunca o texto cru do erro). */
-const errCode = (e: unknown) => (e instanceof Error ? e.name : 'erro');
-const bridgeCode = (s: string | undefined) => (s && /^[\w:-]{1,24}$/.test(s) ? s : 'erro');
-/**
- * Erros que garantem que nada saiu (a página recusou antes de enviar). Qualquer outro resultado
- * (tempo esgotado, erro do WhatsApp no meio do envio) é incerto: conta como enviado e não se repete.
- */
-const NOT_SENT = new Set(['offline', 'nada para enviar']);
 const uniq = (a: string[]) => [...new Set(a)];
 
 export function createRunner(deps: RunnerDeps): Runner {
@@ -111,10 +105,7 @@ export function createRunner(deps: RunnerDeps): Runner {
     });
   }
 
-  const typing = (chatId: string, on: boolean) => {
-    // A página não responde a wa:typing; não esperamos.
-    deps.bridge.send({ t: 'wa:typing', chatId, on }).catch(() => {});
-  };
+  const typing = (chatId: string, on: boolean) => botTyping(deps.bridge, chatId, on);
 
   /**
    * Envia uma vez por chave. A chave é reservada (`add`, atômico) logo antes do envio, depois da
@@ -134,16 +125,14 @@ export function createRunner(deps: RunnerDeps): Runner {
       typing(chatId, false);
       return true; // outra execução já reservou: conta como enviada
     }
-    let r: { ok: boolean; error?: string };
-    // Se a ponte nem aceitou o comando (exceção), a mensagem não foi postada para a página.
-    try { r = await deps.bridge.send({ t: 'wa:send', origin: 'bot', chatId, text }); } catch (e) { r = { ok: false, error: 'offline' }; logger.warn('Ponte recusou o envio', { error: errCode(e) }); }
+    const r = await sendAsBot(deps.bridge, chatId, { text });
     typing(chatId, false);
-    if (!r.ok && NOT_SENT.has(r.error ?? '')) {
+    if (r.status === 'not_sent') {
       await db.sentKeys.delete(key);
-      logger.error('Falha ao enviar mensagem do bot', { error: bridgeCode(r.error) });
+      logger.error('Falha ao enviar mensagem do bot', { error: r.error });
       return false;
     }
-    if (!r.ok) logger.warn('Envio do bot sem confirmação; não será repetido', { error: bridgeCode(r.error) });
+    if (r.status === 'uncertain') logger.warn('Envio do bot sem confirmação; não será repetido', { error: r.error });
     await touchOutbound(chatId, opts.firstResponse ?? true);
     return true;
   }
@@ -241,6 +230,10 @@ export function createRunner(deps: RunnerDeps): Runner {
     const active = !!stored && !stored.done;
     const start = shouldBotStart({ lead, msg, settings, now, hasActiveSession: active });
     await touchInbound(chatId, msg.senderName);
+    // Palavra de saída: nunca mais automação para este contato, e nada é enviado.
+    if (isOptOut(msg.body)) return optOut(chatId);
+    // Lead perdido que voltou a falar: volta ao atendimento com o mesmo dono (sem bot).
+    if (lead?.stage === 'perdido') return recovered(chatId);
     if (!settings.botEnabled || lead?.noAutomation || (!start && !active)) return;
     const flow = await deps.getFlow();
     if (!flow) return;
@@ -260,6 +253,22 @@ export function createRunner(deps: RunnerDeps): Runner {
     }
     const cur: StoredSession = { ...stored!, handled: stored!.handled ?? [], stepSeq: stored!.stepSeq ?? 0 };
     return runStep(flow, cur, { kind: 'step', input: msg.body, msgIds: [msg.id] });
+  }
+
+  async function optOut(chatId: string): Promise<void> {
+    await db.leads.update(chatId, { noAutomation: true, botActive: false });
+  }
+
+  async function recovered(chatId: string): Promise<void> {
+    await db.transaction('rw', db.leads, async () => {
+      const l = await db.leads.get(chatId);
+      if (!l || l.stage !== 'perdido') return;
+      const at = iso();
+      const replied = l.followupAttempts > 0;
+      const history: LeadEvent[] = [...l.history, { at, type: 'etapa', from: 'perdido', to: 'atendimento', reason: replied ? REPLIED_REASON : 'Cliente voltou a falar' }];
+      if (replied) history.push({ at, type: 'followup_respondido' });
+      await db.leads.put({ ...l, stage: 'atendimento', followupAttempts: 0, history });
+    });
   }
 
   async function humanReplied(chatId: string): Promise<void> {

@@ -5,7 +5,9 @@ import { db } from '../../src/crm/db';
 import { findByShortcut, saveQuickReply } from '../../src/crm/repo';
 import type { QuickReply } from '../../src/shared/types';
 import { memoryFolder } from '../../src/sync/folder';
-import { acceptSuggestion, listSuggestionsFor, rejectSuggestion, sendSuggestion } from '../../src/sync/suggestions';
+import { acceptFollowupSuggestion, acceptSuggestion, listSuggestionsFor, rejectSuggestion, sendFollowupSuggestion, sendSuggestion } from '../../src/sync/suggestions';
+import { defaultCampaign } from '../../src/followup/rules';
+import { loadCampaigns, saveCampaigns } from '../../src/followup/store';
 
 const att = (name: string, mime = 'application/octet-stream') => ({ id: 'a-' + name, name, mime, size: 3, blob: new Blob(['abc'], { type: mime }) });
 const reply = (shortcut: string, attachments: QuickReply['attachments'] = []): QuickReply => ({ id: 'q', shortcut, text: 'Segue', attachments, order: 0 });
@@ -98,5 +100,30 @@ describe('limpeza de sugestões antigas', () => {
     expect([...f.files.keys()].filter((k) => k.includes(old))).toEqual([]);
     expect(f.files.has(`gerente/sugestoes/${pending}.json`)).toBe(true);
     expect(f.files.has(`gerente/sugestoes/${recent}.json`)).toBe(true);
+  });
+});
+
+describe('sugestão de follow-up', () => {
+  const fmsg = (id: string, text: string, attachments: QuickReply['attachments'] = []) => ({ id, text, attachments });
+  beforeEach(async () => { await db.kv.delete('campaigns'); });
+
+  test('gerente envia as mensagens; vendedor aceita substituindo ou adicionando até 4', async () => {
+    const f = memoryFolder();
+    const id = await sendFollowupSuggestion(f, { name: 'Reativar', messages: [fmsg('a', 'Oi!', [att('promo.jpg', 'image/jpeg')]), fmsg('b', 'Ainda quer?')] }, ['s2']);
+    const [s] = await listSuggestionsFor(f, 's2');
+    expect(s).toMatchObject({ id, kind: 'followup', shortcut: 'Reativar' });
+    expect(s.messages!.map((m) => m.text)).toEqual(['Oi!', 'Ainda quer?']);
+
+    await saveCampaigns([{ ...defaultCampaign('mine'), messages: [fmsg('x1', '1'), fmsg('x2', '2'), fmsg('x3', '3')] }]);
+    const added = await acceptFollowupSuggestion(f, s, 'pc2', { campaignId: 'mine', mode: 'add' });
+    expect(added.messages.map((m) => m.text)).toEqual(['1', '2', '3', 'Oi!']);
+    expect(await added.messages[3].attachments[0].blob.text()).toBe('abc');
+    expect(await listSuggestionsFor(f, 's2')).toEqual([]);
+
+    const replaced = await acceptFollowupSuggestion(f, s, 'pc2', { campaignId: 'mine', mode: 'replace' });
+    expect(replaced.messages.map((m) => m.text)).toEqual(['Oi!', 'Ainda quer?']);
+    const created = await acceptFollowupSuggestion(f, s, 'pc2', { campaignId: null, mode: 'add' });
+    expect(created).toMatchObject({ name: 'Reativar', enabled: false });
+    expect((await loadCampaigns()).map((c) => c.id)).toEqual(['mine', created.id]);
   });
 });

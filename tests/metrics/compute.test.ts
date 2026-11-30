@@ -53,6 +53,17 @@ describe('computeMetrics', () => {
   });
 });
 
+test('follow-up: enviados, responderam e recuperados no período (comunicado não conta)', () => {
+  const e = (type: LeadEvent['type'], at = '2026-12-02T10:00:00Z'): LeadEvent => ({ at, type });
+  const leads = [
+    lead({ id: '1', ownerId: 's2', history: [e('followup_enviado'), e('followup_enviado'), e('followup_respondido')] }),
+    lead({ id: '2', ownerId: 's3', history: [e('followup_enviado'), e('comunicado_enviado')] }),
+    lead({ id: '3', ownerId: 's3', history: [e('followup_enviado', '2026-11-01T10:00:00Z')] }),
+  ];
+  expect(computeMetrics(leads, R)).toMatchObject({ followupSent: 3, followupReplied: 1, recoveryRate: 0.5 });
+  expect(computeMetrics(leads, R, 's3')).toMatchObject({ followupSent: 1, followupReplied: 0, recoveryRate: 0 });
+});
+
 test('formatFirstResponse em m:ss', () => {
   expect(formatFirstResponse(null)).toBe('—');
   expect(formatFirstResponse(90_000)).toBe('1:30');

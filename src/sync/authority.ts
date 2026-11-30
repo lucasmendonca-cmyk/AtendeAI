@@ -15,6 +15,8 @@ const newLead = (id: string, phone: string, name: string): SharedLead => ({
 const STAGES: readonly string[] = ['novo', 'atendimento', 'aguardando', 'perdido', 'concluido'];
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const hasSeller = (s: GroupState, id: unknown) => isStr(id) && s.sellers.some((x) => x.id === id);
+const isIso = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));
+const maxIso = (a: string | null, b: string) => (!a || b > a ? b : a);
 const getLead = (s: GroupState, id: unknown): SharedLead | undefined =>
   isStr(id) && isIndividualChat(id) && Object.hasOwn(s.leads, id) ? s.leads[id] : undefined;
 
@@ -63,6 +65,7 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
       const from = lead.stage;
       const to = r.stage as Stage;
       lead.stage = to;
+      if (to === 'perdido' && from !== 'perdido') { lead.followupAttempts = 0; lead.followupLastAt = null; }
       event(lead, { type: 'etapa', from, to });
       return OK;
     }
@@ -115,6 +118,27 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
       if (from === r.to) return OK;
       lead.ownerId = r.to as string;
       event(lead, { type: from ? 'transferido' : 'atribuido', from, to: r.to as string });
+      return OK;
+    }
+    case 'followup': {
+      // Registro de um envio automático que já saiu do PC do dono: não depende de permissão.
+      const at = r.sentAt;
+      if (!lead || !isStr(r.campaignId) || !isIso(at) || !Number.isInteger(r.attempt) || r.attempt! < 1 || r.attempt! > 3) return bad('invalido');
+      const type = r.comunicado === true ? 'comunicado_enviado' : 'followup_enviado';
+      if (!lead.history.some((e) => e.type === type && e.at === at && e.campaignId === r.campaignId)) {
+        lead.history.push({ at, type, campaignId: r.campaignId, ...(type === 'followup_enviado' && isIso(r.concludeAt) ? { concludeAt: r.concludeAt } : {}) });
+      }
+      lead.lastOutboundAt = maxIso(lead.lastOutboundAt, at);
+      // Resposta do cliente chegou antes do pedido: o lead já saiu de "perdido" e a contagem ficou zerada.
+      if (type === 'followup_enviado' && lead.stage === 'perdido') {
+        lead.followupAttempts = Math.max(lead.followupAttempts, r.attempt!);
+        lead.followupLastAt = maxIso(lead.followupLastAt, at);
+      }
+      return OK;
+    }
+    case 'optout': {
+      if (!lead) return bad('invalido');
+      lead.noAutomation = true;
       return OK;
     }
     default:

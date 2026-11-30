@@ -18,7 +18,9 @@ import { DEFAULT_PERMS } from '../../src/sync/membership';
 import { Panel, type PanelSync, type SyncView } from '../../src/panel/Panel';
 import { memoryFolder } from '../../src/sync/folder';
 import { emptyGroup } from '../../src/sync/protocol';
-import { listSuggestionsFor, sendSuggestion } from '../../src/sync/suggestions';
+import { listSuggestionsFor, sendFollowupSuggestion, sendSuggestion } from '../../src/sync/suggestions';
+import { defaultCampaign } from '../../src/followup/rules';
+import { loadCampaigns, saveCampaigns } from '../../src/followup/store';
 import type { Seller } from '../../src/shared/types';
 
 const ana: Seller = { id: 's2', name: 'Ana', color: '#fff', pcId: 'pc2', absent: false, perms: { ...DEFAULT_PERMS } };
@@ -89,4 +91,18 @@ describe('painel do vendedor', () => {
     await user.click(within(dlg).getByRole('button', { name: 'Enviar sugestão' }));
     await waitFor(async () => expect((await listSuggestionsFor(f, 's2')).map((s) => s.text)).toEqual(['R$ 10']));
   });
+});
+
+test('sugestão de follow-up: escolhe a campanha e substitui as mensagens', async () => {
+  await saveCampaigns([{ ...defaultCampaign('c1'), name: 'Minha', messages: [{ id: 'x', text: 'velha', attachments: [] }] }]);
+  const f = memoryFolder();
+  await sendFollowupSuggestion(f, { name: 'Reativar', messages: [{ id: 'a', text: 'Nova mensagem', attachments: [] }] }, ['s2']);
+  const user = userEvent.setup();
+  render(<Panel sync={mk({ client: client(), folder: async () => f }, view())} />);
+  expect(await screen.findByText('Nova sugestão de follow-up')).toBeTruthy();
+  expect((screen.getByLabelText('Campanha') as HTMLSelectElement).value).toBe('c1');
+  await user.click(screen.getByLabelText('Substituir as minhas'));
+  await user.click(screen.getByRole('button', { name: 'Aceitar' }));
+  await waitFor(async () => expect((await loadCampaigns())[0].messages.map((m) => m.text)).toEqual(['Nova mensagem']));
+  expect(screen.queryByText('Nova sugestão de follow-up')).toBeNull();
 });
