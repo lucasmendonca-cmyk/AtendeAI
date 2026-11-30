@@ -49,11 +49,13 @@ export interface GroupState {
 export type SyncRequest = {
   reqId: string; seq: number; at: string;
   kind: 'pegar' | 'transferir' | 'etapa' | 'etiqueta' | 'nova_etiqueta' | 'ausente' | 'provisorio' | 'csv' | 'distribuir'
-    | 'followup' | 'optout';
+    | 'followup' | 'optout' | 'respondeu';
   leadId?: string; to?: string; stage?: Stage; tag?: string; add?: boolean; value?: boolean;
   rows?: Array<{ name: string; phone: string; tags: string[] }>;
   /** followup: campanha, tentativa, quando saiu, se é comunicado e (última tentativa) quando concluir sem resposta. */
   campaignId?: string; attempt?: number; sentAt?: string; comunicado?: boolean; concludeAt?: string;
+  /** respondeu: quando o cliente escreveu (visto no PC do vendedor). */
+  inboundAt?: string;
 };
 
 /** `seq` = último número já emitido por este PC (não volta a zero quando pedidos confirmados são removidos). */

@@ -1,5 +1,6 @@
 // Autoridade do gerente: aplica os pedidos dos vendedores ao estado do grupo. Funções puras.
 import { normalizePhone } from '../crm/csv';
+import { applyReply } from '../followup/rules';
 import { isIndividualChat, nowIso } from '../shared/ids';
 import type { Lead, LeadEvent, Perms, Seller, Stage } from '../shared/types';
 import type { GroupState, PcRequests, RequestResult, SharedLead, SyncRequest } from './protocol';
@@ -134,6 +135,12 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
         lead.followupAttempts = Math.max(lead.followupAttempts, r.attempt!);
         lead.followupLastAt = maxIso(lead.followupLastAt, at);
       }
+      return OK;
+    }
+    case 'respondeu': {
+      // Resposta do cliente vista num PC de vendedor (o WhatsApp do gerente pode não ter visto): sempre aceita.
+      if (!lead || !isIso(r.inboundAt)) return bad('invalido');
+      Object.assign(lead, applyReply(lead, r.inboundAt));
       return OK;
     }
     case 'optout': {

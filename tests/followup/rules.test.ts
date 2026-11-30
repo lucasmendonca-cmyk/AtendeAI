@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
-  campaignProblem, defaultCampaign, dueFollowups, exhaustedLeads, inSchedule, isOptOut, limitPerHour, markLostLeads, normalizeCampaign,
+  applyReply, campaignProblem, defaultCampaign, dueFollowups, exhaustedLeads, inSchedule, isOptOut, limitPerHour, markLostLeads, normalizeCampaign,
   pickMessage, type FollowupConfig,
 } from '../../src/followup/rules';
 import type { Lead } from '../../src/shared/types';
@@ -40,6 +40,10 @@ describe('dueFollowups (follow-up)', () => {
     expect(dueFollowups([{ ...base, noAutomation: true }], cfg(), me, now)).toEqual([]);
     expect(dueFollowups([{ ...base, lastInboundAt: null }], cfg(), me, now)).toEqual([]);
     expect(dueFollowups([{ ...base, stage: 'atendimento' }], cfg(), me, now)).toEqual([]);
+  });
+  test('cliente escreveu depois da nossa última mensagem, antes do 1º follow-up: não é devido', () => {
+    const l = { ...base, followupAttempts: 0, followupLastAt: null, lastInboundAt: new Date(now.getTime() - 6 * 60_000).toISOString(), lastOutboundAt: daysAgo(4) };
+    expect(dueFollowups([l], cfg(), me, now)).toEqual([]);
   });
   test('cliente respondeu depois do último follow-up: para', () => {
     expect(dueFollowups([{ ...base, followupAttempts: 1, followupLastAt: daysAgo(5), lastInboundAt: daysAgo(4) }], cfg(), me, now)).toEqual([]);
@@ -88,6 +92,14 @@ test('janela e dias', () => {
   expect(inSchedule(c, new Date(2026, 11, 6, 10, 0))).toBe(false); // domingo
 });
 
+test('applyReply: só o lead perdido muda de etapa', () => {
+  const at = now.toISOString();
+  const l = lead({ stage: 'perdido', followupAttempts: 2, lastInboundAt: daysAgo(9), ownerId: 's2' });
+  expect(applyReply(l, at)).toMatchObject({ stage: 'atendimento', ownerId: 's2', followupAttempts: 0, lastInboundAt: at });
+  expect(applyReply({ ...l, followupAttempts: 0 }, at).history).toEqual([{ at, type: 'etapa', from: 'perdido', to: 'atendimento', reason: 'Cliente voltou a falar' }]);
+  expect(applyReply({ ...l, stage: 'novo' }, at)).toMatchObject({ stage: 'novo', followupAttempts: 2, history: [], lastInboundAt: at });
+});
+
 test('limite por hora: teto do grupo prevalece, entre 1 e 30', () => {
   expect(limitPerHour({ perHour: 10 }, undefined)).toBe(10);
   expect(limitPerHour({ perHour: 10 }, 20)).toBe(20);
@@ -101,4 +113,7 @@ test('tentativas esgotadas: conclui só depois do prazo e sem resposta', () => {
   expect(exhaustedLeads([{ ...l, history: [{ ...ev, concludeAt: daysAgo(-1) }] }], now)).toEqual([]);
   expect(exhaustedLeads([{ ...l, lastInboundAt: daysAgo(2) }], now)).toEqual([]);
   expect(exhaustedLeads([{ ...l, history: [{ ...ev, concludeAt: undefined }] }], now)).toEqual([]);
+  // Evento de um ciclo anterior em "perdido" não conta.
+  const again = { ...l, history: [ev, { at: daysAgo(2), type: 'etapa' as const, from: 'atendimento', to: 'perdido' }] };
+  expect(exhaustedLeads([again], now)).toEqual([]);
 });

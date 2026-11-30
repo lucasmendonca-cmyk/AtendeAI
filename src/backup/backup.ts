@@ -1,8 +1,10 @@
-// Backup e restauração dos dados deste PC (configurações, respostas rápidas com anexos, anotações, etiquetas, fluxos e, no gerente, o grupo).
+// Backup e restauração dos dados deste PC (configurações, respostas rápidas e campanhas de follow-up com anexos, anotações, etiquetas, fluxos e, no gerente, o grupo).
 // Nunca entram: chaves de licença (chrome.storage.local) e texto de conversas. A chave de IA vai cifrada, como já está guardada.
 import { dispatchGroupOp, type OpReply } from '../app/groupOp';
 import { db as appDb, type AtendeAIDb } from '../crm/db';
 import type { Flow } from '../flow/schema';
+import type { FollowupConfig, FollowupMsg } from '../followup/rules';
+import { loadCampaigns, saveCampaigns } from '../followup/store';
 import { isIndividualChat } from '../shared/ids';
 import type { Attachment, Note, QuickReply, Role, Settings } from '../shared/types';
 import type { FolderLike } from '../sync/folder';
@@ -26,7 +28,10 @@ export interface BackupFile {
   flows: Flow[];
   /** Índice em `flows` do fluxo ativo; null = nenhum. Ausente em arquivos antigos ([rascunho, ativo]). */
   activeFlowIndex?: number | null;
+  /** Campanhas de follow-up deste PC (anexos em base64). Ausente em arquivos antigos. */
+  campaigns?: Array<Omit<FollowupConfig, 'messages'> & { messages: Array<Omit<FollowupMsg, 'attachments'> & { attachments: B64Attachment[] }> }>;
 }
+type B64Attachment = Omit<Attachment, 'blob'> & { dataB64: string };
 
 // ---------- Blob ⇄ base64 (páginas da extensão e Node) ----------
 
@@ -65,6 +70,11 @@ export async function createBackup(role: Role, d: AtendeAIDb = appDb, pcId?: str
     attachments: await Promise.all((q.attachments ?? []).map(async ({ blob, ...a }) => ({ ...a, dataB64: await blobToBase64(blob) }))),
   })));
 
+  const toB64 = (list: Attachment[]) => Promise.all((list ?? []).map(async ({ blob, ...a }) => ({ ...a, dataB64: await blobToBase64(blob) })));
+  const campaigns = await Promise.all((await loadCampaigns(d)).map(async (c) => ({
+    ...c, messages: await Promise.all(c.messages.map(async (m) => ({ ...m, attachments: await toB64(m.attachments) }))),
+  })));
+
   const draft = await kvValue<Flow>(d, 'flow:draft');
   const active = await kvValue<Flow>(d, 'flow:active');
   const flows: Flow[] = [];
@@ -80,7 +90,7 @@ export async function createBackup(role: Role, d: AtendeAIDb = appDb, pcId?: str
     settings, quickReplies,
     notes: await d.notes.toArray(),
     tags: (await d.tags.toArray()).map((t) => t.name),
-    flows, activeFlowIndex,
+    flows, activeFlowIndex, campaigns,
   };
   if (role === 'gerente') {
     const { sync: _sync, ...meta } = ((await kvValue<Record<string, unknown>>(d, 'group')) ?? {}) as Record<string, unknown>;
@@ -105,6 +115,13 @@ function validate(b: unknown): BackupFile {
   const g = x.group as Partial<GroupState> | undefined;
   if (g !== undefined && (!g || typeof g !== 'object' || !Array.isArray(g.sellers) || !g.leads || typeof g.leads !== 'object' || Array.isArray(g.leads)
     || typeof g.rev !== 'number' || !g.pcs || typeof g.pcs !== 'object')) throw new Error(INVALID_BACKUP);
+  if (x.campaigns !== undefined) {
+    if (!Array.isArray(x.campaigns)) throw new Error(INVALID_BACKUP);
+    for (const c of x.campaigns) {
+      if (!c || typeof c.id !== 'string' || !Array.isArray(c.messages)) throw new Error(INVALID_BACKUP);
+      for (const m of c.messages) if (!m || !Array.isArray(m.attachments) || m.attachments.some((a) => !a || typeof a.dataB64 !== 'string')) throw new Error(INVALID_BACKUP);
+    }
+  }
   const ai = x.activeFlowIndex;
   if (ai !== undefined && ai !== null && !(Number.isInteger(ai) && ai >= 0 && ai < x.flows.length)) throw new Error(INVALID_BACKUP);
   return x as BackupFile;
@@ -160,6 +177,10 @@ export async function restoreBackup(raw: BackupFile, opts: RestoreOpts): Promise
   const settings = { ...b.settings } as Record<string, unknown>;
   for (const k of ['role', 'pcId', 'sellerId'] as const) if (k in local) settings[k] = local[k];
 
+  const campaigns: FollowupConfig[] | undefined = b.campaigns?.map((c) => ({
+    ...c, messages: c.messages.map((m) => ({ ...m, attachments: m.attachments.map(({ dataB64, ...a }) => ({ ...a, blob: base64ToBlob(dataB64, a.mime) })) })),
+  }));
+
   const draft = b.flows[0];
   const ai = b.activeFlowIndex !== undefined ? b.activeFlowIndex : b.flows.length === 2 ? 1 : null;
   const active = ai === null ? undefined : b.flows[ai];
@@ -174,6 +195,8 @@ export async function restoreBackup(raw: BackupFile, opts: RestoreOpts): Promise
     if (draft) await d.kv.put({ key: 'flow:draft', value: draft });
     if (active) await d.kv.put({ key: 'flow:active', value: active });
   });
+  // Arquivo antigo (sem campanhas) não apaga as campanhas deste PC.
+  if (campaigns) await saveCampaigns(campaigns, d);
 }
 
 // ---------- Automático ----------

@@ -3,7 +3,7 @@ import { addTag, ensureLead, setStage } from '../crm/repo';
 import { isWithinHours, nextOpeningDate, shouldBotStart } from '../crm/ownership';
 import { isIndividualChat } from '../shared/ids';
 import { logger } from '../shared/logger';
-import { isOptOut, REPLIED_REASON } from '../followup/rules';
+import { applyReply, isOptOut } from '../followup/rules';
 import { botTyping, errCode, sendAsBot } from './botSend';
 import type { InboundMsg, WaCommandInput, WaResult } from '../shared/messages';
 import type { LeadEvent, Settings } from '../shared/types';
@@ -262,12 +262,7 @@ export function createRunner(deps: RunnerDeps): Runner {
   async function recovered(chatId: string): Promise<void> {
     await db.transaction('rw', db.leads, async () => {
       const l = await db.leads.get(chatId);
-      if (!l || l.stage !== 'perdido') return;
-      const at = iso();
-      const replied = l.followupAttempts > 0;
-      const history: LeadEvent[] = [...l.history, { at, type: 'etapa', from: 'perdido', to: 'atendimento', reason: replied ? REPLIED_REASON : 'Cliente voltou a falar' }];
-      if (replied) history.push({ at, type: 'followup_respondido' });
-      await db.leads.put({ ...l, stage: 'atendimento', followupAttempts: 0, history });
+      if (l?.stage === 'perdido') await db.leads.put(applyReply(l, iso()));
     });
   }
 

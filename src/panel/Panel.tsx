@@ -160,6 +160,8 @@ export function Panel({ sync }: { sync: PanelSync }) {
   accessRef.current = access;
   const meRef = useRef(me);
   meRef.current = me;
+  /** Conversas vistas pelo WhatsApp Web (wa:listChats): o follow-up confere a última atividade antes de enviar. */
+  const chatsRef = useRef(new Map<string, ChatSummary>());
   /** O WhatsApp Web já respondeu (pronto para enviar). */
   const waReady = useRef(false);
 
@@ -193,7 +195,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
     const off = wa.onEvent((e) => {
       if (e.t === 'wa:ready' || e.t === 'wa:me' || e.t === 'wa:chats') waReady.current = true;
       if (e.t === 'wa:me') sync.client?.setWaNumber(e.number);
-      else if (e.t === 'wa:chats') setChats(e.chats);
+      else if (e.t === 'wa:chats') { chatsRef.current = new Map(e.chats.map((c) => [c.chatId, c])); setChats(e.chats); }
       else if (e.t === 'wa:ready') void wa.send({ t: 'wa:listChats' });
       else if (e.t === 'wa:message') {
         // Contingência: gerente offline, contato sem dono fica visível para a fila como provisório.
@@ -237,6 +239,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
       now: () => new Date(), random: Math.random, delay: (ms) => new Promise((r) => setTimeout(r, ms)),
       request: (r) => (sync.client ? sync.client.request(r) : Promise.resolve('')),
       changed: () => { void sync.client?.tick(); },
+      chat: (chatId) => chatsRef.current.get(chatId),
     });
     const run = () => {
       const lic = statusRef.current;

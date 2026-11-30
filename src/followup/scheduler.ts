@@ -7,8 +7,8 @@ import type { InboundMsg } from '../shared/messages';
 import type { Lead, LeadEvent, Role, Stage } from '../shared/types';
 import type { NewRequest } from '../sync/client';
 import {
-  campaignProblem, CONCLUDE_REASON, dueFollowups, exhaustedLeads, inSchedule, isOptOut, limitPerHour, markLostLeads,
-  perdidoSince, pickMessage, type FollowupConfig, type FollowupMsg,
+  applyReply, campaignProblem, CONCLUDE_REASON, dueFollowups, exhaustedLeads, inSchedule, isOptOut, limitPerHour, markLostLeads,
+  lastOurs, perdidoSince, pickMessage, type FollowupConfig, type FollowupMsg,
 } from './rules';
 
 export interface Me { sellerId: string | null; role: Role }
@@ -28,6 +28,8 @@ export interface SchedulerDeps {
   request(r: NewRequest): Promise<string>;
   /** Gerente: algo mudou no banco local (a sincronização leva para a pasta). */
   changed?(): void;
+  /** Última atividade da conversa vista pelo WhatsApp Web deste PC (wa:listChats), se houver. */
+  chat?(chatId: string): { lastAt: string; unread: number } | undefined;
 }
 
 const DAY_MS = 86_400_000;
@@ -36,6 +38,8 @@ const HOUR_MS = 3_600_000;
 export const MAINTAIN_EVERY_MS = 10 * 60_000;
 const SENT_KEY = 'fu:sent';
 const lastMsgKey = (leadId: string) => `fu:last:${leadId}`;
+/** Folga entre o relógio deste PC e o horário da última mensagem no WhatsApp. */
+const CHAT_SLACK_MS = 60_000;
 
 const sendable = (m: FollowupMsg) => !!m.text.trim() || m.attachments.length > 0;
 
@@ -77,10 +81,20 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
     return changed;
   }
 
-  async function roomInHour(limit: number): Promise<boolean> {
-    const since = deps.now().getTime() - HOUR_MS;
-    const list = ((await db.kv.get(SENT_KEY))?.value as string[] | undefined) ?? [];
-    return list.filter((t) => Date.parse(t) > since).length < limit;
+  const sentInHour = async (now: Date): Promise<string[]> => {
+    const since = now.getTime() - HOUR_MS;
+    return (((await db.kv.get(SENT_KEY))?.value as string[] | undefined) ?? []).filter((t) => Date.parse(t) > since);
+  };
+  const roomInHour = async (limit: number) => (await sentInHour(deps.now())).length < limit;
+
+  /** Defesa extra: o WhatsApp deste PC mostra mensagem não lida ou atividade depois da nossa última mensagem. */
+  function chatMovedOn(l: Lead): boolean {
+    const c = deps.chat?.(l.id);
+    if (!c) return false;
+    if (c.unread > 0) return true;
+    const ours = Date.parse(lastOurs(l) ?? '');
+    const last = Date.parse(c.lastAt);
+    return Number.isFinite(last) && (!Number.isFinite(ours) || last > ours + CHAT_SLACK_MS);
   }
 
   type Claim = { mode: 'send' | 'record'; key: string; attempt: number; event: LeadEvent; prev: Pick<Lead, 'followupAttempts' | 'followupLastAt' | 'lastOutboundAt'> };
@@ -90,29 +104,32 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
    * Chave já reservada neste ciclo (outra execução enviou, ou caiu antes de registrar) = 'record': registra sem enviar.
    * Chave de um ciclo anterior em "perdido" (o cliente voltou e sumiu de novo) é reaproveitada.
    */
-  function claim(cfg: FollowupConfig, leadId: string, me: Me, now: Date): Promise<Claim | null> {
+  function claim(cfg: FollowupConfig, leadId: string, me: Me, now: Date, limit: number): Promise<Claim | null | 'cheio'> {
     return db.transaction('rw', [db.sentKeys, db.leads, db.kv], async () => {
       const l = await db.leads.get(leadId);
-      if (!l || !dueFollowups([l], cfg, me, now).length) return null;
-      const at = now.toISOString();
+      if (!l || !dueFollowups([l], cfg, me, now).length || chatMovedOn(l)) return null;
       const attempt = cfg.kind === 'comunicado' ? 1 : l.followupAttempts + 1;
       const key = `fu:${cfg.id}:${leadId}:${attempt}`;
       const cur = await db.sentKeys.get(key);
       const since = cfg.kind === 'followup' ? perdidoSince(l) : null;
       const stale = !!cur && !!since && (cur.at ?? '') < since;
       const mode = cur && !stale ? 'record' : 'send';
+      // 'record': mesmo instante do envio original (a autoridade reconhece o evento repetido).
+      const at = mode === 'record' && cur?.at ? cur.at : now.toISOString();
+      const base = Date.parse(at);
       if (mode === 'send') {
+        // O limite por hora é conferido de novo aqui (outra execução pode ter enviado durante a espera).
+        const list = await sentInHour(now);
+        if (list.length >= limit) return 'cheio';
         await db.sentKeys.put({ key, at });
-        const list = ((await db.kv.get(SENT_KEY))?.value as string[] | undefined) ?? [];
-        const since1h = now.getTime() - HOUR_MS;
-        await db.kv.put({ key: SENT_KEY, value: [...list.filter((t) => Date.parse(t) > since1h), at] });
+        await db.kv.put({ key: SENT_KEY, value: [...list, at] });
       }
       const event: LeadEvent = cfg.kind === 'comunicado'
         ? { at, type: 'comunicado_enviado', campaignId: cfg.id }
-        : { at, type: 'followup_enviado', campaignId: cfg.id, ...(attempt >= cfg.maxAttempts ? { concludeAt: new Date(now.getTime() + cfg.attemptEveryDays * DAY_MS).toISOString() } : {}) };
+        : { at, type: 'followup_enviado', campaignId: cfg.id, ...(attempt >= cfg.maxAttempts ? { concludeAt: new Date(base + cfg.attemptEveryDays * DAY_MS).toISOString() } : {}) };
       const prev = { followupAttempts: l.followupAttempts, followupLastAt: l.followupLastAt, lastOutboundAt: l.lastOutboundAt };
       await db.leads.put({
-        ...l, history: [...l.history, event], lastOutboundAt: at,
+        ...l, history: [...l.history, event], lastOutboundAt: !l.lastOutboundAt || at > l.lastOutboundAt ? at : l.lastOutboundAt,
         ...(cfg.kind === 'followup' ? { followupAttempts: attempt, followupLastAt: at } : {}),
       });
       return { mode, key, attempt, event, prev };
@@ -160,25 +177,30 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
     });
   }
 
-  async function contact(cfg: FollowupConfig, leadId: string, me: Me): Promise<void> {
+  /** false = limite da hora atingido (para a rodada). */
+  async function contact(cfg: FollowupConfig, leadId: string, me: Me, limit: number): Promise<boolean> {
     const msgs = cfg.messages.filter(sendable);
+    // Primeiro o intervalo entre envios; o "digitando" só aparece quando o envio está garantido.
+    const { min, max } = cfg.gapSec;
+    await deps.delay(Math.round((min + deps.random() * Math.max(0, max - min)) * 1000));
+    const now = deps.now();
+    if (!inSchedule(cfg, now)) return true;
+    const c = await claim(cfg, leadId, me, now, limit);
+    if (c === 'cheio') return false;
+    if (!c) return true;
+    if (c.mode === 'record') { await report(cfg, leadId, c, me); return true; }
     botTyping(deps.bridge, leadId, true);
     try {
-      const { min, max } = cfg.gapSec;
-      await deps.delay(Math.round((min + deps.random() * Math.max(0, max - min)) * 1000));
-      const now = deps.now();
-      if (!inSchedule(cfg, now)) return;
-      const c = await claim(cfg, leadId, me, now);
-      if (!c) return;
-      if (c.mode === 'record') { await report(cfg, leadId, c, me); return; }
+      await deps.delay(1500 + deps.random() * 2500);
       const last = ((await db.kv.get(lastMsgKey(leadId)))?.value as string | undefined) ?? null;
       const m = pickMessage(msgs, deps.random, last);
-      if (!(await deliver(leadId, m))) { await release(c, leadId); return; }
+      if (!(await deliver(leadId, m))) { await release(c, leadId); return true; }
       await db.kv.put({ key: lastMsgKey(leadId), value: m.id });
       await report(cfg, leadId, c, me);
     } finally {
       botTyping(deps.bridge, leadId, false);
     }
+    return true;
   }
 
   async function run(): Promise<void> {
@@ -192,7 +214,7 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
         if (!inSchedule(cfg, deps.now())) break;
         // O limite por hora vale para todas as campanhas do PC juntas.
         if (!(await roomInHour(limit))) return;
-        await contact(cfg, l.id, me);
+        if (!(await contact(cfg, l.id, me, limit))) return;
       }
     }
   }
@@ -207,9 +229,9 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
 }
 
 /**
- * Vendedor: mensagem recebida. Palavra de saída marca "não automatizar" aqui e pede ao gerente (nada é enviado de volta);
- * qualquer outra resposta atualiza a última mensagem do cliente, o que já interrompe o follow-up deste PC.
- * (No gerente quem faz isso é o runner do bot.)
+ * Vendedor (qualquer PC do grupo): mensagem recebida. Palavra de saída marca "não automatizar" aqui e pede ao gerente
+ * (nada é enviado de volta). Qualquer outra resposta atualiza a última mensagem do cliente; em lead "perdido", já devolve
+ * ao atendimento aqui e pede 'respondeu' ao gerente (o WhatsApp do gerente pode estar fora do ar). No gerente quem faz isso é o runner.
  */
 export async function followupInbound(msg: InboundMsg, o: { db: AtendeAIDb; now(): Date; request(r: NewRequest): Promise<string> }): Promise<void> {
   if (msg.fromMe || msg.isGroup || msg.isStatus || !isIndividualChat(msg.chatId)) return;
@@ -222,5 +244,11 @@ export async function followupInbound(msg: InboundMsg, o: { db: AtendeAIDb; now(
     return;
   }
   const at = o.now().toISOString();
-  if (!l.lastInboundAt || at > l.lastInboundAt) await o.db.leads.update(l.id, { lastInboundAt: at });
+  const wasLost = await o.db.transaction('rw', o.db.leads, async () => {
+    const cur = await o.db.leads.get(l.id);
+    if (!cur) return false;
+    await o.db.leads.put(applyReply(cur, at));
+    return cur.stage === 'perdido';
+  });
+  if (wasLost) await o.request({ kind: 'respondeu', leadId: l.id, inboundAt: at });
 }

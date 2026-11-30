@@ -98,6 +98,13 @@ export function markLostLeads(leads: Lead[], cfg: Pick<FollowupConfig, 'lostAfte
 const mine = (l: Lead, me: { sellerId: string | null; role: Role }) =>
   (l.ownerId !== null && l.ownerId === me.sellerId) || (l.ownerId === null && me.role === 'gerente');
 
+/** Nossa última mensagem ao lead: o último follow-up ou, antes dele, a última mensagem enviada. */
+export const lastOurs = (l: Pick<Lead, 'followupLastAt' | 'lastOutboundAt'>): string | null => {
+  const a = l.followupLastAt;
+  const b = l.lastOutboundAt;
+  return !a ? b : !b ? a : a > b ? a : b;
+};
+
 const hasTag = (l: Lead, tags: string[]) => !tags.length || l.tags.some((t) => tags.includes(t));
 
 export const receivedCampaign = (l: Pick<Lead, 'history'>, campaignId: string) =>
@@ -109,16 +116,18 @@ export function dueFollowups(leads: Lead[], cfg: FollowupConfig, me: { sellerId:
     if (l.noAutomation || l.lastInboundAt === null || !mine(l, me)) return false;
     if (cfg.kind === 'comunicado') return cfg.tags.length > 0 && hasTag(l, cfg.tags) && !receivedCampaign(l, cfg.id);
     if (l.stage !== 'perdido' || !hasTag(l, cfg.tags) || l.followupAttempts >= cfg.maxAttempts) return false;
+    // O cliente escreveu depois da nossa última mensagem (follow-up ou não): para (o gerente devolve o lead ao atendimento).
+    if (ms(l.lastInboundAt) > ms(lastOurs(l))) return false;
     if (!l.followupLastAt) return true;
-    // O cliente respondeu depois do último follow-up: para (o gerente devolve o lead ao atendimento).
-    if (ms(l.lastInboundAt) > ms(l.followupLastAt)) return false;
     return now.getTime() - ms(l.followupLastAt) >= cfg.attemptEveryDays * DAY_MS;
   });
 }
 
-/** Último follow-up enviado ao lead (o mais recente por data). */
-const lastFollowup = (l: Lead): LeadEvent | undefined =>
-  l.history.filter((e) => e.type === 'followup_enviado').sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+/** Último follow-up enviado ao lead no ciclo atual em "perdido" (o mais recente por data). */
+const lastFollowup = (l: Lead): LeadEvent | undefined => {
+  const since = perdidoSince(l) ?? '';
+  return l.history.filter((e) => e.type === 'followup_enviado' && e.at >= since).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+};
 
 /** Gerente: leads em "perdido" cuja última tentativa venceu sem resposta do cliente. */
 export function exhaustedLeads(leads: Lead[], now: Date): string[] {
@@ -149,4 +158,19 @@ export function pickMessage(msgs: FollowupMsg[], random: () => number, lastId: s
   const pool = msgs.length > 1 ? msgs.filter((m) => m.id !== lastId) : msgs;
   const list = pool.length ? pool : msgs;
   return list[Math.min(list.length - 1, Math.floor(random() * list.length))];
+}
+
+type ReplyFields = Pick<Lead, 'stage' | 'followupAttempts' | 'history' | 'lastInboundAt'>;
+
+/**
+ * Cliente escreveu: atualiza a última mensagem dele e, se o lead estava em "perdido", devolve ao atendimento
+ * (mesmo dono, contagem zerada, `followup_respondido` se recebeu follow-up). Usado pelo runner, pelo vendedor e pela autoridade.
+ */
+export function applyReply<T extends ReplyFields>(l: T, at: string): T {
+  const lastInboundAt = !l.lastInboundAt || at > l.lastInboundAt ? at : l.lastInboundAt;
+  if (l.stage !== 'perdido') return { ...l, lastInboundAt };
+  const replied = l.followupAttempts > 0;
+  const history: LeadEvent[] = [...l.history, { at, type: 'etapa', from: 'perdido', to: 'atendimento', reason: replied ? REPLIED_REASON : 'Cliente voltou a falar' }];
+  if (replied) history.push({ at, type: 'followup_respondido' });
+  return { ...l, lastInboundAt, stage: 'atendimento', followupAttempts: 0, history };
 }

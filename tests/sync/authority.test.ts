@@ -215,6 +215,21 @@ describe('follow-up', () => {
     expect(l.followupAttempts).toBe(0);
     expect(l.history.map((e) => e.type)).toEqual(['followup_enviado', 'comunicado_enviado']);
   });
+  test('respondeu: sempre aceito; lead perdido volta ao atendimento com o mesmo dono', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's3', stage: 'perdido', followupAttempts: 2, lastInboundAt: '2026-11-20T10:00:00.000Z' })],
+      [seller('s2', 'pc2', { moverFunil: false }), seller('s3', 'pc3')]);
+    const s = applyRequests(st, [batch('pc2', req('respondeu', 1, { leadId: '1001@c.us', inboundAt: SENT }))], ctxFor(st));
+    expect(s.acks.pc2.results.r1).toEqual({ ok: true });
+    const l = s.leads['1001@c.us'];
+    expect(l).toMatchObject({ stage: 'atendimento', ownerId: 's3', followupAttempts: 0, lastInboundAt: SENT });
+    expect(l.history).toEqual([
+      { at: SENT, type: 'etapa', from: 'perdido', to: 'atendimento', reason: 'Respondeu ao follow-up' }, { at: SENT, type: 'followup_respondido' },
+    ]);
+    // Repetido (outro PC viu a mesma resposta): só a última mensagem, sem novo evento.
+    const again = applyRequests(s, [batch('pc3', req('respondeu', 1, { leadId: '1001@c.us', inboundAt: SENT }))], ctxFor(s));
+    expect(again.leads['1001@c.us'].history).toHaveLength(2);
+    expect(applyRequests(st, [batch('pc2', req('respondeu', 1, { leadId: '1001@c.us' }))], ctxFor(st)).acks.pc2.results.r1).toEqual({ ok: false, reason: 'invalido' });
+  });
   test('followup malformado é recusado', () => {
     const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'perdido' })]);
     const s = applyRequests(st, [batch('pc2', req('followup', 1, { leadId: '1001@c.us', campaignId: 'c1', attempt: 9, sentAt: SENT }))], ctxFor(st));

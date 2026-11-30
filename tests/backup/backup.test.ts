@@ -11,6 +11,8 @@ import { memoryFolder } from '../../src/sync/folder';
 import { applyGroupOp } from '../../src/sync/manage';
 import { emptyGroup, initFolder, readGroup, type SharedLead } from '../../src/sync/protocol';
 import type { Attachment } from '../../src/shared/types';
+import { defaultCampaign } from '../../src/followup/rules';
+import { loadCampaigns, saveCampaigns } from '../../src/followup/store';
 
 const att = (name: string, content: string): Attachment => ({ id: name, name, mime: 'application/pdf', size: content.length, blob: new Blob([content], { type: 'application/pdf' }) });
 const flow = (id: string) => ({ version: 1, id, name: id, startId: '', blocks: [], fallback: { repeat: 2, then: 'transferir', message: 'x' } });
@@ -163,5 +165,26 @@ describe('restauração do grupo (gerente)', () => {
   test('applyGroupOp replaceGroup: rev atual + 1', () => {
     const cur = { ...emptyGroup(), rev: 7 };
     expect(applyGroupOp(cur, { t: 'replaceGroup', state: { ...emptyGroup(), rev: 2, tags: ['a'] } })).toMatchObject({ rev: 8, tags: ['a'] });
+  });
+});
+
+describe('campanhas de follow-up no backup', () => {
+  test('ida e volta com anexos, nos dois papéis; arquivo antigo não apaga as campanhas', async () => {
+    const c = { ...defaultCampaign('c1'), name: 'Reativar', enabled: true, messages: [{ id: 'm', text: 'oi', attachments: [att('promo.pdf', 'promo')] }] };
+    for (const role of ['vendedor', 'gerente'] as const) {
+      await db.delete(); await db.open();
+      await saveCampaigns([c]);
+      const b = await createBackup(role);
+      expect(b.campaigns?.[0].messages[0].attachments[0].dataB64).toBeTruthy();
+      await db.delete(); await db.open();
+      await restoreBackup(JSON.parse(JSON.stringify(b)), { folder: null, role, dispatch: async () => ({ ok: true }) });
+      const [r] = await loadCampaigns();
+      expect(r).toMatchObject({ id: 'c1', name: 'Reativar', enabled: true });
+      expect(await r.messages[0].attachments[0].blob.text()).toBe('promo');
+    }
+    const old = await createBackup('vendedor');
+    delete old.campaigns;
+    await restoreBackup(JSON.parse(JSON.stringify(old)), { folder: null });
+    expect(await loadCampaigns()).toHaveLength(1);
   });
 });

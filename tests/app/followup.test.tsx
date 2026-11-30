@@ -100,4 +100,17 @@ describe('página Follow-up', () => {
     await user.click(within(dlg).getByRole('button', { name: 'Enviar sugestão' }));
     await waitFor(async () => expect((await listSuggestionsFor(f, 's2')).map((s) => s.kind)).toEqual(['followup']));
   });
+
+  test('gerente sozinho (sem pasta): salva o limite na campanha, sem pedir ao grupo e sem erro', async () => {
+    store.role = 'gerente';
+    await saveCampaigns([{ ...defaultCampaign('c1'), messages: [{ id: 'm', text: 'oi', attachments: [] }] }]);
+    const user = userEvent.setup();
+    render(<Followup opts={{ folder: async () => null, now: () => TUE }} />);
+    const cap = await screen.findByLabelText('Limite por hora');
+    await user.clear(cap); await user.type(cap, '12');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('Salvo.')).toBeTruthy();
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect((await loadCampaigns())[0].perHour).toBe(12);
+  });
 });

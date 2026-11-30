@@ -134,7 +134,8 @@ export function Followup({ opts = {} }: { opts?: FollowupPageOpts }) {
     const next = list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c];
     await saveCampaigns(next);
     setList(next); setDraft(c);
-    if (gerente && c.perHour !== data!.cap) {
+    // Sem pasta (um só PC) não há grupo: vale o limite desta campanha.
+    if (gerente && c.perHour !== data!.cap && (await folder().catch(() => null))) {
       const r = await dispatchGroupOp({ t: 'setFollowupCap', perHour: c.perHour }, { folder });
       if (!r.ok) { setMsg({ ok: false, text: `Salvo neste computador, mas o limite por hora não chegou aos vendedores: ${r.error ?? 'tente de novo.'}` }); return; }
     }

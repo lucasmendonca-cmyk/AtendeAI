@@ -219,6 +219,56 @@ test('comunicado: uma vez por lead, sem mexer na contagem do follow-up', async (
   expect(l.history.filter((e) => e.type === 'comunicado_enviado')).toHaveLength(1);
 });
 
+test('cliente escreveu depois de virar perdido (antes do 1º follow-up): não recebe', async () => {
+  await db.leads.put(lead('1@c.us', { lastOutboundAt: ago(TUE_10, 4), lastInboundAt: new Date(TUE_10.getTime() - 6 * 60_000).toISOString() }));
+  const s = setup();
+  await s.sched.tick();
+  expect(s.sent).toEqual([]);
+});
+
+test('defesa extra: conversa com mensagem não lida ou atividade depois da nossa última não recebe', async () => {
+  await db.leads.bulkPut([lead('1@c.us'), lead('2@c.us'), lead('3@c.us')]);
+  const chats: Record<string, { lastAt: string; unread: number }> = {
+    '1@c.us': { lastAt: ago(TUE_10, 9), unread: 1 },
+    '2@c.us': { lastAt: ago(TUE_10, 1), unread: 0 },
+    '3@c.us': { lastAt: ago(TUE_10, 9), unread: 0 },
+  };
+  const s = setup();
+  const sched = createFollowupScheduler({
+    bridge: s.bridge, db, getCampaigns: async () => [cfg()], cap: async () => undefined, me: () => ({ sellerId: null, role: 'gerente' }),
+    now: () => TUE_10, random: () => 0, delay: async () => {}, request: async () => '', chat: (id) => chats[id],
+  });
+  await sched.tick();
+  expect(s.sent.map((x) => x.chatId)).toEqual(['3@c.us']);
+});
+
+test('limite por hora conferido de novo na reserva: dois agendadores juntos não passam do limite', async () => {
+  await db.leads.bulkPut([lead('1@c.us'), lead('2@c.us'), lead('3@c.us')]);
+  const a = setup({ cap: 1 });
+  const b = setup({ cap: 1 });
+  await Promise.all([a.sched.tick(), b.sched.tick()]);
+  expect(a.sent.length + b.sent.length).toBe(1);
+});
+
+test('"digitando" só depois do intervalo e da reserva, por 1,5 a 4 s', async () => {
+  await db.leads.put(lead('1@c.us'));
+  const order: string[] = [];
+  const s = setup({ delay: async (ms) => { order.push(`delay:${ms}`); } });
+  s.bridge.send.mockImplementation(async (cmd: WaCommandInput) => { order.push(cmd.t === 'wa:typing' ? `typing:${cmd.on}` : cmd.t); return { t: 'wa:result', reqId: '', ok: true }; });
+  await s.sched.tick();
+  expect(order).toEqual(['delay:90000', 'typing:true', 'delay:1500', 'wa:send', 'typing:false']);
+});
+
+test('registro sem envio reaproveita o instante da reserva original', async () => {
+  const original = new Date(TUE_10.getTime() - 60_000).toISOString();
+  await db.leads.put(lead('1@c.us', { ownerId: 's2' }));
+  await db.sentKeys.put({ key: 'fu:c1:1@c.us:1', at: original });
+  const s = setup({ me: { sellerId: 's2', role: 'vendedor' } });
+  await s.sched.tick();
+  expect(s.request).toHaveBeenCalledWith(expect.objectContaining({ kind: 'followup', sentAt: original }));
+  expect((await db.leads.get('1@c.us'))!.followupLastAt).toBe(original);
+});
+
 test('campanha desligada ou sem mensagem não envia', async () => {
   await db.leads.put(lead('1@c.us'));
   const s = setup({ campaigns: [cfg({ enabled: false }), cfg({ id: 'c2', messages: [] })] });
@@ -296,14 +346,26 @@ describe('followupInbound (vendedor)', () => {
     expect(request).toHaveBeenCalledWith({ kind: 'optout', leadId: '1@c.us' });
   });
 
-  test('resposta comum interrompe o follow-up deste PC', async () => {
+  test('resposta em lead perdido: volta ao atendimento aqui e pede "respondeu" ao gerente', async () => {
     await db.leads.put(lead('1@c.us', { ownerId: 's2', followupAttempts: 1, followupLastAt: ago(TUE_10, 4) }));
-    const request = vi.fn(async () => 'r');
-    await followupInbound(msg('oi'), { db, now: () => new Date(TUE_10.getTime() - DAY), request });
-    expect(request).not.toHaveBeenCalled();
+    const request = vi.fn(async (_r: unknown) => 'r');
+    const at = new Date(TUE_10.getTime() - DAY);
+    await followupInbound(msg('oi'), { db, now: () => at, request });
+    expect(request).toHaveBeenCalledWith({ kind: 'respondeu', leadId: '1@c.us', inboundAt: at.toISOString() });
+    const l = (await db.leads.get('1@c.us'))!;
+    expect(l).toMatchObject({ stage: 'atendimento', ownerId: 's2', followupAttempts: 0, lastInboundAt: at.toISOString() });
+    expect(l.history.slice(-2)).toMatchObject([{ type: 'etapa', reason: 'Respondeu ao follow-up' }, { type: 'followup_respondido' }]);
     const s = setup({ me: { sellerId: 's2', role: 'vendedor' } });
     await s.sched.tick();
     expect(s.sent).toEqual([]);
+  });
+
+  test('resposta em lead que não está perdido: só atualiza a última mensagem, sem pedido', async () => {
+    await db.leads.put(lead('1@c.us', { ownerId: 's2', stage: 'atendimento' }));
+    const request = vi.fn(async (_r: unknown) => 'r');
+    await followupInbound(msg('oi'), { db, now: () => TUE_10, request });
+    expect(request).not.toHaveBeenCalled();
+    expect((await db.leads.get('1@c.us'))!.lastInboundAt).toBe(iso(TUE_10));
   });
 
   test('grupo, status e mensagem nossa são ignorados', async () => {
