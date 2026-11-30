@@ -36,6 +36,7 @@
     "@noble/ed25519": "^3.2.0",
     "@noble/hashes": "^2.4.0",
     "@wppconnect/wa-js": "^4.8.5",
+    "@xyflow/react": "^13.0.3",
     "dexie": "^4.4.7",
     "fflate": "^0.8.3"
   },

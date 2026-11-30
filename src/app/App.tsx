@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { AppPage } from '../shared/messages';
+import { Fluxos } from './pages/Fluxos';
 import { Licenca } from './pages/Licenca';
 import { Onboarding } from './pages/Onboarding';
 
@@ -19,5 +20,6 @@ export function App() {
   }, []);
   if (page === 'inicio') return <Onboarding />;
   if (page === 'licenca') return <Licenca />;
+  if (page === 'fluxos') return <Fluxos />;
   return <main className="p-6 text-center text-sm text-gray-500">Em breve</main>;
 }
