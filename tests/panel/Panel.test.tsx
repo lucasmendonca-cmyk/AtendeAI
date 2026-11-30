@@ -227,7 +227,6 @@ describe('Panel', () => {
       await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Lead' })).toBeNull());
       const marker = await within(rail).findByRole('button', { name: `Aviso: ${ALERT}` });
       expect(marker.getAttribute('title')).toBe(ALERT);
-      expect(marker.getAttribute('data-level')).toBe('warn');
       // A faixa amarela fica dentro da gaveta recolhida: não está visível.
       expect(screen.queryByRole('alert')).toBeNull();
       await userEvent.click(marker);
@@ -235,9 +234,14 @@ describe('Panel', () => {
       expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain(ALERT);
     });
     test('sem aviso, nenhum marcador', async () => {
+      lic.next = { state: 'paga', expires: '2026-12-30', daysLeft: 30, alert: false, blocked: false, message: 'Licença ativa até 2026-12-30.', lastSeen: '2026-11-30' };
       render(<Panel sync={sync()} />);
-      await new Promise((r) => setTimeout(r, 30));
-      expect(within(screen.getByRole('toolbar', { name: 'Ações do AtendeAI' })).queryByRole('button', { name: /^Aviso/ })).toBeNull();
+      const rail = screen.getByRole('toolbar', { name: 'Ações do AtendeAI' });
+      expect(within(rail).getByRole('button', { name: 'Lead' })).toBeTruthy();
+      // A licença já foi lida (aparece no topo) e mesmo assim não há marcador.
+      await userEvent.click(screen.getByRole('button', { name: 'AtendeAI' }));
+      expect(await screen.findByText('Licença: Licença ativa até 2026-12-30.')).toBeTruthy();
+      expect(within(rail).queryByRole('button', { name: /^Aviso/ })).toBeNull();
     });
     test('aviso da pasta de trabalho mostra o marcador', async () => {
       await db.kv.put({ key: 'ui', value: { panelOpen: false } });

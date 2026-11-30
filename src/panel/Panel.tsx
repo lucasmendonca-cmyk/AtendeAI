@@ -85,14 +85,14 @@ export function panelAlert(i: {
   role: Role | null; license: LicStatus | null; sync: SyncView | null; absent: boolean;
 }): RailAlert | null {
   const msgs: string[] = [];
-  let danger = false;
-  if (i.license?.blocked) { danger = true; msgs.push(i.license.message); } else if (i.license?.alert) msgs.push(i.license.message);
+  // Licença bloqueada não aparece aqui: o painel inteiro vira a tela de licença (BlockedScreen).
+  if (i.license?.alert) msgs.push(i.license.message);
   const st = i.sync?.status;
   if (st && (st.folder === 'offline' || st.folder === 'sem_permissao')) msgs.push(folderText(st));
   if (st && i.role === 'vendedor' && st.folder === 'ok' && !st.managerOnline) msgs.push(MANAGER_OFFLINE);
   if (i.sync?.result && !i.sync.result.ok) msgs.push(i.sync.result.message);
   if (i.absent) msgs.push(ABSENT);
-  return msgs.length ? { level: danger ? 'danger' : 'warn', messages: msgs } : null;
+  return msgs.length ? { messages: msgs } : null;
 }
 
 function SyncBar({ role, status, result, onReconnect, onDismiss }: {

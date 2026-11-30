@@ -145,7 +145,7 @@ No lado direito do WhatsApp Web fica uma **faixa fina de ícones**. Cada ícone 
 | **Conversas** (lista) | Suas conversas, com filtro por etapa e etiqueta. |
 
 1. Você vê só os seus contatos. Os contatos sem dono aparecem para você pegar, se o gerente permitir.
-2. Se aparecer uma **bolinha amarela** no alto da faixa (licença vencendo em até 3 dias, problema com a pasta de trabalho, gerente offline ou você marcado como ausente), passe o mouse para ler o aviso ou clique nela para abrir o painel com o aviso. **Bolinha vermelha** = licença bloqueada.
+2. Se aparecer uma **bolinha amarela** no alto da faixa (licença vencendo em até 3 dias, problema com a pasta de trabalho, gerente offline ou você marcado como ausente), passe o mouse para ler o aviso ou clique nela para abrir o painel com o aviso. Se a licença vencer, o painel inteiro dá lugar à tela de licença.
 3. No alto do painel, clique em **AtendeAI** para ver a licença, trocar as cores, marcar **Estou ausente** e abrir **Configurações**.
 
 ## 4. Respostas rápidas

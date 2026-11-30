@@ -13,8 +13,8 @@ export const SECTIONS: ReadonlyArray<{ id: Section; label: string; icon: IconNam
   { id: 'conversas', label: 'Conversas', icon: 'list' },
 ];
 
-/** Aviso ativo (licença, pasta de trabalho, ausência): 'warn' = âmbar, 'danger' = vermelho. */
-export interface RailAlert { level: 'warn' | 'danger'; messages: string[] }
+/** Avisos ativos (licença vencendo, pasta de trabalho, ausência). Licença bloqueada não passa por aqui: a tela de licença toma o painel. */
+export interface RailAlert { messages: string[] }
 
 export function Rail({ active, onPick, badges = {}, alert, onAlert }: {
   active: Section | null; onPick: (s: Section) => void; badges?: Partial<Record<Section, number>>;
@@ -26,9 +26,9 @@ export function Rail({ active, onPick, badges = {}, alert, onAlert }: {
     <nav role="toolbar" aria-label="Ações do AtendeAI" aria-orientation="vertical"
       className="flex w-12 shrink-0 flex-col items-center gap-1 border-l border-gray-200 bg-surface py-2">
       {alert && (
-        <button type="button" aria-label={`Aviso: ${text}`} title={text} data-level={alert.level} onClick={onAlert}
+        <button type="button" aria-label={`Aviso: ${text}`} title={text} onClick={onAlert}
           className="mb-1 flex h-9 w-9 items-center justify-center rounded-md hover:bg-white">
-          <span aria-hidden="true" className={`block h-3.5 w-3.5 rounded-full ring-2 ring-white ${alert.level === 'danger' ? 'bg-red-600' : 'bg-amber-500'}`} />
+          <span aria-hidden="true" className="block h-3.5 w-3.5 rounded-full bg-amber-500 ring-2 ring-white" />
         </button>
       )}
       {SECTIONS.map((s) => {
