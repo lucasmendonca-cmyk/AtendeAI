@@ -37,6 +37,7 @@ export type GroupOp =
   | { t: 'deleteSeller'; sellerId: string; destino: string | null }
   | { t: 'removePc'; pcId: string; destino: string | null }
   | { t: 'setDistribution'; mode: DistributionConfig['mode']; members: string[]; weights: Record<string, number>; managerServes: boolean }
+  | { t: 'replaceGroup'; state: GroupState }
   | { t: 'batch'; ops: GroupOp[] };
 
 /** Pura. Pode lançar (ex.: remover o PC do gerente) com mensagem em português. */
@@ -49,6 +50,7 @@ export function applyGroupOp(state: GroupState, op: GroupOp): GroupState {
     case 'deleteSeller': return deleteSellerAndPc(state, op.sellerId, op.destino);
     case 'removePc': return removePc(state, op.pcId, op.destino);
     case 'setDistribution': return setDistribution(state, op);
+    case 'replaceGroup': return { ...structuredClone(op.state), rev: state.rev + 1 };
     case 'batch': return op.ops.reduce(applyGroupOp, state);
     default: throw new Error('Alteração desconhecida.');
   }

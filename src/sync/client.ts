@@ -4,6 +4,7 @@ import { chooseOwner, eligibleMembers } from '../crm/distribution';
 import { isIndividualChat, newId } from '../shared/ids';
 import { logger } from '../shared/logger';
 import type { Lead, Perms, Role, Seller } from '../shared/types';
+import { autoBackup } from '../backup/backup';
 import { applyRequests } from './authority';
 import { FolderOfflineError, type FolderLike } from './folder';
 import { applyGroupOp, type GroupOp } from './manage';
@@ -561,11 +562,32 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     await ensureState();
     // Estado mais novo da pasta primeiro; com a pasta fora do ar vale o último conhecido e a mudança fica pendente.
     await withFolder((f) => syncFolder(f, false));
+    // Restauração de backup: o estado inteiro é substituído; leads sujos e resumos do estado antigo não podem sobrescrevê-lo.
+    if (op.t === 'replaceGroup') return replaceGroupGerente(op);
     await absorbLocal();
     const s = state!;
     let next: GroupState;
     try { next = applyGroupOp(s, op); } catch (e) { return { ok: false, error: (e as Error).message || 'Não foi possível aplicar a alteração.' }; }
     if (next !== s) await commitGerente(s, next);
+    emitState();
+    return { ok: true };
+  }
+
+  async function replaceGroupGerente(op: Extract<GroupOp, { t: 'replaceGroup' }>): Promise<{ ok: boolean; error?: string }> {
+    const next = applyGroupOp(state!, op);
+    dirtyLeads.clear();
+    snap.clear();
+    // Os leads restaurados são o novo "local": todos seguem para a pasta e o banco passa a espelhar exatamente o estado.
+    await d.transaction('rw', d.leads, async () => {
+      const cur = new Map((await d.leads.toArray()).map((l) => [l.id, l]));
+      await d.leads.clear();
+      await d.leads.bulkPut(Object.values(next.leads).map((l) => ({ ...l, botActive: cur.get(l.id)?.botActive ?? false })));
+    });
+    Object.keys(next.leads).forEach((id) => dirtyLeads.add(id));
+    sync.metaDirty = true;
+    state = next;
+    await mirrorMeta(state);
+    await withFolder((f) => syncFolder(f, false));
     emitState();
     return { ok: true };
   }
@@ -749,7 +771,26 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
 
   // ---------- API ----------
 
-  const tick = () => guarded(gerente ? tickGerente : tickVendedor);
+  /** Backup automático: uma vez por dia local, só com a pasta alcançada neste tique. Falha vira log (retenta em 10 min). */
+  let backupDay = '';
+  let backupRetryAt = 0;
+  async function dailyBackup() {
+    if (status.folder !== 'ok') return;
+    const t = deps.now();
+    const today = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`;
+    if (backupDay === today || t.getTime() < backupRetryAt) return;
+    try {
+      const f = await deps.folder();
+      if (!f) return;
+      await autoBackup(f, deps.pcId, deps.role, today, d);
+      backupDay = today;
+    } catch (e) {
+      backupRetryAt = t.getTime() + 600_000;
+      logger.error('Falha no backup automático', { error: String(e) });
+    }
+  }
+
+  const tick = () => guarded(async () => { await (gerente ? tickGerente : tickVendedor)(); await dailyBackup(); });
 
   return {
     start() {

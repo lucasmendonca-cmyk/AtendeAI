@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AppPage } from '../shared/messages';
+import { Backup } from './pages/Backup';
 import { Dashboard } from './pages/Dashboard';
 import { Distribuicao } from './pages/Distribuicao';
 import { Fluxos } from './pages/Fluxos';
@@ -31,6 +32,7 @@ export function App() {
     return () => window.removeEventListener('hashchange', on);
   }, []);
   if (page === 'inicio') return <Onboarding />;
+  if (page === 'backup') return <Backup />;
   if (page === 'licenca') return <Licenca />;
   if (page === 'fluxos') return <Fluxos />;
   if (page === 'dashboard') return <Dashboard />;
