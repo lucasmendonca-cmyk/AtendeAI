@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import { startTrial } from '../../license/status';
+import { newId } from '../../shared/ids';
+import { fsFolder, pickFolder } from '../../sync/folder';
+import { initFolder, readTrialStart, writeTrialStart } from '../../sync/protocol';
 import { Button } from '../../ui/components/Button';
 import { CodeField, Contacts, openWhatsapp, useMachineKey } from '../support';
 
-type Step = 'loading' | 'inicio' | 'codigo' | 'papel' | 'nome' | 'termos' | 'pronto';
+type Step = 'loading' | 'inicio' | 'codigo' | 'papel' | 'nome' | 'pasta' | 'termos' | 'pronto';
 type Role = 'gerente' | 'vendedor';
 
 export const RISK_TEXT = 'O AtendeAI automatiza o WhatsApp Web de forma não oficial. Isso pode levar ao bloqueio do número pelo WhatsApp. Para alto volume, use a API Oficial do WhatsApp. O AtendeAI não é afiliado ao WhatsApp nem à Meta.';
@@ -13,6 +16,10 @@ export function Onboarding() {
   const [role, setRole] = useState<Role | null>(null);
   const [name, setName] = useState('');
   const [agreed, setAgreed] = useState(false);
+  const [viaTrial, setViaTrial] = useState(false);
+  const [company, setCompany] = useState('');
+  const [folderName, setFolderName] = useState<string | null>(null);
+  const [folderError, setFolderError] = useState('');
   const machineKey = useMachineKey();
 
   useEffect(() => {
@@ -21,7 +28,26 @@ export function Onboarding() {
 
   async function trial() {
     await startTrial();
+    setViaTrial(true);
     setStep('papel');
+  }
+  async function chooseFolder() {
+    setFolderError('');
+    try {
+      const handle = await pickFolder();
+      const f = fsFolder(handle);
+      const saved = (await chrome.storage.local.get('pcId')).pcId as string | undefined;
+      const pcId = saved ?? newId();
+      if (role === 'gerente') await initFolder(f, company.trim(), pcId);
+      else if (await f.readText('atendeai.json') === null) throw new Error('Esta pasta ainda não foi preparada pelo gerente.');
+      await chrome.storage.local.set({ pcId });
+      // O teste grátis também fica guardado na pasta (reinstalar não reinicia a contagem).
+      if (viaTrial) await startTrial({ readFolder: () => readTrialStart(f), writeFolder: (d) => writeTrialStart(f, d) });
+      setFolderName(handle.name);
+    } catch (e) {
+      if ((e as Error)?.name === 'AbortError') return;
+      setFolderError((e as Error)?.message || 'Não foi possível usar esta pasta.');
+    }
   }
   async function finish() {
     await chrome.storage.local.set({ role, userName: name.trim(), termsAccepted: true });
@@ -59,7 +85,29 @@ export function Onboarding() {
         <div className="space-y-3">
           <label htmlFor="aa-name" className="block text-sm font-medium">Seu nome</label>
           <input id="aa-name" className="w-full rounded-md border border-gray-300 p-2 text-sm" value={name} onChange={(e) => setName(e.target.value)} />
-          <Button disabled={!name.trim()} onClick={() => setStep('termos')}>Continuar</Button>
+          <Button disabled={!name.trim()} onClick={() => setStep('pasta')}>Continuar</Button>
+        </div>
+      )}
+      {step === 'pasta' && (
+        <div className="space-y-3">
+          <p className="text-base font-medium">Escolha a pasta de trabalho</p>
+          <p className="text-sm text-gray-600">
+            É a pasta que os computadores da equipe compartilham: uma pasta na rede ou a pasta do Google Drive para computador.
+            {role === 'gerente' ? ' Como gerente, você prepara a pasta na primeira vez.' : ' A pasta precisa já ter sido preparada pelo gerente.'}
+          </p>
+          {role === 'gerente' && (
+            <>
+              <label htmlFor="aa-company" className="block text-sm font-medium">Nome da empresa</label>
+              <input id="aa-company" className="w-full rounded-md border border-gray-300 p-2 text-sm" value={company} onChange={(e) => setCompany(e.target.value)} />
+            </>
+          )}
+          <Button disabled={role === 'gerente' && !company.trim()} onClick={chooseFolder}>Escolher pasta</Button>
+          {folderName && <p className="text-sm text-green-700">Pasta pronta: {folderName}</p>}
+          {folderError && <p role="alert" className="text-sm text-red-700">{folderError}</p>}
+          <div className="flex gap-2">
+            <Button disabled={!folderName} onClick={() => setStep('termos')}>Continuar</Button>
+            <Button variant="ghost" onClick={() => setStep('termos')}>Escolher depois</Button>
+          </div>
         </div>
       )}
       {step === 'termos' && (

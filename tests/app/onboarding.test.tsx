@@ -11,7 +11,10 @@ vi.mock('../../src/license/core', async (orig) => ({
     ? { ok: true, info: {}, lastSeen: '2026-11-29' } : { ok: false, reason: 'formato', message: 'Código de licença inválido.' })),
 }));
 
+vi.mock('../../src/sync/folder', async (orig) => ({ ...(await orig<typeof import('../../src/sync/folder')>()), pickFolder: vi.fn() }));
+
 import { startTrial } from '../../src/license/status';
+import { pickFolder } from '../../src/sync/folder';
 import { Onboarding } from '../../src/app/pages/Onboarding';
 
 let store: Record<string, unknown>;
@@ -69,6 +72,8 @@ describe('Onboarding', () => {
     await user.click(await screen.findByRole('button', { name: 'Vendedor' }));
     await user.type(screen.getByLabelText('Seu nome'), 'Ana');
     await user.click(screen.getByRole('button', { name: 'Continuar' }));
+    expect(await screen.findByText('Escolha a pasta de trabalho')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Escolher depois' }));
     const concluir = screen.getByRole('button', { name: 'Concluir' });
     expect((concluir as HTMLButtonElement).disabled).toBe(true);
     expect(screen.getByText(/pode levar ao bloqueio do número/)).toBeTruthy();
@@ -77,4 +82,54 @@ describe('Onboarding', () => {
     expect(await screen.findByText('Tudo pronto')).toBeTruthy();
     expect(store).toMatchObject({ role: 'vendedor', userName: 'Ana', termsAccepted: true });
   });
+
+  async function toFolderStep(user: ReturnType<typeof userEvent.setup>, role: 'Gerente' | 'Vendedor') {
+    await user.click(await screen.findByRole('button', { name: 'Teste grátis 10 dias' }));
+    await user.click(await screen.findByRole('button', { name: role }));
+    await user.type(screen.getByLabelText('Seu nome'), 'Ana');
+    await user.click(screen.getByRole('button', { name: 'Continuar' }));
+  }
+
+  test('vendedor em pasta não preparada vê o erro e não avança com a pasta', async () => {
+    const user = userEvent.setup();
+    vi.mocked(pickFolder).mockResolvedValue(emptyHandle() as any);
+    render(<Onboarding />);
+    await toFolderStep(user, 'Vendedor');
+    await user.click(screen.getByRole('button', { name: 'Escolher pasta' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Esta pasta ainda não foi preparada pelo gerente.');
+    expect((screen.getByRole('button', { name: 'Continuar' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  test('gerente prepara a pasta (atendeai.json) e o teste é gravado nela', async () => {
+    const user = userEvent.setup();
+    const h = emptyHandle();
+    vi.mocked(pickFolder).mockResolvedValue(h as any);
+    render(<Onboarding />);
+    await toFolderStep(user, 'Gerente');
+    expect((screen.getByRole('button', { name: 'Escolher pasta' }) as HTMLButtonElement).disabled).toBe(true);
+    await user.type(screen.getByLabelText('Nome da empresa'), 'Loja');
+    await user.click(screen.getByRole('button', { name: 'Escolher pasta' }));
+    expect(await screen.findByText('Pasta pronta: pasta-x')).toBeTruthy();
+    expect(JSON.parse(await h.texts('atendeai.json'))).toMatchObject({ format: 1, company: 'Loja' });
+    expect(vi.mocked(startTrial)).toHaveBeenCalledTimes(2);
+    expect(typeof store.pcId).toBe('string');
+  });
 });
+
+/** Pasta falsa mínima (um nível de diretório) para o Onboarding. */
+function emptyHandle() {
+  const dirs = new Map<string, any>();
+  const files = new Map<string, string>();
+  const mk = (): any => ({
+    kind: 'directory', name: 'pasta-x',
+    async getDirectoryHandle(n: string, o?: any) { if (!dirs.has(n)) { if (!o?.create) throw Object.assign(new Error(n), { name: 'NotFoundError' }); dirs.set(n, mk()); } return dirs.get(n); },
+    async getFileHandle(n: string, o?: any) {
+      if (!files.has(n)) { if (!o?.create) throw Object.assign(new Error(n), { name: 'NotFoundError' }); files.set(n, ''); }
+      return { async getFile() { return new Blob([files.get(n)!]); }, async createWritable() { return { async write(d: string) { files.set(n, d); }, async close() {} }; } };
+    },
+    async removeEntry(n: string) { files.delete(n); },
+    async *entries() { for (const k of files.keys()) yield [k, {}]; },
+    async texts(n: string) { return files.get(n)!; },
+  });
+  return mk();
+}
