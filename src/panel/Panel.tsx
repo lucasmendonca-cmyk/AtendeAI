@@ -1,20 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { db } from '../crm/db';
-import { listLeads, listQuickReplies } from '../crm/repo';
+import { leadAccess } from '../crm/ownership';
+import { addTag, ensureLead, listLeads, listQuickReplies, removeTag, setStage, upsertLead } from '../crm/repo';
 import { collectHwRaw } from '../license/hwid';
 import { computeStatus, type LicStatus } from '../license/status';
 import { logger } from '../shared/logger';
 import { isIndividualChat } from '../shared/ids';
 import { resolveActiveLead } from './activeLead';
 import { sendRuntime, type ChatSummary } from '../shared/messages';
-import type { Lead, QuickReply, Seller, Settings } from '../shared/types';
+import type { Lead, QuickReply, Role, Settings } from '../shared/types';
+import { markProvisional, type SyncClient, type SyncResult, type SyncStatus } from '../sync/client';
+import type { GroupState } from '../sync/protocol';
 import { Button } from '../ui/components/Button';
 import { PALETTE_LABELS, applyPalette, nextPalette, type PaletteName } from '../ui/theme';
 import { ChatList } from './ChatList';
-import { LeadCard } from './LeadCard';
+import { LeadCard, type LeadActions } from './LeadCard';
 import { BlockedScreen, LicenseBanner } from './LicenseBanner';
 import { QuickReplies } from './QuickReplies';
-import { startBot } from './bot';
+import { distributeLocal, startBot } from './bot';
 import { useWa } from './useWa';
 
 type Tab = 'conversas' | 'contato' | 'respostas';
@@ -45,18 +48,67 @@ async function readLicense(): Promise<LicStatus> {
   return status;
 }
 
+export interface SyncView { state: GroupState | null; status: SyncStatus | null; result: SyncResult | null }
+
+/** Sincronização iniciada em main.tsx. `client` null: PC ainda sem papel (onboarding incompleto). */
+export interface PanelSync {
+  role: Role | null;
+  pcId: string;
+  sellerId: string | null;
+  client: SyncClient | null;
+  get(): SyncView;
+  subscribe(fn: () => void): () => void;
+  /** Some com o aviso do último pedido recusado. */
+  dismissResult(): void;
+}
+
+function SyncBar({ role, status, result, onReconnect, onDismiss }: {
+  role: Role | null; status: SyncStatus | null; result: SyncResult | null; onReconnect: () => void; onDismiss: () => void;
+}) {
+  if (!status) return null;
+  const pend = status.pendingLocal > 0 ? ` (${status.pendingLocal} pendente${status.pendingLocal > 1 ? 's' : ''})` : '';
+  const text = {
+    ok: 'Pasta de trabalho conectada.',
+    sem_pasta: 'Sem pasta de trabalho: tudo fica só neste computador.',
+    offline: `Pasta de trabalho fora do alcance. As alterações ficam guardadas aqui e são enviadas quando ela voltar${pend}.`,
+    sem_permissao: `O navegador precisa de nova permissão para a pasta de trabalho${pend}.`,
+  }[status.folder];
+  return (
+    <div role="status" className="space-y-1 border-b border-gray-200 px-3 py-1 text-xs text-gray-600">
+      <div className="flex items-center gap-2">
+        <span className="flex-1">{text}</span>
+        {status.folder === 'sem_permissao' && <Button variant="ghost" onClick={onReconnect}>Reconectar pasta</Button>}
+      </div>
+      {role === 'vendedor' && status.folder === 'ok' && !status.managerOnline && (
+        <p className="font-semibold text-amber-700">Gerente offline — bot pausado. Contatos novos aparecem como “sem responsável”.</p>
+      )}
+      {result && !result.ok && (
+        <p className="flex items-center gap-2 text-red-700">
+          <span className="flex-1">{result.message}</span>
+          <Button variant="ghost" onClick={onDismiss}>Fechar</Button>
+        </p>
+      )}
+    </div>
+  );
+}
+
 const version = () => {
   try { return chrome.runtime.getManifest().version; } catch { return '1.0.0'; }
 };
 
-export function Panel() {
+export function Panel({ sync }: { sync: PanelSync }) {
   const wa = useWa();
+  const view = useSyncExternalStore(sync.subscribe, sync.get);
+  const syncRef = useRef(view);
+  syncRef.current = view;
+  const { role } = sync;
+  const sellers = useMemo(() => view.state?.sellers ?? [], [view.state]);
+  const me = sellers.find((x) => x.id === sync.sellerId) ?? sellers.find((x) => x.pcId === sync.pcId) ?? null;
   const [tab, setTab] = useState<Tab>('conversas');
   const [palette, setPalette] = useState<PaletteName>('brisa');
   const [status, setStatus] = useState<LicStatus | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
   const [leads, setLeads] = useState<Lead[]>([]);
-  const [sellers] = useState<Seller[]>([]); // cadastro de vendedores chega com as configurações
   const [replies, setReplies] = useState<QuickReply[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activeLead, setActiveLead] = useState<Lead | null>(null);
@@ -72,6 +124,9 @@ export function Panel() {
     reloadLeads();
     reloadReplies();
   }, [reloadLeads, reloadReplies]);
+
+  // Estado novo do grupo já foi espelhado no banco local: recarrega a lista.
+  useEffect(() => { if (view.state) reloadLeads(); }, [view.state, reloadLeads]);
 
   // Licença: ao abrir, a cada 5 minutos e ao voltar para a janela.
   useEffect(() => {
@@ -89,23 +144,29 @@ export function Panel() {
       if (e.t === 'wa:chats') setChats(e.chats);
       else if (e.t === 'wa:ready') void wa.send({ t: 'wa:listChats' });
       else if (e.t === 'wa:message') {
+        // Contingência: gerente offline, contato sem dono fica visível para a fila como provisório.
+        const st = syncRef.current.status;
+        const m = e.msg;
+        if (role === 'vendedor' && st?.folder === 'ok' && !st.managerOnline && !m.fromMe && isIndividualChat(m.chatId)) {
+          void markProvisional(m.chatId, m.senderName).then(reloadLeads);
+        }
         clearTimeout(timer);
         timer = setTimeout(() => void wa.send({ t: 'wa:listChats' }), 1500);
       }
     });
     void wa.send({ t: 'wa:listChats' });
     return () => { off(); clearTimeout(timer); };
-  }, [wa]);
+  }, [wa, role, reloadLeads]);
 
-  // Bot: só no PC do gerente.
+  // Bot: só no PC do gerente (no vendedor ele nunca liga). Com pasta, distribui pela sincronização.
   useEffect(() => {
-    let alive = true;
-    let stop: (() => void) | undefined;
-    void chrome.storage.local.get('role').then(({ role }) => {
-      if (alive && role === 'gerente') stop = startBot(wa, () => !statusRef.current || statusRef.current.blocked);
-    });
-    return () => { alive = false; stop?.(); };
-  }, [wa]);
+    if (role !== 'gerente') return;
+    const distribute = (leadId: string, reason: string) => {
+      const st = syncRef.current.status;
+      return sync.client && st?.folder !== 'sem_pasta' ? sync.client.distribute(leadId, reason) : distributeLocal(leadId, reason);
+    };
+    return startBot(wa, () => !statusRef.current || statusRef.current.blocked, { distribute });
+  }, [wa, role, sync]);
 
   // O WhatsApp Web não avisa quando a conversa muda; consultamos de tempos em tempos.
   useEffect(() => {
@@ -125,6 +186,46 @@ export function Panel() {
   }, [activeChatId, chats]);
   useEffect(() => { void loadActiveLead(); }, [loadActiveLead]);
 
+  // Vendedor: etapa e etiquetas mudam na hora aqui e viram pedido ao gerente. Gerente: grava e sincroniza já.
+  const actions = useMemo<LeadActions>(() => {
+    const c = sync.client;
+    if (role !== 'vendedor') {
+      const after = async (p: Promise<void>) => { await p; void c?.tick(); };
+      return {
+        setStage: (id, st) => after(setStage(id, st)),
+        addTag: (id, t) => after(addTag(id, t)),
+        removeTag: (id, t) => after(removeTag(id, t)),
+      };
+    }
+    const ask = (r: Parameters<SyncClient['request']>[0]) => { void c?.request(r); };
+    return {
+      setStage: async (id, st) => { await setStage(id, st); ask({ kind: 'etapa', leadId: id, stage: st }); },
+      addTag: async (id, t) => {
+        const tag = t.trim();
+        if (!tag) return;
+        await addTag(id, tag);
+        ask({ kind: 'etiqueta', leadId: id, tag, add: true });
+      },
+      removeTag: async (id, t) => { await removeTag(id, t); ask({ kind: 'etiqueta', leadId: id, tag: t, add: false }); },
+    };
+  }, [role, sync]);
+
+  const leadById = useMemo(() => new Map(leads.map((l) => [l.id, l])), [leads]);
+  const canSee = (chatId: string) => leadAccess(leadById.get(chatId), role, me) !== null;
+  const visibleLeads = leads.filter((l) => canSee(l.id));
+
+  /** Pegar contato sem dono. Gerente offline ou contato que ele ainda não conhece: fica provisório até ele confirmar. */
+  const take = async (chatId: string, name: string) => {
+    if (!me || !sync.client) return;
+    const { state, status } = syncRef.current;
+    const provisional = !status?.managerOnline || !state || !Object.hasOwn(state.leads, chatId);
+    await ensureLead(chatId, name);
+    await upsertLead({ id: chatId, ownerId: me.id, provisional });
+    void sync.client.request({ kind: provisional ? 'provisorio' : 'pegar', leadId: chatId });
+    void loadActiveLead();
+    reloadLeads();
+  };
+
   const togglePalette = async () => {
     const next = nextPalette(palette);
     setPalette(next);
@@ -143,6 +244,10 @@ export function Panel() {
         <Button variant="ghost" onClick={() => void togglePalette()} title="Trocar as cores">Cores: {PALETTE_LABELS[palette]}</Button>
       </header>
       {status && <LicenseBanner status={status} />}
+      {sync.client && (
+        <SyncBar role={role} status={view.status} result={view.result} onDismiss={sync.dismissResult}
+          onReconnect={() => void sendRuntime({ t: 'app:open', page: 'config' })} />
+      )}
       <nav className="flex border-b border-gray-200" aria-label="Seções">
         {TABS.map((t) => (
           <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}
@@ -151,12 +256,14 @@ export function Panel() {
       </nav>
       <main className="flex-1 overflow-auto">
         {tab === 'conversas' && (
-          <ChatList chats={chats.filter((c) => isIndividualChat(c.chatId))} leads={leads} sellers={sellers} activeChatId={activeChatId}
+          <ChatList chats={chats.filter((c) => isIndividualChat(c.chatId) && canSee(c.chatId))} leads={visibleLeads} sellers={sellers} activeChatId={activeChatId}
             onOpen={(chatId) => { void wa.send({ t: 'wa:openChat', chatId }); }} />
         )}
         {tab === 'contato' && (activeChatId && isIndividualChat(activeChatId)
           ? <LeadCard key={activeChatId} chatId={activeChatId} name={chats.find((c) => c.chatId === activeChatId)?.name ?? ''}
-              lead={activeLead} onChanged={() => { void loadActiveLead(); reloadLeads(); }} />
+              lead={activeLead} onChanged={() => { void loadActiveLead(); reloadLeads(); }}
+              access={leadAccess(activeLead, role, me)} actions={actions}
+              onTake={() => void take(activeChatId, chats.find((c) => c.chatId === activeChatId)?.name ?? '')} />
           : <p className="p-6 text-center text-sm text-gray-500">Abra uma conversa no WhatsApp para ver o contato.</p>)}
         {tab === 'respostas' && <QuickReplies wa={wa} chatId={activeChatId} list={replies} onChanged={reloadReplies} />}
       </main>

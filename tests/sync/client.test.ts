@@ -1,0 +1,239 @@
+// @vitest-environment node
+import 'fake-indexeddb/auto';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { AtendeAIDb, db } from '../../src/crm/db';
+import { memoryFolder, type FolderLike } from '../../src/sync/folder';
+import {
+  createSyncClient, distributeWithoutFolder, FolderPermissionError, markProvisional, type SyncResult, type SyncStatus,
+} from '../../src/sync/client';
+import {
+  emptyGroup, readGroup, readRequests, writeGroup, writePresence, type GroupState, type SharedLead,
+} from '../../src/sync/protocol';
+import type { DistributionConfig, Perms, Role, Seller } from '../../src/shared/types';
+
+const GPC = '00000000-0000-4000-8000-000000000001';
+const PC2 = '00000000-0000-4000-8000-000000000002';
+const PC3 = '00000000-0000-4000-8000-000000000003';
+const L1 = '5531900000001@c.us';
+const L9 = '5531900000009@c.us';
+const INTERVAL = 3000;
+
+const all: Perms = { transferir: true, moverFunil: true, pegarFila: true, verOutros: false, etiquetas: true, importarCsv: true, dashProprio: true, dashGeral: false, distribuir: false };
+const mkSeller = (id: string, pcId: string | null, name = id): Seller => ({ id, name, color: '#000', pcId, absent: false, perms: all });
+const lead = (id: string, o: Partial<SharedLead> = {}): SharedLead => ({
+  id, phone: id.split('@')[0], name: 'x', ownerId: null, provisional: false, stage: 'novo', tags: [], noAutomation: false,
+  followupAttempts: 0, followupLastAt: null, lastInboundAt: null, lastOutboundAt: null, firstResponseMs: null, history: [], ...o,
+});
+
+const gerenteDb = new AtendeAIDb('AtendeAI-gerente-teste');
+
+function wrap(role: Role, folder: () => Promise<FolderLike | null>, pcId: string, sellerId: string | null, localDb: AtendeAIDb) {
+  let state: GroupState | null = null;
+  let status: SyncStatus | null = null;
+  const results: SyncResult[] = [];
+  const c = createSyncClient({
+    folder, role, pcId, sellerId, intervalMs: INTERVAL, now: () => new Date(), db: localDb,
+    onState: (s) => { state = s; }, onStatus: (s) => { status = s; }, onResult: (r) => { results.push(r); },
+  });
+  return { ...c, state: () => state!, status: () => status!, results };
+}
+
+async function setup(f: FolderLike, o: { dist?: Partial<DistributionConfig>; leads?: SharedLead[]; sellers?: Seller[] } = {}) {
+  const s = emptyGroup();
+  s.sellers = o.sellers ?? [mkSeller('g1', GPC), mkSeller('s2', PC2), mkSeller('s3', PC3, 'Fulano')];
+  s.distribution = { ...s.distribution, ...o.dist };
+  s.leads = Object.fromEntries((o.leads ?? []).map((l) => [l.id, l]));
+  await writeGroup(f, s);
+}
+const mgr = (f: FolderLike) => wrap('gerente', async () => f, GPC, 'g1', gerenteDb);
+const seller = (f: FolderLike, pcId: string, sellerId: string) => wrap('vendedor', async () => f, pcId, sellerId, db);
+
+beforeEach(async () => {
+  await Promise.all([db, gerenteDb].flatMap((d) => [d.leads.clear(), d.outbox.clear(), d.kv.clear()]));
+});
+afterEach(() => { vi.useRealTimers(); });
+
+describe('sync client', () => {
+  test('gerente + 1 vendedor: lead da roleta aparece para o vendedor certo', async () => {
+    const f = memoryFolder();
+    await setup(f, { dist: { mode: 'roleta', members: ['s2'] } });
+    const g = mgr(f); const v = seller(f, PC2, 's2');
+    await v.tick(); // presença do vendedor (sem presença ninguém recebe)
+    await g.distribute(L1, 'Pediu atendente'); await g.tick(); await v.tick();
+    expect(v.state().leads[L1].ownerId).toBe('s2');
+    expect((await db.leads.get(L1))?.ownerId).toBe('s2');
+    expect(v.state().leads[L1].history.at(-1)).toMatchObject({ type: 'atribuido', to: 's2', reason: 'Pediu atendente' });
+  });
+
+  test('pasta offline: pedido vai para outbox e é entregue quando volta', async () => {
+    const f = memoryFolder(); await setup(f);
+    const v = seller(f, PC2, 's2'); f.offline = true;
+    await v.request({ kind: 'etapa', leadId: L1, stage: 'aguardando' });
+    await v.tick(); expect(v.status().folder).toBe('offline'); expect(await db.outbox.count()).toBe(1);
+    expect(v.status().pendingLocal).toBe(1);
+    f.offline = false; await v.tick();
+    expect((await readRequests(f, PC2)).items).toHaveLength(1); expect(await db.outbox.count()).toBe(0);
+    expect(v.status()).toMatchObject({ folder: 'ok', pendingLocal: 0 });
+  });
+
+  test('outbox esvaziado em ordem e sem duplicar', async () => {
+    const f = memoryFolder(); await setup(f);
+    const v = seller(f, PC2, 's2'); f.offline = true;
+    const a = await v.request({ kind: 'nova_etiqueta', tag: 'a' });
+    const b = await v.request({ kind: 'nova_etiqueta', tag: 'b' });
+    const c = await v.request({ kind: 'nova_etiqueta', tag: 'c' });
+    f.offline = false; await v.tick(); await v.tick();
+    const items = (await readRequests(f, PC2)).items;
+    expect(items.map((i) => i.reqId)).toEqual([a, b, c]);
+    expect(items.map((i) => i.seq)).toEqual([1, 2, 3]);
+  });
+
+  test('gerente parado: vendedor vê "gerente offline" e pega como provisório', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const f = memoryFolder(); await setup(f);
+    const g = mgr(f); const v = seller(f, PC2, 's2');
+    await g.tick(); await v.tick();
+    expect(v.status().managerOnline).toBe(true);
+    vi.advanceTimersByTime(60_000); await v.tick();
+    expect(v.status().managerOnline).toBe(false);
+    await v.request({ kind: 'provisorio', leadId: L9 });
+    await g.tick(); await v.tick();
+    expect(v.status().managerOnline).toBe(true);
+    expect(v.state().leads[L9]).toMatchObject({ ownerId: 's2', provisional: false });
+  });
+
+  test('presença do gerente vale até 3×intervalo + 10 s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const f = memoryFolder(); await setup(f);
+    const g = mgr(f); const v = seller(f, PC2, 's2');
+    await g.tick();
+    vi.advanceTimersByTime(3 * INTERVAL + 10_000); await v.tick();
+    expect(v.status().managerOnline).toBe(true);
+    vi.advanceTimersByTime(1); await v.tick();
+    expect(v.status().managerOnline).toBe(false);
+  });
+
+  test('resultado recusado volta para o painel com o nome do dono', async () => {
+    const f = memoryFolder(); await setup(f, { leads: [lead(L1, { ownerId: 's3' })] });
+    const g = mgr(f); const v = seller(f, PC2, 's2');
+    const reqId = await v.request({ kind: 'pegar', leadId: L1 });
+    await g.tick(); await v.tick();
+    expect(v.results).toEqual([{ reqId, ok: false, message: 'Lead já atribuído a Fulano' }]);
+    await v.tick();
+    expect(v.results).toHaveLength(1);
+  });
+
+  test('sem permissão na pasta: status sem_permissao e pedido guardado', async () => {
+    const v = wrap('vendedor', async () => { throw new FolderPermissionError(); }, PC2, 's2', db);
+    await v.request({ kind: 'nova_etiqueta', tag: 'x' });
+    await v.tick();
+    expect(v.status().folder).toBe('sem_permissao');
+    expect(await db.outbox.count()).toBe(1);
+    const n = wrap('vendedor', async () => null, PC2, 's2', db);
+    await n.tick();
+    expect(n.status().folder).toBe('sem_pasta');
+  });
+
+  test('vendedor espelha o estado no banco e preserva campos locais', async () => {
+    const f = memoryFolder(); await setup(f, { leads: [lead(L1, { ownerId: 's2', stage: 'atendimento' })] });
+    await db.leads.put({ ...lead(L1), botActive: true });
+    const v = seller(f, PC2, 's2');
+    await v.tick();
+    expect(await db.leads.get(L1)).toMatchObject({ ownerId: 's2', stage: 'atendimento', botActive: true });
+    expect((await db.kv.get('group'))?.value).toMatchObject({ sellers: expect.any(Array), tags: [], distribution: expect.any(Object) });
+  });
+
+  test('mudança otimista do vendedor não é desfeita enquanto o pedido está pendente', async () => {
+    const f = memoryFolder(); await setup(f, { leads: [lead(L1, { ownerId: 's2' })] });
+    const g = mgr(f); const v = seller(f, PC2, 's2');
+    await v.tick();
+    await db.leads.update(L1, { stage: 'aguardando' }); // o painel atualiza na hora
+    await v.request({ kind: 'etapa', leadId: L1, stage: 'aguardando' });
+    await v.tick();
+    expect((await db.leads.get(L1))?.stage).toBe('aguardando');
+    await g.tick(); await v.tick();
+    expect(v.state().leads[L1].stage).toBe('aguardando');
+    expect((await db.leads.get(L1))?.stage).toBe('aguardando');
+  });
+
+  test('gerente ignora pastas em pcs/ que não são de PC', async () => {
+    const f = memoryFolder(); await setup(f, { sellers: [mkSeller('g1', GPC), mkSeller('s2', 'pc2')] });
+    f.files.set('pcs/desktop.ini', 'x');
+    await writePresence(f, 'pc2', { sellerId: 's2', role: 'vendedor', online: true, absent: false, at: new Date().toISOString(), version: '1' });
+    f.files.set('pcs/pc2/pedidos.json', JSON.stringify({ pcId: 'pc2', seq: 1, items: [{ reqId: 'r1', seq: 1, at: new Date().toISOString(), kind: 'nova_etiqueta', tag: 'z' }] }));
+    const g = mgr(f);
+    await g.tick();
+    expect(g.state().tags).toEqual([]);
+    expect(g.status().folder).toBe('ok');
+  });
+
+  test('gerente leva as alterações locais (bot e painel) para o estado', async () => {
+    const f = memoryFolder(); await setup(f);
+    const g = mgr(f);
+    await gerenteDb.leads.put({ ...lead(L1, { stage: 'atendimento', tags: ['vip'] }), botActive: true });
+    await g.tick();
+    const s = await readGroup(f);
+    expect(s!.leads[L1]).toMatchObject({ stage: 'atendimento', tags: ['vip'] });
+    expect(s!.leads[L1]).not.toHaveProperty('botActive');
+    const rev = s!.rev;
+    await g.tick();
+    expect((await readGroup(f))!.rev).toBe(rev);
+  });
+
+  test('gerente com pasta offline continua distribuindo e grava quando volta', async () => {
+    const f = memoryFolder(); await setup(f, { dist: { mode: 'roleta', members: ['s2'] } });
+    const g = mgr(f); const v = seller(f, PC2, 's2');
+    await v.tick(); await g.tick();
+    f.offline = true;
+    await g.distribute(L1, 'Pediu atendente');
+    await g.tick();
+    expect(g.status().folder).toBe('offline');
+    expect(g.state().leads[L1].ownerId).toBe('s2');
+    expect((await gerenteDb.leads.get(L1))?.ownerId).toBe('s2');
+    f.offline = false; await g.tick();
+    expect((await readGroup(f))!.leads[L1].ownerId).toBe('s2');
+  });
+
+  test('gerente aplica as próprias alterações direto pelo request()', async () => {
+    const f = memoryFolder(); await setup(f, { leads: [lead(L1, { ownerId: 's2' })] });
+    const g = mgr(f);
+    await g.tick();
+    await g.request({ kind: 'transferir', leadId: L1, to: 's3' });
+    expect((await readGroup(f))!.leads[L1].ownerId).toBe('s3');
+    expect((await gerenteDb.leads.get(L1))?.ownerId).toBe('s3');
+  });
+
+  test('start/stop: tique periódico e presença offline ao parar', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const f = memoryFolder(); await setup(f);
+    const v = seller(f, PC2, 's2');
+    v.start();
+    await vi.waitFor(() => expect(f.files.has(`pcs/${PC2}/presenca.json`)).toBe(true));
+    f.files.delete(`pcs/${PC2}/presenca.json`);
+    vi.advanceTimersByTime(INTERVAL);
+    await vi.waitFor(() => expect(f.files.has(`pcs/${PC2}/presenca.json`)).toBe(true));
+    v.stop();
+    await vi.waitFor(() => expect(JSON.parse(f.files.get(`pcs/${PC2}/presenca.json`) as string).online).toBe(false));
+  });
+});
+
+describe('distributeWithoutFolder', () => {
+  test('só o gerente atende quando managerServes', () => {
+    expect(distributeWithoutFolder({ sellerId: 'g1', managerServes: true })).toBe('g1');
+    expect(distributeWithoutFolder({ sellerId: 'g1', managerServes: false })).toBeNull();
+    expect(distributeWithoutFolder({ sellerId: null, managerServes: true })).toBeNull();
+  });
+});
+
+describe('markProvisional', () => {
+  beforeEach(async () => { await db.leads.clear(); });
+  test('contato sem dono vira provisório; com dono não muda; grupo ignorado', async () => {
+    await markProvisional(L9, 'Ana');
+    expect(await db.leads.get(L9)).toMatchObject({ name: 'Ana', ownerId: null, provisional: true, botActive: false });
+    await db.leads.put({ ...lead(L1, { ownerId: 's3' }), botActive: false });
+    await markProvisional(L1, 'Bia');
+    expect(await db.leads.get(L1)).toMatchObject({ ownerId: 's3', provisional: false });
+    await markProvisional('123@g.us', 'Grupo');
+    expect(await db.leads.get('123@g.us')).toBeUndefined();
+  });
+});

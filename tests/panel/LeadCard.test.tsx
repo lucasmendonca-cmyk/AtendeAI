@@ -23,4 +23,26 @@ describe('LeadCard', () => {
     expect(ensureLead).toHaveBeenCalledWith('5531@c.us', 'Ana');
     expect(onChanged).toHaveBeenCalled();
   });
+  test('somente leitura: sem formulário de etiqueta e etapa travada', () => {
+    render(<LeadCard chatId="5531@c.us" name="Ana" lead={{ ...lead, ownerId: 's9', stage: 'novo', tags: ['vip'] } as any} onChanged={vi.fn()} access="ler" />);
+    expect(screen.queryByLabelText('Nova etiqueta')).toBeNull();
+    expect(screen.queryByLabelText('Remover etiqueta vip')).toBeNull();
+    expect((screen.getByLabelText('Etapa') as HTMLSelectElement).disabled).toBe(true);
+    expect(screen.getByText('Somente leitura: este contato é de outro vendedor.')).toBeTruthy();
+  });
+  test('sem dono: botão Pegar; ações passam pelo que o painel injeta', async () => {
+    const onTake = vi.fn();
+    render(<LeadCard chatId="5531@c.us" name="Ana" lead={null} onChanged={vi.fn()} access="pegar" onTake={onTake} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Pegar' }));
+    expect(onTake).toHaveBeenCalled();
+    cleanup();
+    const actions = { setStage: vi.fn(async () => {}), addTag: vi.fn(async () => {}), removeTag: vi.fn(async () => {}) };
+    render(<LeadCard chatId="5531@c.us" name="Ana" lead={null} onChanged={vi.fn()} actions={actions} />);
+    await userEvent.selectOptions(screen.getByLabelText('Etapa'), 'aguardando');
+    await waitFor(() => expect(actions.setStage).toHaveBeenCalledWith('5531@c.us', 'aguardando'));
+  });
+  test('lead de outro vendedor sem verOutros não aparece', () => {
+    render(<LeadCard chatId="5531@c.us" name="Ana" lead={null} onChanged={vi.fn()} access={null} />);
+    expect(screen.getByText('Este contato é atendido por outro vendedor.')).toBeTruthy();
+  });
 });

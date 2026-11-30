@@ -19,8 +19,9 @@ export class AtendeAIDb extends Dexie {
   kv!: Table<KvRow, string>;
   outbox!: Table<OutboxRow, string>;
 
-  constructor() {
-    super('AtendeAI');
+  /** `name` só muda nos testes (dois PCs simulados no mesmo processo). */
+  constructor(name = 'AtendeAI') {
+    super(name);
     this.version(1).stores({
       leads: 'id, ownerId, stage, *tags, lastInboundAt',
       notes: 'id, leadId',

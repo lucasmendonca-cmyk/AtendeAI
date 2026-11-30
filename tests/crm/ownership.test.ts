@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { isWithinHours, nextOpeningDate, shouldBotStart } from '../../src/crm/ownership';
+import { isWithinHours, leadAccess, nextOpeningDate, shouldBotStart } from '../../src/crm/ownership';
 import type { InboundMsg } from '../../src/shared/messages';
-import type { Lead, Settings, WeekHours } from '../../src/shared/types';
+import type { Lead, Perms, Seller, Settings, WeekHours } from '../../src/shared/types';
 
 const CHAT = '5531988887777@c.us';
 const now = new Date(2026, 10, 30, 10, 0); // segunda-feira, 10:00 (hora local)
@@ -65,5 +65,20 @@ describe('horário', () => {
     expect(nextOpeningDate(h, new Date(2026, 10, 30, 18, 0))).toBe('2026-12-01'); // segunda depois de fechar
     expect(nextOpeningDate(h, new Date(2026, 11, 4, 18, 0))).toBe('2026-12-07'); // sexta → segunda
     expect(nextOpeningDate(week(null), now)).toBe('nunca');
+  });
+});
+
+describe('leadAccess', () => {
+  const perms = (p: Partial<Perms>): Perms => ({ transferir: false, moverFunil: true, pegarFila: false, verOutros: false, etiquetas: true, importarCsv: false, dashProprio: true, dashGeral: false, distribuir: false, ...p });
+  const me = (p: Partial<Perms> = {}): Seller => ({ id: 's2', name: 'Ana', color: '#000', pcId: 'pc2', absent: false, perms: perms(p) });
+  test('gerente edita tudo', () => expect(leadAccess({ ownerId: 's9' }, 'gerente', null)).toBe('editar'));
+  test('vendedor: próprios editáveis; sem dono só com pegarFila; outros só com verOutros', () => {
+    expect(leadAccess({ ownerId: 's2' }, 'vendedor', me())).toBe('editar');
+    expect(leadAccess({ ownerId: null }, 'vendedor', me())).toBeNull();
+    expect(leadAccess(null, 'vendedor', me({ pegarFila: true }))).toBe('pegar');
+    expect(leadAccess({ ownerId: 's9' }, 'vendedor', me({ pegarFila: true }))).toBeNull();
+    expect(leadAccess({ ownerId: 's9' }, 'vendedor', me({ verOutros: true }))).toBe('ler');
+    expect(leadAccess({ ownerId: null }, 'vendedor', me({ verOutros: true }))).toBe('ler');
+    expect(leadAccess({ ownerId: 's2' }, 'vendedor', null)).toBeNull();
   });
 });

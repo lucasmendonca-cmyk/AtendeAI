@@ -3,7 +3,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, expect, test, vi } from 'vitest';
 import { db } from '../../src/crm/db';
 import { EXAMPLE_FLOW } from '../../src/flow/schema';
-import { startBot } from '../../src/panel/bot';
+import { distributeLocal, startBot } from '../../src/panel/bot';
 import { sendReply } from '../../src/panel/sendReply';
 import type { WaClient } from '../../src/panel/useWa';
 import type { InboundMsg, WaCommandInput, WaEvent, WaResult } from '../../src/shared/messages';
@@ -60,4 +60,15 @@ test('resposta rápida do painel numa conversa com o bot ativo: bot sai e não e
   await new Promise((r) => setTimeout(r, 50));
   expect(sent.filter((x) => x.origin === 'bot')).toHaveLength(2);
   stop();
+});
+
+test('sem pasta: distributeLocal dá o lead ao gerente só se ele atende', async () => {
+  const base = { id: CHAT, phone: '5531988887777', name: 'Ana', ownerId: null, provisional: false, stage: 'novo' as const, tags: [], botActive: false, noAutomation: false, followupAttempts: 0, followupLastAt: null, lastInboundAt: null, lastOutboundAt: null, firstResponseMs: null, history: [] };
+  await db.leads.put(base);
+  await db.kv.put({ key: 'settings', value: { sellerId: 'g1', managerServes: false } });
+  await distributeLocal(CHAT, 'Pediu atendente');
+  expect((await db.leads.get(CHAT))?.ownerId).toBeNull();
+  await db.kv.put({ key: 'settings', value: { sellerId: 'g1', managerServes: true } });
+  await distributeLocal(CHAT, 'Pediu atendente');
+  expect(await db.leads.get(CHAT)).toMatchObject({ ownerId: 'g1', history: [expect.objectContaining({ type: 'atribuido', to: 'g1', reason: 'Pediu atendente' })] });
 });

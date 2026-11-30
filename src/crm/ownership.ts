@@ -1,6 +1,6 @@
 import { isIndividualChat, todayLocal } from '../shared/ids';
 import type { InboundMsg } from '../shared/messages';
-import type { Lead, Settings, WeekHours } from '../shared/types';
+import type { Lead, Role, Seller, Settings, WeekHours } from '../shared/types';
 
 const DAY_MS = 86_400_000;
 
@@ -44,4 +44,19 @@ export function nextOpeningDate(h: WeekHours, now: Date): string {
     if (d && minutes(d.open) < minutes(d.close) && (i > 0 || minutes(d.open) > t)) return todayLocal(day);
   }
   return 'nunca';
+}
+
+export type LeadAccess = 'editar' | 'pegar' | 'ler' | null;
+
+/**
+ * O que este PC pode fazer com o lead (ou a conversa sem lead). Gerente edita tudo. Vendedor: os próprios leads;
+ * sem dono, pega se tiver `pegarFila`; dos outros, só lê se tiver `verOutros`. `null` = não aparece.
+ */
+export function leadAccess(lead: Pick<Lead, 'ownerId'> | null | undefined, role: Role | null, me: Seller | null): LeadAccess {
+  if (role !== 'vendedor') return 'editar';
+  if (!me) return null;
+  const owner = lead?.ownerId ?? null;
+  if (owner === me.id) return 'editar';
+  if (owner === null) return me.perms.pegarFila ? 'pegar' : me.perms.verOutros ? 'ler' : null;
+  return me.perms.verOutros ? 'ler' : null;
 }

@@ -2,7 +2,9 @@ import { db } from '../crm/db';
 import { createRunner, type RunnerDeps } from '../flow/runner';
 import { validateFlow, type Flow } from '../flow/schema';
 import type { WaClient } from './useWa';
+import { nowIso } from '../shared/ids';
 import type { Settings, WeekHours } from '../shared/types';
+import { distributeWithoutFolder } from '../sync/client';
 
 const HOURS: WeekHours = {
   0: null, 1: { open: '08:00', close: '18:00' }, 2: { open: '08:00', close: '18:00' }, 3: { open: '08:00', close: '18:00' },
@@ -29,18 +31,32 @@ async function readActiveFlow(): Promise<Flow | null> {
   return r.ok ? r.flow : null;
 }
 
+/** Sem pasta (um só PC): o lead fica com o próprio gerente se ele atende; senão, sem dono. */
+export async function distributeLocal(leadId: string, reason: string): Promise<void> {
+  const s = await readSettings();
+  const ownerId = distributeWithoutFolder({ sellerId: s.sellerId, managerServes: s.managerServes });
+  if (!ownerId) return;
+  await db.transaction('rw', db.leads, async () => {
+    const l = await db.leads.get(leadId);
+    if (!l || l.ownerId === ownerId) return;
+    const type = l.ownerId ? 'transferido' : 'atribuido';
+    await db.leads.put({ ...l, ownerId, history: [...l.history, { at: nowIso(), type, from: l.ownerId, to: ownerId, reason }] });
+  });
+}
+
 /**
  * Liga o bot aos eventos do WhatsApp (só no PC do gerente). Com `paused()` verdadeiro (licença vencida) o bot ignora
  * as mensagens recebidas; as enviadas por humanos continuam encerrando a sessão do bot.
- * Distribuição e IA chegam em tarefas futuras: por enquanto não distribui e a IA responde vazio (segue o fallback).
+ * `opts.distribute` vem da sincronização (pasta de trabalho); sem ela, vale `distributeLocal` (um só PC).
+ * A IA chega numa tarefa futura: por enquanto responde vazio (segue o fallback).
  */
-export function startBot(wa: WaClient, paused: () => boolean, timing: Partial<Pick<RunnerDeps, 'delay' | 'random'>> = {}): () => void {
+export function startBot(wa: WaClient, paused: () => boolean, opts: Partial<Pick<RunnerDeps, 'delay' | 'random' | 'distribute'>> = {}): () => void {
   const runner = createRunner({
     bridge: wa, db, getSettings: readSettings, getFlow: readActiveFlow,
-    distribute: async () => {},
+    distribute: opts.distribute ?? distributeLocal,
     now: () => new Date(),
-    delay: timing.delay ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
-    random: timing.random ?? Math.random,
+    delay: opts.delay ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+    random: opts.random ?? Math.random,
     ai: async () => '',
   });
   return wa.onEvent((e) => {
