@@ -27,7 +27,7 @@ describe('expandShortcut', () => {
 
 describe('QuickReplyEditor', () => {
   test('salva resposta com anexo e envia texto + anexo', async () => {
-    type Sent = { t: string; reqId?: string; chatId?: string; text?: string; attachment?: { name: string; mime: string; dataUrl: string } };
+    type Sent = { t: string; reqId?: string; origin?: string; chatId?: string; text?: string; attachment?: { name: string; mime: string; dataUrl: string } };
     const parent = { postMessage: vi.fn((msg: Sent) => {
       if (msg.reqId) queueMicrotask(() => window.dispatchEvent(new MessageEvent('message', {
         origin: WA_ORIGIN, data: { t: 'wa:result', reqId: msg.reqId, ok: true, msgId: 'm' },
@@ -53,8 +53,9 @@ describe('QuickReplyEditor', () => {
     await waitFor(() => {
       const sends = parent.postMessage.mock.calls.map((c) => c[0] as Sent).filter((m) => m.t === 'wa:send');
       expect(sends).toHaveLength(2);
-      expect(sends[0]).toMatchObject({ chatId: '5531@c.us', text: 'Segue a tabela' });
+      expect(sends[0]).toMatchObject({ origin: 'human', chatId: '5531@c.us', text: 'Segue a tabela' });
       expect(sends[0].attachment).toBeUndefined();
+      expect(sends[1]).toMatchObject({ origin: 'human' });
       expect(sends[1].attachment).toMatchObject({ name: 'a.pdf', mime: 'application/pdf' });
       expect(sends[1].attachment!.dataUrl).toMatch(/^data:application\/pdf;base64,/);
     });

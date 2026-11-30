@@ -46,6 +46,8 @@ export type WaCommand =
       t: 'wa:send';
       reqId: string;
       chatId: string;
+      /** Quem manda: 'bot' (runner) ou 'human' (painel). Só o do bot é marcado como do bot no eco. */
+      origin: 'bot' | 'human';
       text?: string;
       attachment?: { name: string; mime: string; dataUrl: string };
     }

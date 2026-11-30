@@ -39,9 +39,9 @@ describe('createPanelRelay', () => {
 
   test('aceita comando do iframe com origem e fonte corretas e devolve o resultado com o reqId do painel', async () => {
     const t = setup();
-    t.fromPanel({ t: 'wa:send', reqId: 'p1', chatId: 'a@c.us', text: 'oi' });
+    t.fromPanel({ t: 'wa:send', reqId: 'p1', origin: 'human', chatId: 'a@c.us', text: 'oi' });
     await tick();
-    expect(t.bridge.send).toHaveBeenCalledWith({ t: 'wa:send', chatId: 'a@c.us', text: 'oi' });
+    expect(t.bridge.send).toHaveBeenCalledWith({ t: 'wa:send', origin: 'human', chatId: 'a@c.us', text: 'oi' });
     expect(t.postToPanel).toHaveBeenCalledWith({ t: 'wa:result', reqId: 'p1', ok: true, msgId: 'm1' }, ORIGIN);
     t.relay.dispose();
   });

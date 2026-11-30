@@ -3,7 +3,7 @@ import './wpp-config';
 import '@wppconnect/wa-js';
 import type * as WppApi from '@wppconnect/wa-js';
 import type { WaCommand, WaEvent, WaResult } from '../shared/messages';
-import { chatToSummary, createBotTracker, msgToInbound, numberOf } from './map';
+import { chatToSummary, createBotTracker, msgToInbound, numberOf, trackSend } from './map';
 
 const WPP = (self as unknown as { WPP: typeof WppApi }).WPP;
 const NONCE = document.currentScript?.getAttribute('data-nonce') ?? '';
@@ -31,7 +31,7 @@ async function run(cmd: WaCommand): Promise<void> {
         emit({ t: 'wa:result', reqId: cmd.reqId, ok: false, error: 'nada para enviar' });
         return;
       }
-      const done = tracker.begin(cmd.chatId, { text, attachmentName: cmd.attachment?.name });
+      const track = trackSend(tracker, { chatId: cmd.chatId, origin: cmd.origin, text, attachmentName: cmd.attachment?.name });
       let msgId: string | undefined;
       try {
         const sending = cmd.attachment
@@ -44,11 +44,11 @@ async function run(cmd: WaCommand): Promise<void> {
             })
           : WPP.chat.sendTextMessage(cmd.chatId, text ?? '', { createChat: true });
         // Se estourar o tempo mas o envio terminar depois, o id ainda é registrado como do bot.
-        sending.then((x) => tracker.record(x.id), () => {});
+        sending.then((x) => track.late(x.id), () => {});
         const r = await withTimeout(sending, SEND_TIMEOUT_MS);
         msgId = r.id;
       } finally {
-        done(msgId);
+        track.done(msgId);
       }
       emit({ t: 'wa:result', reqId: cmd.reqId, ok: true, msgId });
       return;

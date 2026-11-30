@@ -1,5 +1,5 @@
 import { db } from '../crm/db';
-import { createRunner } from '../flow/runner';
+import { createRunner, type RunnerDeps } from '../flow/runner';
 import { validateFlow, type Flow } from '../flow/schema';
 import type { WaClient } from './useWa';
 import type { Settings, WeekHours } from '../shared/types';
@@ -34,13 +34,13 @@ async function readActiveFlow(): Promise<Flow | null> {
  * as mensagens recebidas; as enviadas por humanos continuam encerrando a sessão do bot.
  * Distribuição e IA chegam em tarefas futuras: por enquanto não distribui e a IA responde vazio (segue o fallback).
  */
-export function startBot(wa: WaClient, paused: () => boolean): () => void {
+export function startBot(wa: WaClient, paused: () => boolean, timing: Partial<Pick<RunnerDeps, 'delay' | 'random'>> = {}): () => void {
   const runner = createRunner({
     bridge: wa, db, getSettings: readSettings, getFlow: readActiveFlow,
     distribute: async () => {},
     now: () => new Date(),
-    delay: (ms) => new Promise((r) => setTimeout(r, ms)),
-    random: Math.random,
+    delay: timing.delay ?? ((ms) => new Promise((r) => setTimeout(r, ms))),
+    random: timing.random ?? Math.random,
     ai: async () => '',
   });
   return wa.onEvent((e) => {

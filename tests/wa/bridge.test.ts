@@ -17,7 +17,7 @@ describe('createWaBridge', () => {
   test('ignora mensagens sem nonce e resolve reqId', async () => {
     const posted = capturePosts();
     const b = createWaBridge(window, 'N1');
-    const p = b.send({ t: 'wa:send', chatId: 'x@c.us', text: 'oi' });
+    const p = b.send({ t: 'wa:send', origin: 'bot', chatId: 'x@c.us', text: 'oi' });
     expect(posted).toHaveLength(1);
     expect(posted[0].m.__atendeai).toBe('N1');
     expect(posted[0].target).toBe(window.location.origin);

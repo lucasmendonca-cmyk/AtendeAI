@@ -60,6 +60,21 @@ const norm = (s: string | undefined) => s?.trim();
  * reserva UMA mensagem nossa daquela conversa com o mesmo conteúdo (texto ou nome do arquivo),
  * e a reserva expira após o TTL. Nada além disso é tratado como do bot.
  */
+export type BotTracker = ReturnType<typeof createBotTracker>;
+
+/**
+ * Prepara o rastreio de um envio. Só `origin: 'bot'` reserva o eco como do bot; qualquer outro
+ * (envio do painel feito por uma pessoa) fica como humano e tira o bot da conversa.
+ */
+export function trackSend(
+  tracker: BotTracker,
+  cmd: { chatId: string; origin?: unknown; text?: string; attachmentName?: string },
+): { done(msgId: string | undefined): void; late(msgId: string | undefined): void } {
+  if (cmd.origin !== 'bot') return { done: () => {}, late: () => {} };
+  const done = tracker.begin(cmd.chatId, { text: cmd.text, attachmentName: cmd.attachmentName });
+  return { done, late: (id) => tracker.record(id) };
+}
+
 export function createBotTracker(now: () => number = Date.now) {
   const ids = new Set<string>();
   const pending = new Set<{ chatId: string; expect: SendExpectation; expires: number }>();

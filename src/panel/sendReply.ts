@@ -26,12 +26,12 @@ export type SendDraft = Pick<QuickReply, 'text' | 'attachments'>;
 export async function sendReply(wa: WaClient, chatId: string, q: SendDraft): Promise<{ ok: boolean; error?: string }> {
   try {
     if (q.text.trim()) {
-      const r = await wa.send({ t: 'wa:send', chatId, text: q.text });
+      const r = await wa.send({ t: 'wa:send', origin: 'human', chatId, text: q.text });
       if (!r.ok) return { ok: false, error: r.error };
     }
     for (const a of q.attachments) {
       const dataUrl = await blobToDataUrl(a.blob);
-      const r = await wa.send({ t: 'wa:send', chatId, attachment: { name: a.name, mime: a.mime || 'application/octet-stream', dataUrl } });
+      const r = await wa.send({ t: 'wa:send', origin: 'human', chatId, attachment: { name: a.name, mime: a.mime || 'application/octet-stream', dataUrl } });
       if (!r.ok) return { ok: false, error: r.error };
     }
     return { ok: true };

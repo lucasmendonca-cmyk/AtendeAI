@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { BOT_PENDING_TTL_MS, chatToSummary, createBotTracker, msgToInbound, numberOf } from '../../src/wa/map';
+import { BOT_PENDING_TTL_MS, chatToSummary, createBotTracker, msgToInbound, numberOf, trackSend } from '../../src/wa/map';
 
 const msg = (o: any = {}) => ({
   id: { _serialized: 'ID1', fromMe: false, remote: { _serialized: '5531@c.us' } },
@@ -108,5 +108,29 @@ describe('createBotTracker', () => {
     for (let i = 0; i < 2001; i++) t.begin('c', { text: 'x' })(`id${i}`);
     expect(t.isBot('id0', 'c')).toBe(false);
     expect(t.isBot('id2000', 'c')).toBe(true);
+  });
+});
+
+describe('trackSend (origem do envio)', () => {
+  test('envio do painel (human): o eco sai como humano', () => {
+    const tr = createBotTracker(() => 0);
+    const t = trackSend(tr, { chatId: 'a@c.us', origin: 'human', text: 'Segue a tabela' });
+    t.done('true_a@c.us_H1');
+    expect(tr.isBot('true_a@c.us_H1', 'a@c.us', { body: 'Segue a tabela' })).toBe(false);
+  });
+  test('envio do bot: o eco sai como do bot (antes e depois do id)', () => {
+    const tr = createBotTracker(() => 0);
+    const t = trackSend(tr, { chatId: 'a@c.us', origin: 'bot', text: 'Olá' });
+    expect(tr.isBot('true_a@c.us_B1', 'a@c.us', { body: 'Olá' })).toBe(true);
+    t.done('true_a@c.us_B1');
+    const t2 = trackSend(tr, { chatId: 'a@c.us', origin: 'bot', text: 'Menu' });
+    t2.done('true_a@c.us_B2');
+    expect(tr.isBot('true_a@c.us_B2', 'a@c.us', { body: 'Menu' })).toBe(true);
+  });
+  test('origem ausente ou desconhecida conta como humano', () => {
+    const tr = createBotTracker(() => 0);
+    trackSend(tr, { chatId: 'a@c.us', text: 'x' }).late('true_a@c.us_X');
+    trackSend(tr, { chatId: 'a@c.us', origin: 'robo', text: 'x' });
+    expect(tr.isBot('true_a@c.us_X', 'a@c.us', { body: 'x' })).toBe(false);
   });
 });
