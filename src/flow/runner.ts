@@ -29,18 +29,35 @@ export interface Runner {
   onOutgoing(e: { chatId: string; msgId: string; fromBot: boolean }): Promise<void>;
 }
 
+/** Passo começado e ainda não terminado (queda, falha de envio ou humano no meio). */
+interface PendingStep {
+  kind: 'start' | 'step';
+  /** Entrada do cliente que originou o passo; refazer usa a mesma entrada. */
+  input: string;
+  /** Mensagens recebidas envolvidas no passo (a original e as que pediram para refazê-lo). */
+  msgIds: string[];
+}
+
 /**
- * Sessão gravada: a do motor + ids das mensagens cujo passo terminou (reentrega após recarregar).
- * `pendingStart`: o fluxo ainda não terminou o primeiro passo (queda ou falha de envio); a próxima
- * mensagem recomeça do início com as chaves da mensagem original (`startMsgId`), sem repetir o que já saiu.
+ * Sessão gravada: a do motor + controle do runner.
+ * - `stepSeq`: número do passo atual; só aumenta quando um passo termina (ou a sessão acaba).
+ *   As chaves de envio usam esse número, então refazer o mesmo passo não repete o que já saiu.
+ * - `handled`: mensagens cujo passo terminou (reentrega após recarregar não faz nada).
+ * - `pending`: passo começado e não terminado; a próxima mensagem o refaz com a mesma entrada.
  */
-type StoredSession = Session & { handled: string[]; pendingStart?: boolean; startMsgId?: string };
+type StoredSession = Session & { handled: string[]; stepSeq: number; pending?: PendingStep };
 const HANDLED_MAX = 20;
 
 const firstInboundKey = (chatId: string) => `firstIn:${chatId}`;
 /** Só um código curto vai para o log (nunca o texto cru do erro). */
 const errCode = (e: unknown) => (e instanceof Error ? e.name : 'erro');
 const bridgeCode = (s: string | undefined) => (s && /^[\w:-]{1,24}$/.test(s) ? s : 'erro');
+/**
+ * Erros que garantem que nada saiu (a página recusou antes de enviar). Qualquer outro resultado
+ * (tempo esgotado, erro do WhatsApp no meio do envio) é incerto: conta como enviado e não se repete.
+ */
+const NOT_SENT = new Set(['offline', 'nada para enviar']);
+const uniq = (a: string[]) => [...new Set(a)];
 
 export function createRunner(deps: RunnerDeps): Runner {
   const { db } = deps;
@@ -100,8 +117,9 @@ export function createRunner(deps: RunnerDeps): Runner {
   };
 
   /**
-   * Envia uma vez por chave. A chave é gravada logo antes do envio (depois da espera), para que uma
-   * queda durante a espera não perca a mensagem. Devolve false se não enviou (falha ou humano assumiu).
+   * Envia uma vez por chave. A chave é reservada (`add`, atômico) logo antes do envio, depois da
+   * espera, para que uma queda durante a espera não perca a mensagem. Resultado incerto mantém a
+   * chave (nunca duplicar). Devolve false só se não saiu com certeza ou se um humano assumiu.
    */
   async function sendOnce(chatId: string, key: string, text: string, opts: { firstResponse?: boolean } = {}): Promise<boolean> {
     if (humanTook.has(chatId)) return false;
@@ -110,16 +128,22 @@ export function createRunner(deps: RunnerDeps): Runner {
     typing(chatId, true);
     await deps.delay(1500 + deps.random() * 2500);
     if (humanTook.has(chatId)) { typing(chatId, false); return false; }
-    if (await db.sentKeys.get(key)) { typing(chatId, false); return true; }
-    await db.sentKeys.put({ key, at: iso() });
+    try {
+      await db.sentKeys.add({ key, at: iso() });
+    } catch {
+      typing(chatId, false);
+      return true; // outra execução já reservou: conta como enviada
+    }
     let r: { ok: boolean; error?: string };
-    try { r = await deps.bridge.send({ t: 'wa:send', origin: 'bot', chatId, text }); } catch (e) { r = { ok: false, error: errCode(e) }; }
+    // Se a ponte nem aceitou o comando (exceção), a mensagem não foi postada para a página.
+    try { r = await deps.bridge.send({ t: 'wa:send', origin: 'bot', chatId, text }); } catch (e) { r = { ok: false, error: 'offline' }; logger.warn('Ponte recusou o envio', { error: errCode(e) }); }
     typing(chatId, false);
-    if (!r.ok) {
+    if (!r.ok && NOT_SENT.has(r.error ?? '')) {
       await db.sentKeys.delete(key);
       logger.error('Falha ao enviar mensagem do bot', { error: bridgeCode(r.error) });
       return false;
     }
+    if (!r.ok) logger.warn('Envio do bot sem confirmação; não será repetido', { error: bridgeCode(r.error) });
     await touchOutbound(chatId, opts.firstResponse ?? true);
     return true;
   }
@@ -142,7 +166,7 @@ export function createRunner(deps: RunnerDeps): Runner {
    * `ok=false`: um envio falhou ou um humano assumiu; os efeitos seguintes não são aplicados.
    */
   async function apply(
-    flow: Flow, s: Session, effects: Effect[], msg: InboundMsg, keyId: string, counts: Map<string, number>,
+    flow: Flow, s: Session, effects: Effect[], input: string, keyId: string, counts: Map<string, number>,
   ): Promise<{ session: Session; ok: boolean }> {
     const chatId = s.leadId;
     let session = s;
@@ -163,11 +187,11 @@ export function createRunner(deps: RunnerDeps): Runner {
         case 'transfer': await transfer(chatId, e.reason, e.blockId); break;
         case 'conclude': await conclude(chatId); break;
         case 'ai': {
-          const text = (await deps.ai(e.prompt, msg.body)).trim();
+          const text = (await deps.ai(e.prompt, input)).trim();
           if (humanTook.has(chatId)) return { session, ok: false };
           if (text) {
             const r = resumeAfterAi(flow, session, e.blockId, text);
-            return apply(flow, r.session, r.effects, msg, keyId, counts);
+            return apply(flow, r.session, r.effects, input, keyId, counts);
           }
           session = { ...session, at: null, done: true };
           if (flow.fallback.then === 'concluir') await conclude(chatId);
@@ -180,26 +204,31 @@ export function createRunner(deps: RunnerDeps): Runner {
   }
 
   /**
-   * Um passo: aplica os efeitos e só então grava a sessão nova com a mensagem em `handled`.
-   * Se não terminou, a sessão anterior fica gravada (`prev`) e a próxima mensagem (ou a reentrega)
-   * refaz o passo; as chaves de envio evitam repetir o que já saiu.
+   * Um passo: grava o passo como pendente, aplica os efeitos e só então grava a sessão nova
+   * (`stepSeq + 1`, mensagens envolvidas em `handled`). Se não terminou, fica pendente e a próxima
+   * mensagem (ou a reentrega) refaz o mesmo passo com as mesmas chaves.
    */
-  async function runStep(flow: Flow, r: StepResult, msg: InboundMsg, prev: StoredSession): Promise<void> {
-    if (prev.pendingStart) await saveSession(prev);
-    const keyId = prev.pendingStart && prev.startMsgId ? prev.startMsgId : msg.id;
-    const { session, ok } = await apply(flow, r.session, r.effects, msg, keyId, new Map());
+  async function runStep(flow: Flow, base: StoredSession, pending: PendingStep): Promise<void> {
+    await saveSession({ ...base, pending });
+    const r = pending.kind === 'start' ? startSession(flow, base.leadId, base.vars) : step(flow, base, pending.input);
+    const keyId = `${base.leadId}:${base.stepSeq}`;
+    const { session, ok } = await apply(flow, r.session, r.effects, pending.input, keyId, new Map());
     if (!ok) {
-      if (!humanTook.has(msg.chatId)) logger.warn('Passo do bot não terminou; será refeito na próxima mensagem');
+      if (!humanTook.has(base.leadId)) logger.warn('Passo do bot não terminou; será refeito na próxima mensagem');
       return;
     }
-    await saveSession({ ...session, handled: [...prev.handled, msg.id].slice(-HANDLED_MAX) });
+    const next: StoredSession = {
+      ...session, stepSeq: base.stepSeq + 1, handled: uniq([...base.handled, ...pending.msgIds]).slice(-HANDLED_MAX),
+    };
+    delete next.pending;
+    await saveSession(next);
   }
 
   async function sendAway(msg: InboundMsg, settings: Settings, now: Date): Promise<void> {
     const key = `away:${msg.chatId}:${nextOpeningDate(settings.hours, now)}`;
     if (!settings.awayMessage.trim() || (await db.kv.get(key))) return;
     await db.kv.put({ key, value: now.toISOString() });
-    if (!(await sendOnce(msg.chatId, `${msg.id}:away:0`, settings.awayMessage, { firstResponse: false }))) await db.kv.delete(key);
+    if (!(await sendOnce(msg.chatId, key, settings.awayMessage, { firstResponse: false }))) await db.kv.delete(key);
   }
 
   async function handle(msg: InboundMsg): Promise<void> {
@@ -215,24 +244,31 @@ export function createRunner(deps: RunnerDeps): Runner {
     if (!settings.botEnabled || lead?.noAutomation || (!start && !active)) return;
     const flow = await deps.getFlow();
     if (!flow) return;
-    if (start || stored?.pendingStart) {
-      if (start && !isWithinHours(settings.hours, now)) return sendAway(msg, settings, now);
-      const vars = stored?.pendingStart ? stored.vars : { nome: msg.senderName };
-      const marker: StoredSession = {
-        leadId: chatId, flowId: flow.id, at: null, vars, misses: 0, done: false, handled: stored?.handled ?? [],
-        pendingStart: true, startMsgId: stored?.startMsgId ?? msg.id,
-      };
-      await db.leads.update(chatId, { botActive: true });
-      return runStep(flow, startSession(flow, chatId, vars), msg, marker);
+    if (active && stored.pending) {
+      // Passo anterior não terminou: refaz o mesmo passo (mesma entrada, mesmas chaves).
+      const { pending: p, ...rest } = stored;
+      return runStep(flow, { ...rest, handled: rest.handled ?? [], stepSeq: rest.stepSeq ?? 0 }, { ...p, msgIds: uniq([...p.msgIds, msg.id]) });
     }
-    return runStep(flow, step(flow, stored!, msg.body), msg, { ...stored!, handled: stored!.handled ?? [] });
+    if (start) {
+      if (!isWithinHours(settings.hours, now)) return sendAway(msg, settings, now);
+      await db.leads.update(chatId, { botActive: true });
+      const base: StoredSession = {
+        leadId: chatId, flowId: flow.id, at: null, vars: { nome: msg.senderName }, misses: 0, done: false,
+        handled: stored?.handled ?? [], stepSeq: stored?.stepSeq ?? 0,
+      };
+      return runStep(flow, base, { kind: 'start', input: msg.body, msgIds: [msg.id] });
+    }
+    const cur: StoredSession = { ...stored!, handled: stored!.handled ?? [], stepSeq: stored!.stepSeq ?? 0 };
+    return runStep(flow, cur, { kind: 'step', input: msg.body, msgIds: [msg.id] });
   }
 
   async function humanReplied(chatId: string): Promise<void> {
     humanTook.delete(chatId);
-    const s = await db.botSessions.get(chatId);
-    if (!s || (s as unknown as Session).done) return;
-    await db.botSessions.put({ ...s, done: true, at: null });
+    const s = (await db.botSessions.get(chatId)) as StoredSession | undefined;
+    if (!s || s.done) return;
+    // Sessão encerrada: descarta o passo pendente e avança o número (chaves novas na próxima sessão).
+    const { pending: _p, ...rest } = s;
+    await saveSession({ ...rest, handled: rest.handled ?? [], done: true, at: null, stepSeq: (rest.stepSeq ?? 0) + 1 });
     await addEvent(chatId, { type: 'bot_saiu' });
   }
 

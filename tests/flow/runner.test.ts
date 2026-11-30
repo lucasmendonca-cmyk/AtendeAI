@@ -158,11 +158,11 @@ test('idempotência: chave gravada antes; falha de envio apaga a chave e registr
 
   const ok = setup(ex3);
   await ok.runner.onMessage(m({ id: 'a2', chatId: '5531977776666@c.us' }));
-  expect((await appDb.sentKeys.toArray()).map(k => k.key).sort()).toEqual(['a2:b1:0', 'a2:b2:0']);
+  expect((await appDb.sentKeys.toArray()).map(k => k.key).sort()).toEqual(['5531977776666@c.us:0:b1:0', '5531977776666@c.us:0:b2:0']);
 });
 
 test('chave existente não reenvia', async () => {
-  await appDb.sentKeys.put({ key: 'a:b1:0' });
+  await appDb.sentKeys.put({ key: `${CHAT}:0:b1:0` });
   const s = setup(ex3);
   await s.runner.onMessage(m({ id: 'a' }));
   expect(s.sent.map(x => x.text)).toEqual(['1 Preços 2 Atendente']);
@@ -328,8 +328,8 @@ describe('falhas e quedas no meio do passo', () => {
     expect(out.map(x => x.text)).toEqual(['Olá, Ana!']);
     await s.runner.onMessage(m({ id: 'b', senderName: 'Ana' }));
     expect(out.map(x => x.text)).toEqual(['Olá, Ana!', '1 Preços 2 Atendente']);
-    expect(await appDb.botSessions.get(CHAT)).toMatchObject({ at: 'b2', done: false, handled: ['b'] });
-    expect((await appDb.botSessions.get(CHAT))!.pendingStart).toBeUndefined();
+    expect(await appDb.botSessions.get(CHAT)).toMatchObject({ at: 'b2', done: false, handled: ['a', 'b'], stepSeq: 1 });
+    expect((await appDb.botSessions.get(CHAT))!.pending).toBeUndefined();
   });
 
   test('queda depois do 1º envio: a reentrega manda só o que falta', async () => {
@@ -350,13 +350,15 @@ describe('falhas e quedas no meio do passo', () => {
 
   test('erros da ponte vão para o log só como código curto', async () => {
     const err = vi.mocked(console.error);
+    const warn = vi.mocked(console.warn);
     const s = setup(ex3, { send: async () => ({ t: 'wa:result', reqId: '', ok: false, error: 'Chat 5531988887777 not found: Olá' }) });
     await s.runner.onMessage(m({ id: 'a' }));
-    expect(err).toHaveBeenCalledWith('[AtendeAI] Falha ao enviar mensagem do bot', { error: 'erro' });
+    expect(warn).toHaveBeenCalledWith('[AtendeAI] Envio do bot sem confirmação; não será repetido', { error: 'erro' });
     const t = setup(ex3, { send: async () => { throw new TypeError('falhou com 5531988887777'); } });
     await t.runner.onMessage(m({ id: 'x', chatId: '5531977776666@c.us' }));
-    expect(err).toHaveBeenCalledWith('[AtendeAI] Falha ao enviar mensagem do bot', { error: 'TypeError' });
-    expect(JSON.stringify(err.mock.calls)).not.toContain('5531988887777');
+    expect(warn).toHaveBeenCalledWith('[AtendeAI] Ponte recusou o envio', { error: 'TypeError' });
+    expect(err).toHaveBeenCalledWith('[AtendeAI] Falha ao enviar mensagem do bot', { error: 'offline' });
+    expect(JSON.stringify([...err.mock.calls, ...warn.mock.calls])).not.toContain('5531988887777');
   });
 });
 
@@ -382,4 +384,98 @@ test('bloco com texto vazio não envia e não trava o passo', async () => {
   await s.runner.onMessage(m({ id: 'a' }));
   expect(s.sent.map(x => x.text)).toEqual(['1 Preços 2 Atendente']);
   expect(await appDb.botSessions.get(CHAT)).toMatchObject({ at: 'b2', handled: ['a'] });
+});
+
+describe('nunca duplicar (stepSeq)', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  const res = (p: Partial<WaResult>): WaResult => ({ t: 'wa:result', reqId: '', ok: true, ...p });
+
+  test('tempo esgotado mas entregue: não reenvia na próxima mensagem', async () => {
+    const out: (string | undefined)[] = [];
+    let timeout = false;
+    const s = setup(ex3, { send: async (cmd) => { if (cmd.t === 'wa:send') out.push(cmd.text); return timeout ? res({ ok: false, error: 'timeout' }) : res({}); } });
+    await s.runner.onMessage(m({ id: 'a' }));
+    timeout = true;
+    await s.runner.onMessage(m({ id: 'd', body: '1' })); // 'Tabela' saiu, mas a ponte respondeu timeout
+    timeout = false;
+    await s.runner.onMessage(m({ id: 'g', body: '1' }));
+    expect(out).toEqual(['Olá, !', '1 Preços 2 Atendente', 'Tabela: ...']);
+    expect((await appDb.leads.get(CHAT))!.stage).toBe('concluido');
+  });
+
+  test('passo (não o primeiro) com falha certa no envio #2: refazer envia só o #2', async () => {
+    const flow: Flow = {
+      version: 1, id: 'k', name: 'k', startId: 'q',
+      fallback: { repeat: 0, then: 'transferir', message: 'n' },
+      blocks: [
+        { id: 'q', position: P, type: 'pergunta', text: 'Seu nome?', variable: 'nome', next: 'm1' },
+        { id: 'm1', position: P, type: 'mensagem', text: 'Prazer, {nome}!', next: 'm2' },
+        { id: 'm2', position: P, type: 'menu', text: '1 Sim 2 Não', options: [
+          { key: '1', label: 'Sim', keywords: [], next: 'e' }, { key: '2', label: 'Não', keywords: [], next: 'e' },
+        ] },
+        { id: 'e', position: P, type: 'conclusao' },
+      ],
+    };
+    const out: (string | undefined)[] = [];
+    let n = 0;
+    const s = setup(flow, { send: async (cmd) => {
+      if (cmd.t !== 'wa:send') return res({});
+      if (++n === 3) return res({ ok: false, error: 'offline' });
+      out.push(cmd.text); return res({});
+    } });
+    await s.runner.onMessage(m({ id: 'a' }));
+    await s.runner.onMessage(m({ id: 'b', body: 'Ana' })); // 'Prazer' sai; menu falha (offline)
+    expect(out).toEqual(['Seu nome?', 'Prazer, Ana!']);
+    await s.runner.onMessage(m({ id: 'c', body: 'outra coisa' }));
+    expect(out).toEqual(['Seu nome?', 'Prazer, Ana!', '1 Sim 2 Não']);
+    expect(await appDb.botSessions.get(CHAT)).toMatchObject({ at: 'm2', vars: { nome: 'Ana' }, handled: ['a', 'b', 'c'] });
+  });
+
+  test('primeiro passo recuperado e reentrega da mensagem original: nada a mais', async () => {
+    let n = 0;
+    const out: (string | undefined)[] = [];
+    const s = setup(ex3, { send: async (cmd) => {
+      if (cmd.t !== 'wa:send') return res({});
+      if (++n === 2) return res({ ok: false, error: 'offline' });
+      out.push(cmd.text); return res({});
+    } });
+    await s.runner.onMessage(m({ id: 'a' }));
+    await s.runner.onMessage(m({ id: 'b' }));
+    expect(out).toEqual(['Olá, !', '1 Preços 2 Atendente']);
+    const r = setup(ex3, { send: async (cmd) => { if (cmd.t === 'wa:send') out.push(cmd.text); return res({}); } });
+    await r.runner.onMessage(m({ id: 'a' })); // reentregue depois de recarregar
+    expect(out).toHaveLength(2);
+  });
+
+  test('humano assumiu no meio do 1º passo; contato volta após 31 dias: recebe a saudação', async () => {
+    const clock = { now: NOW };
+    let n = 0;
+    const out: (string | undefined)[] = [];
+    const s = setup(ex3, { clock, send: async (cmd) => {
+      if (cmd.t !== 'wa:send') return res({});
+      if (++n === 2) return res({ ok: false, error: 'offline' });
+      out.push(cmd.text); return res({});
+    } });
+    await s.runner.onMessage(m({ id: 'a' }));
+    await s.runner.onOutgoing({ chatId: CHAT, msgId: 'h1', fromBot: false });
+    const sess = (await appDb.botSessions.get(CHAT))!;
+    expect(sess.done).toBe(true);
+    expect(sess.pending).toBeUndefined();
+    clock.now = new Date(NOW.getTime() + 31 * 86_400_000);
+    await s.runner.onMessage(m({ id: 'z' }));
+    expect(out).toEqual(['Olá, !', 'Olá, !', '1 Preços 2 Atendente']);
+  });
+
+  test('reserva da chave é atômica: dois runners no mesmo passo enviam uma vez', async () => {
+    const out: (string | undefined)[] = [];
+    const send = async (cmd: WaCommandInput) => { if (cmd.t === 'wa:send') out.push(cmd.text); return res({}); };
+    const a = setup(ex3, { send });
+    const b = setup(ex3, { send });
+    await Promise.all([a.runner.onMessage(m({ id: 'a' })), b.runner.onMessage(m({ id: 'a' }))]);
+    expect(out.filter(t => t === 'Olá, !')).toHaveLength(1);
+    expect(out.filter(t => t === '1 Preços 2 Atendente')).toHaveLength(1);
+  });
 });

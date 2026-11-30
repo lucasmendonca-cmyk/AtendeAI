@@ -31,6 +31,11 @@ async function run(cmd: WaCommand): Promise<void> {
         emit({ t: 'wa:result', reqId: cmd.reqId, ok: false, error: 'nada para enviar' });
         return;
       }
+      // Sem conexão: recusa antes de enviar (o runner sabe que nada saiu e pode tentar de novo).
+      if (!WPP.conn.isMainReady() || !WPP.conn.isOnline()) {
+        emit({ t: 'wa:result', reqId: cmd.reqId, ok: false, error: 'offline' });
+        return;
+      }
       const track = trackSend(tracker, { chatId: cmd.chatId, origin: cmd.origin, text, attachmentName: cmd.attachment?.name });
       let msgId: string | undefined;
       try {
