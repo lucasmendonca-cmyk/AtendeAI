@@ -27,7 +27,7 @@ const view = (absent = false): SyncView => ({ state: group(absent), status: { fo
 const mk = (o: Partial<PanelSync>, v: SyncView): PanelSync => ({
   role: 'vendedor', pcId: 'pc2', sellerId: 's2', client: null, get: () => v, subscribe: () => () => {}, dismissResult: () => {}, ...o,
 });
-const client = () => ({ start() {}, stop() {}, request: vi.fn(async () => 'r'), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn() });
+const client = () => ({ start() {}, stop() {}, request: vi.fn(async () => 'r'), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn(), applyOp: vi.fn() });
 
 beforeEach(async () => {
   await db.quickReplies.clear();

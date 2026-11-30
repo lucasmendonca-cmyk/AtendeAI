@@ -74,3 +74,29 @@ describe('sugestões de resposta', () => {
     expect(await db.quickReplies.count()).toBe(0);
   });
 });
+
+describe('limpeza de sugestões antigas', () => {
+  const DAY = 86_400_000;
+  test('apaga as com mais de 30 dias respondidas por todos; mantém as recentes e as pendentes', async () => {
+    const { purgeSuggestions } = await import('../../src/sync/suggestions');
+    const f = memoryFolder();
+    const old = await sendSuggestion(f, reply('/a', [att('a.pdf')]), ['s1', 's2']);
+    const pending = await sendSuggestion(f, reply('/b'), ['s1']);
+    const recent = await sendSuggestion(f, reply('/c'), ['s1']);
+    for (const id of [old, pending]) {
+      const m = JSON.parse(f.files.get(`gerente/sugestoes/${id}.json`) as string);
+      f.files.set(`gerente/sugestoes/${id}.json`, JSON.stringify({ ...m, at: new Date(Date.now() - 31 * DAY).toISOString() }));
+    }
+    const [a1] = await listSuggestionsFor(f, 's1');
+    const forS1 = (await listSuggestionsFor(f, 's1')).find((s) => s.id === old)!;
+    const forS2 = (await listSuggestionsFor(f, 's2')).find((s) => s.id === old)!;
+    void a1;
+    await rejectSuggestion(f, forS1, 'pc1');
+    expect(await purgeSuggestions(f, new Date(), ['s1', 's2'])).toBe(0); // s2 ainda não respondeu
+    await acceptSuggestion(f, forS2, 'pc2');
+    expect(await purgeSuggestions(f, new Date(), ['s1', 's2'])).toBe(1);
+    expect([...f.files.keys()].filter((k) => k.includes(old))).toEqual([]);
+    expect(f.files.has(`gerente/sugestoes/${pending}.json`)).toBe(true);
+    expect(f.files.has(`gerente/sugestoes/${recent}.json`)).toBe(true);
+  });
+});

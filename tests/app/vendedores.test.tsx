@@ -140,6 +140,19 @@ describe('Vendedores', () => {
   });
 });
 
+describe('cadastro do gerente', () => {
+  test('o pedido ensureManagerSeller sai uma vez só, mesmo com várias leituras, e vai pelo painel quando ele responde', async () => {
+    const f = await setup();
+    const send = vi.fn(async () => ({ ok: true }));
+    render(<Vendedores opts={{ folder: async () => f, selfLicense: async () => null, pollMs: 20, send }} />);
+    await screen.findByText('PCs: 3 de 4');
+    await new Promise((r) => setTimeout(r, 150));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith({ t: 'ensureManagerSeller', pcId: GPC, name: 'Lia' });
+    expect((await readGroup(f))!.sellers).toHaveLength(2); // a página não gravou: quem grava é o painel
+  });
+});
+
 describe('Distribuicao', () => {
   test('pesos precisam somar 100', async () => {
     const f = await setup((g) => { g.distribution = { mode: 'porcentagem', members: ['s2', 's3'], weights: { s2: 50, s3: 30 }, cursor: 0, assigned: {} }; });

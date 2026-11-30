@@ -1,24 +1,17 @@
 import { useEffect, useState } from 'react';
 import type { Perms, Seller } from '../../shared/types';
-import { MAX_PCS, last4, removePc } from '../../sync/membership';
-import { addSeller, deleteSellerAndPc, linkPc, openLeadCount, PERM_LABELS, updateSeller } from '../../sync/manage';
-import type { GroupState, PcLicense } from '../../sync/protocol';
+import { MAX_PCS, last4 } from '../../sync/membership';
+import { openLeadCount, PERM_LABELS, type GroupOp } from '../../sync/manage';
+import type { GroupState } from '../../sync/protocol';
 import { Badge } from '../../ui/components/Badge';
 import { Button } from '../../ui/components/Button';
 import { ColorDot } from '../../ui/components/ColorDot';
 import { Empty } from '../../ui/components/Empty';
 import { Modal } from '../../ui/components/Modal';
+import { licenseText } from '../license-text';
 import { isOnline, useGroup, type UseGroupOpts } from '../useGroup';
 
 const pcLabel = (id: string, names: Record<string, string>) => names[id] ? `${names[id]} (…${id.slice(-4)})` : `PC …${id.slice(-4)}`;
-
-export function licenseText(l: PcLicense | null | undefined): string {
-  if (!l) return 'Licença: sem informação';
-  if (l.state === 'paga') return l.expires && l.expires >= '2099-12-31' ? 'Licença vitalícia' : `Licença até ${l.expires ?? '?'}`;
-  if (l.state === 'teste') return `Teste grátis até ${l.expires ?? '?'}`;
-  if (l.state === 'vencida') return `Licença vencida${l.expires ? ' em ' + l.expires : ''}`;
-  return 'Sem licença ativa';
-}
 
 /** O seletor dispara a cada arrastada; só grava na pasta quando o usuário termina (sai do campo). */
 function ColorPick({ label, value, onCommit }: { label: string; value: string; onCommit: (c: string) => void }) {
@@ -71,7 +64,7 @@ export function Vendedores({ opts }: { opts?: UseGroupOpts }) {
               return (
                 <li key={x.id} className="rounded-md border border-gray-200 bg-white p-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <ColorPick label={`Cor de ${x.name}`} value={x.color} onCommit={(color) => { void update((g) => updateSeller(g, x.id, { color })); }} />
+                    <ColorPick label={`Cor de ${x.name}`} value={x.color} onCommit={(color) => { void update({ t: 'updateSeller', id: x.id, patch: { color } }); }} />
                     <strong className="flex-1 text-sm">{x.name}{isMgr ? ' (gerente)' : ''}</strong>
                     <Badge>{statusOf(x.pcId, x.absent)}</Badge>
                   </div>
@@ -81,7 +74,7 @@ export function Vendedores({ opts }: { opts?: UseGroupOpts }) {
                   <div className="mt-2 flex flex-wrap gap-1">
                     <Button variant="ghost" aria-label={`Editar ${x.name}`} onClick={() => setEditing(x)}>Editar</Button>
                     <Button variant="ghost" aria-label={`${x.absent ? 'Voltou' : 'Marcar ausente'} ${x.name}`}
-                      onClick={() => { void update((g) => updateSeller(g, x.id, { absent: !x.absent })); }}>{x.absent ? 'Voltou' : 'Marcar ausente'}</Button>
+                      onClick={() => { void update({ t: 'updateSeller', id: x.id, patch: { absent: !x.absent } }); }}>{x.absent ? 'Voltou' : 'Marcar ausente'}</Button>
                     {!isMgr && <Button variant="danger" aria-label={`Excluir ${x.name}`} onClick={() => setRemoving({ kind: 'seller', seller: x })}>Excluir</Button>}
                   </div>
                 </li>
@@ -123,18 +116,16 @@ export function Vendedores({ opts }: { opts?: UseGroupOpts }) {
         <Modal title="Adicionar vendedor" onClose={() => setAdding(false)}>
           <label htmlFor="aa-new-seller" className="block text-sm font-medium">Nome</label>
           <input id="aa-new-seller" className="mb-2 w-full rounded-md border border-gray-300 p-2 text-sm" value={newName} onChange={(e) => setNewName(e.target.value)} />
-          <Button disabled={!newName.trim()} onClick={async () => { if (await update((g) => addSeller(g, newName))) setAdding(false); }}>Adicionar</Button>
+          <Button disabled={!newName.trim()} onClick={async () => { if (await update({ t: 'addSeller', name: newName })) setAdding(false); }}>Adicionar</Button>
         </Modal>
       )}
       {editing && (
         <EditSeller seller={editing} state={s} names={view.pcNames} isManager={!!managerPcId && editing.pcId === managerPcId}
           onClose={() => setEditing(null)}
           onSave={async (name, color, perms, pcId) => {
-            const ok = await update((g) => {
-              let n = updateSeller(g, editing.id, { name, color, ...(perms ? { perms } : {}) });
-              if (pcId !== undefined) n = linkPc(n, editing.id, pcId);
-              return n;
-            });
+            const ops: GroupOp[] = [{ t: 'updateSeller', id: editing.id, patch: { name, color, ...(perms ? { perms } : {}) } }];
+            if (pcId !== undefined) ops.push({ t: 'linkPc', sellerId: editing.id, pcId });
+            const ok = await update({ t: 'batch', ops });
             if (ok) setEditing(null);
           }} />
       )}
@@ -142,10 +133,7 @@ export function Vendedores({ opts }: { opts?: UseGroupOpts }) {
         <RemoveModal target={removing} state={s} onClose={() => setRemoving(null)}
           onConfirm={async (dest) => {
             const t = removing;
-            const ok = await update((g) => {
-              if (t.kind === 'seller') return deleteSellerAndPc(g, t.seller.id, dest);
-              return t.seller ? deleteSellerAndPc(g, t.seller.id, dest) : removePcOnly(g, t.pcId);
-            });
+            const ok = await update(t.kind === 'pc' && !t.seller ? { t: 'removePc', pcId: t.pcId, destino: null } : { t: 'deleteSeller', sellerId: t.seller!.id, destino: dest });
             if (ok) setRemoving(null);
           }} />
       )}
@@ -153,7 +141,6 @@ export function Vendedores({ opts }: { opts?: UseGroupOpts }) {
   );
 }
 
-const removePcOnly = (g: GroupState, pcId: string) => removePc(g, pcId, null);
 
 function RemoveModal({ target, state, onClose, onConfirm }: {
   target: Target; state: GroupState; onClose: () => void; onConfirm: (dest: string | null) => void;

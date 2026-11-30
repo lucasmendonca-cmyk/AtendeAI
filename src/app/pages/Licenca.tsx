@@ -3,7 +3,7 @@ import { computeStatus, type LicStatus } from '../../license/status';
 import { collectHwRaw } from '../../license/hwid';
 import { Button } from '../../ui/components/Button';
 import { CodeField, Contacts, openWhatsapp, useMachineKey } from '../support';
-import { licenseText } from './Vendedores';
+import { licenseText } from '../license-text';
 import { useGroup } from '../useGroup';
 
 /** Gerente: licença de cada computador do grupo (os vendedores gravam só vencimento e situação na pasta). */

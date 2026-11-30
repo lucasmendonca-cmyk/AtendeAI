@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { DistributionConfig } from '../../shared/types';
-import { managerSeller, setDistribution } from '../../sync/manage';
+import { managerSeller } from '../../sync/manage';
 import { Button } from '../../ui/components/Button';
 import { useGroup, type UseGroupOpts } from '../useGroup';
 
@@ -96,7 +96,7 @@ export function Distribuicao({ opts }: { opts?: UseGroupOpts }) {
       </label>
 
       <div className="flex items-center gap-3">
-        <Button disabled={invalid} onClick={async () => { if (await update((g) => setDistribution(g, { mode, members, weights, managerServes }))) setSaved(true); }}>Salvar</Button>
+        <Button disabled={invalid} onClick={async () => { if (await update({ t: 'setDistribution', mode, members, weights, managerServes })) setSaved(true); }}>Salvar</Button>
         {saved && <span role="status" className="text-sm text-green-700">Salvo.</span>}
       </div>
     </main>

@@ -25,6 +25,35 @@ export const PERM_LABELS: Record<keyof Perms, string> = {
   distribuir: 'Distribuir contatos entre vendedores',
 };
 
+/**
+ * Edição do gerente sobre o estado do grupo, serializável: a página do app a envia ao painel do gerente (único escritor
+ * do estado.json); sem painel aberto, a própria página aplica na pasta (nenhum outro escritor existe então).
+ */
+export type GroupOp =
+  | { t: 'ensureManagerSeller'; pcId: string; name: string }
+  | { t: 'addSeller'; name: string }
+  | { t: 'updateSeller'; id: string; patch: Partial<Pick<Seller, 'name' | 'color' | 'absent' | 'perms'>> }
+  | { t: 'linkPc'; sellerId: string; pcId: string | null }
+  | { t: 'deleteSeller'; sellerId: string; destino: string | null }
+  | { t: 'removePc'; pcId: string; destino: string | null }
+  | { t: 'setDistribution'; mode: DistributionConfig['mode']; members: string[]; weights: Record<string, number>; managerServes: boolean }
+  | { t: 'batch'; ops: GroupOp[] };
+
+/** Pura. Pode lançar (ex.: remover o PC do gerente) com mensagem em português. */
+export function applyGroupOp(state: GroupState, op: GroupOp): GroupState {
+  switch (op.t) {
+    case 'ensureManagerSeller': return ensureManagerSeller(state, op.pcId, op.name);
+    case 'addSeller': return addSeller(state, op.name);
+    case 'updateSeller': return updateSeller(state, op.id, op.patch);
+    case 'linkPc': return linkPc(state, op.sellerId, op.pcId);
+    case 'deleteSeller': return deleteSellerAndPc(state, op.sellerId, op.destino);
+    case 'removePc': return removePc(state, op.pcId, op.destino);
+    case 'setDistribution': return setDistribution(state, op);
+    case 'batch': return op.ops.reduce(applyGroupOp, state);
+    default: throw new Error('Alteração desconhecida.');
+  }
+}
+
 export class GroupMissingError extends Error {
   constructor() { super('A pasta ainda não foi preparada pelo gerente.'); this.name = 'GroupMissingError'; }
 }

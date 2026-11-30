@@ -4,6 +4,7 @@ import { db } from '../crm/db';
 import { collectHwRaw } from '../license/hwid';
 import { machineKeyFromRaw } from '../license/core';
 import { logger } from '../shared/logger';
+import type { RuntimeMsg } from '../shared/messages';
 import type { Role, Settings } from '../shared/types';
 import { createSyncClient, FolderPermissionError, syncInterval } from '../sync/client';
 import { fsFolder, getSavedFolder, type FolderLike } from '../sync/folder';
@@ -52,6 +53,14 @@ async function startSync(): Promise<PanelSync> {
     onResult: (result) => { if (!result.ok) set({ result }); },
   }) : null;
   client?.start();
+  // Edições do gerente vindas da página do app: este painel é o único escritor do estado.json.
+  if (client && role === 'gerente') {
+    chrome.runtime.onMessage.addListener((msg: RuntimeMsg, _sender, sendResponse) => {
+      if (msg?.t !== 'group:op') return false;
+      client.applyOp(msg.op).then(sendResponse, () => sendResponse({ ok: false, error: 'Não foi possível aplicar a alteração.' }));
+      return true;
+    });
+  }
   window.addEventListener('pagehide', () => client?.stop());
 
   return {

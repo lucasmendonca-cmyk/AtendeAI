@@ -1,3 +1,5 @@
+import type { GroupOp } from '../sync/manage';
+
 export type AppPage =
   | 'inicio' | 'licenca' | 'fluxos' | 'dashboard'
   | 'vendedores' | 'distribuicao' | 'config' | 'backup' | 'followup';
@@ -22,9 +24,11 @@ export interface ChatSummary {
 }
 
 /** Mensagens da extensão para o service worker. */
-export type RuntimeMsg = { t: 'license:status' } | { t: 'app:open'; page: AppPage };
+export type RuntimeMsg = { t: 'license:status' } | { t: 'app:open'; page: AppPage } | { t: 'group:op'; op: GroupOp };
 
-export type RuntimeReply<T extends RuntimeMsg> = T extends { t: 'license:status' }
+export type RuntimeReply<T extends RuntimeMsg> = T extends { t: 'group:op' }
+  ? { ok: boolean; error?: string }
+  : T extends { t: 'license:status' }
   ? { ok: boolean; status?: string; daysLeft?: number | null; error?: string }
   : { ok: boolean; error?: string };
 

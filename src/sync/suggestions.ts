@@ -16,6 +16,8 @@ export interface SuggestionMeta {
   shortcut: string;
   text: string;
   attachments: SuggestionAttachment[];
+  /** Quando o gerente enviou (ISO); serve para apagar sugestões antigas já respondidas. */
+  at?: string;
   /** Preenchido por `listSuggestionsFor`: para qual vendedor esta cópia foi listada (a resposta é registrada em nome dele). */
   forSeller?: string;
 }
@@ -42,7 +44,7 @@ export async function sendSuggestion(f: FolderLike, q: QuickReply, to: string[])
     await f.writeBlob(PATHS.sugestaoAnexo(id, attId), a.blob);
     attachments.push({ id: attId, name: a.name, mime: a.mime, size: a.size });
   }
-  const meta: SuggestionMeta = { id, kind: 'resposta', to: [...to], shortcut: q.shortcut, text: q.text, attachments };
+  const meta: SuggestionMeta = { id, kind: 'resposta', to: [...to], shortcut: q.shortcut, text: q.text, attachments, at: nowIso() };
   await f.writeText(PATHS.sugestao(id), JSON.stringify(meta));
   return id;
 }
@@ -54,7 +56,7 @@ function parseMeta(id: string, t: string): SuggestionMeta | null {
     const attachments = m.attachments.filter((a): a is SuggestionAttachment =>
       !!a && typeof a.id === 'string' && SAFE_ID.test(a.id) && typeof a.name === 'string' && typeof a.mime === 'string' && typeof a.size === 'number');
     // O id vem do nome do arquivo, nunca do conteúdo.
-    return { id, kind: 'resposta', to: m.to.filter((x): x is string => typeof x === 'string'), shortcut: m.shortcut, text: m.text, attachments };
+    return { id, kind: 'resposta', to: m.to.filter((x): x is string => typeof x === 'string'), shortcut: m.shortcut, text: m.text, attachments, ...(typeof m.at === 'string' ? { at: m.at } : {}) };
   } catch { return null; }
 }
 
@@ -121,3 +123,34 @@ export async function acceptSuggestion(f: FolderLike, s: SuggestionMeta, pcId: s
 }
 
 export const rejectSuggestion = (f: FolderLike, s: SuggestionMeta, pcId: string): Promise<void> => answer(f, s, pcId, 'recusada');
+
+const PURGE_AFTER_MS = 30 * 86_400_000;
+
+/**
+ * Gerente: apaga (JSON e anexos) as sugestões com mais de 30 dias que todos os destinatários já aceitaram ou recusaram.
+ * Destinatários que não existem mais no grupo não seguram a limpeza. Sem `at` (formato antigo) nunca apaga.
+ */
+export async function purgeSuggestions(f: FolderLike, now: Date, sellerIds: string[]): Promise<number> {
+  const names = (await f.list(DIR)).filter((n) => n.endsWith('.json') && SAFE_ID.test(n.slice(0, -5)));
+  if (!names.length) return 0;
+  const answered = new Set<string>();
+  for (const pcId of await f.list('pcs')) {
+    const r = await readJson<PcAnswers>(f, PATHS.respostas(pcId));
+    for (const a of Array.isArray(r?.items) ? r!.items : []) if (a && typeof a.suggestionId === 'string') answered.add(`${a.suggestionId}|${a.sellerId}`);
+  }
+  const alive = new Set(sellerIds);
+  let removed = 0;
+  for (const n of names) {
+    const id = n.slice(0, -5);
+    const t = await f.readText(PATHS.sugestao(id));
+    const m = t === null ? null : parseMeta(id, t);
+    const at = m?.at ? Date.parse(m.at) : NaN;
+    if (!m || !Number.isFinite(at) || now.getTime() - at < PURGE_AFTER_MS) continue;
+    if (!m.to.filter((x) => alive.has(x)).every((x) => answered.has(`${id}|${x}`))) continue;
+    for (const a of m.attachments) await f.remove(PATHS.sugestaoAnexo(id, a.id));
+    await f.remove(`${DIR}/${id}`);
+    await f.remove(PATHS.sugestao(id));
+    removed++;
+  }
+  return removed;
+}

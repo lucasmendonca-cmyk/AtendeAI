@@ -6,6 +6,8 @@ import { logger } from '../shared/logger';
 import type { Lead, Perms, Role, Seller } from '../shared/types';
 import { applyRequests } from './authority';
 import { FolderOfflineError, type FolderLike } from './folder';
+import { applyGroupOp, type GroupOp } from './manage';
+import { purgeSuggestions } from './suggestions';
 import { admitJoins, checkAccess, readJoins, requestJoin, type Access } from './membership';
 import {
   PATHS, appendRequest, emptyGroup, readCompanyNumber, readGroup, readPresences, readRequests, withManager, writeCompanyNumber, writeGroup, writePcLicense, writePresence,
@@ -62,6 +64,8 @@ export interface SyncClient {
   confirmCompanyNumber(): Promise<void>;
   /** Vendedor removido pelo gerente: pede para entrar de novo (único jeito de voltar). */
   requestRejoin(): Promise<void>;
+  /** Gerente: aplica uma edição vinda da página do app (vendedores, permissões, distribuição) pelo mesmo caminho das demais mudanças. */
+  applyOp(op: GroupOp): Promise<{ ok: boolean; error?: string }>;
   tick(): Promise<void>;
 }
 
@@ -457,7 +461,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
    * está à frente do último rev visto; senão, o estado local. Sobre a base entram os leads sujos do banco local e,
    * com `withRequests`, os pedidos dos vendedores. Grava se houver algo novo.
    */
-  async function syncFolder(f: FolderLike, withRequests: boolean) {
+  async function syncFolder(f: FolderLike, withRequests: boolean, attempt = 0): Promise<void> {
     await absorbLocal();
     const prevRev = state!.rev;
     const remote = await readGroup(f);
@@ -507,6 +511,12 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       await mirrorMeta(state!);
       return;
     }
+    // Alguém gravou o estado.json depois da nossa leitura (ex.: a página do app sem resposta do painel): refaz a mescla sobre o novo.
+    // Pedidos, entradas e leads sujos são reaplicados; `metaDirty` garante a gravação.
+    if (attempt < 2) {
+      const latest = await readGroup(f);
+      if (latest && latest.rev > (remote?.rev ?? 0)) return syncFolder(f, withRequests, attempt + 1);
+    }
     const written = { ...base, rev: Math.max(remote?.rev ?? 0, prevRev, base.rev) + 1, updatedAt: iso() };
     await writeGroup(f, written);
     state = written;
@@ -526,7 +536,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       presences = readOnline(await readPresences(f)).bySeller;
       recomputeAccess();
       // Número diferente: o gerente não admite PCs nem grava leads até confirmar a troca.
-      if (access.ok) await syncFolder(f, true);
+      if (access.ok) { await syncFolder(f, true); await purgeOld(f); }
     });
     // Pasta indisponível: o local segue valendo (marcado como sujo) até ela voltar.
     if (!reached) await absorbLocal();
@@ -545,6 +555,27 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     state = next;
     await mirrorMeta(state);
     await withFolder((f) => syncFolder(f, false));
+  }
+
+  async function applyOpGerente(op: GroupOp): Promise<{ ok: boolean; error?: string }> {
+    await ensureState();
+    // Estado mais novo da pasta primeiro; com a pasta fora do ar vale o último conhecido e a mudança fica pendente.
+    await withFolder((f) => syncFolder(f, false));
+    await absorbLocal();
+    const s = state!;
+    let next: GroupState;
+    try { next = applyGroupOp(s, op); } catch (e) { return { ok: false, error: (e as Error).message || 'Não foi possível aplicar a alteração.' }; }
+    if (next !== s) await commitGerente(s, next);
+    emitState();
+    return { ok: true };
+  }
+
+  let lastPurge = 0;
+  async function purgeOld(f: FolderLike) {
+    const t = deps.now().getTime();
+    if (t - lastPurge < 3_600_000) return;
+    lastPurge = t;
+    await purgeSuggestions(f, deps.now(), (state?.sellers ?? []).map((x) => x.id));
   }
 
   async function distributeGerente(leadId: string, reason: string) {
@@ -760,6 +791,14 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       const n = waNumber;
       await withFolder((f) => requestJoin(f, { pcId: deps.pcId, name: who.name, machineKey: who.machineKey, waNumber: n, rejoin: true }));
     }).then(() => tick()),
+    applyOp: (op) => {
+      if (!gerente) return Promise.resolve({ ok: false, error: 'Só o gerente pode alterar o grupo.' });
+      // Fila própria (serial): nunca deixa uma falha inesperada derrubar a fila dos próximos tiques.
+      return serial(async () => {
+        try { const r = await applyOpGerente(op); await emitStatus(); return r; }
+        catch (e) { logger.error('Falha ao aplicar alteração do gerente', { error: String(e) }); return { ok: false, error: 'Não foi possível aplicar a alteração.' }; }
+      });
+    },
     tick,
   };
 }

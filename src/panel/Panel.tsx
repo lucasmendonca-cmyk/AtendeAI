@@ -310,7 +310,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
           <Button variant="ghost" aria-pressed={me.absent} onClick={() => { void sync.client?.request({ kind: 'ausente', value: !me.absent }); }}>{me.absent ? 'Voltei' : 'Estou ausente'}</Button>
         </div>
       )}
-      {me && sync.folder && <Suggestions folder={sync.folder} sellerId={me.id} pcId={sync.pcId} onAccepted={reloadReplies} />}
+      {access.ok && me && sync.folder && <Suggestions folder={sync.folder} sellerId={me.id} pcId={sync.pcId} onAccepted={reloadReplies} />}
       {sync.client && (
         <SyncBar role={role} status={view.status} result={view.result} onDismiss={sync.dismissResult}
           onReconnect={() => void sendRuntime({ t: 'app:open', page: 'config' })} />
