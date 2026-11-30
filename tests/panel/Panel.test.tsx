@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 const CHAT = '5531900000001@c.us';
@@ -19,8 +19,9 @@ vi.mock('../../src/license/hwid', () => ({ collectHwRaw: async () => 'hw' }));
 vi.mock('../../src/license/status', () => ({ computeStatus: () => new Promise(() => {}) }));
 
 import { NOT_REGISTERED, Panel, type PanelSync, type SyncView } from '../../src/panel/Panel';
+import { db } from '../../src/crm/db';
 import { lockAi } from '../../src/panel/aiKey';
-import { saveAiKey } from '../../src/shared/settings';
+import { getSettings, saveAiKey, saveSettings } from '../../src/shared/settings';
 import { emptyGroup } from '../../src/sync/protocol';
 
 const view = (o: Partial<SyncView> = {}): SyncView => ({
@@ -30,7 +31,8 @@ const sync = (o: Partial<PanelSync> = {}, v = view()): PanelSync => ({
   role: 'vendedor', pcId: 'pc', sellerId: null, client: null, get: () => v, subscribe: () => () => {}, dismissResult: () => {}, ...o,
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+  await db.kv.delete('ui');
   (globalThis as unknown as { chrome: unknown }).chrome = {
     storage: { local: { get: async () => ({}), set: async () => {} } },
     runtime: { getManifest: () => ({ version: '1.0.0' }), sendMessage: vi.fn(async () => ({ ok: true })) },
@@ -57,9 +59,8 @@ describe('Panel', () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByLabelText('Desbloquear IA')).toBeNull();
   });
-  test('vendedor sem cadastro vê o aviso no contato', async () => {
+  test('vendedor sem cadastro vê o aviso no contato (gaveta Lead aberta por padrão)', async () => {
     render(<Panel sync={sync()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Contato' }));
     expect(await screen.findByText(NOT_REGISTERED)).toBeTruthy();
   });
   test('sem permissão na pasta: botão Reconectar pasta abre a configuração', async () => {
@@ -68,15 +69,101 @@ describe('Panel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reconectar pasta' }));
     expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ t: 'app:open', page: 'config' });
   });
-  test('botão Abrir AtendeAI sem papel (cadastro não terminado) abre o início', async () => {
+  test('painel: botão Configurações abre o app (sem papel: início)', async () => {
     render(<Panel sync={sync({ role: null })} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Abrir AtendeAI' }));
+    expect(screen.queryByRole('button', { name: 'Configurações' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'AtendeAI' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Configurações' }));
     expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ t: 'app:open', page: 'inicio' });
   });
-  test('botão Abrir AtendeAI com papel definido abre o dashboard', async () => {
+  test('painel: botão Configurações abre o app (com papel: dashboard)', async () => {
     render(<Panel sync={sync()} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Abrir AtendeAI' }));
+    await userEvent.click(screen.getByRole('button', { name: 'AtendeAI' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Configurações' }));
     expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ t: 'app:open', page: 'dashboard' });
+  });
+  test('topo expandido: bot liga/desliga só no gerente; licença e paleta para todos', async () => {
+    render(<Panel sync={sync()} />);
+    const top = screen.getByRole('button', { name: 'AtendeAI' });
+    expect(top.getAttribute('aria-expanded')).toBe('false');
+    await userEvent.click(top);
+    expect(top.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: /Cores: Brisa/ })).toBeTruthy();
+    expect(screen.getByText(/Licença:/)).toBeTruthy();
+    expect(screen.queryByRole('switch', { name: 'Bot ligado' })).toBeNull();
+    cleanup();
+    render(<Panel sync={sync({ role: 'gerente' })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'AtendeAI' }));
+    const sw = await screen.findByRole('switch', { name: 'Bot ligado' });
+    expect((sw as HTMLInputElement).checked).toBe(false);
+    await userEvent.click(sw);
+    await vi.waitFor(async () => expect((await getSettings()).botEnabled).toBe(true));
+    await saveSettings({ botEnabled: false });
+  });
+  test('painel: ícone abre gaveta e recolher fecha', async () => {
+    const post = vi.spyOn(window, 'postMessage');
+    render(<Panel sync={sync({ role: 'gerente' })} />);
+    const rail = screen.getByRole('toolbar', { name: 'Ações do AtendeAI' });
+    // Abre na seção Lead por padrão.
+    expect(within(rail).getByRole('button', { name: 'Lead' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('region', { name: 'Lead' })).toBeTruthy();
+    await userEvent.click(within(rail).getByRole('button', { name: 'Respostas rápidas' }));
+    expect(screen.getByRole('region', { name: 'Respostas rápidas' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Lead' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Recolher' }));
+    expect(screen.queryByRole('region', { name: 'Respostas rápidas' })).toBeNull();
+    expect(within(rail).getByRole('button', { name: 'Respostas rápidas' }).getAttribute('aria-pressed')).toBe('false');
+    // O content script estreita o iframe para a faixa de ícones.
+    await vi.waitFor(() => expect(post).toHaveBeenCalledWith({ t: 'panel:layout', open: false }, 'https://web.whatsapp.com'));
+    await vi.waitFor(async () => expect((await db.kv.get('ui'))?.value).toEqual({ panelOpen: false }));
+    // Lembra recolhido ao recarregar o painel.
+    cleanup();
+    render(<Panel sync={sync({ role: 'gerente' })} />);
+    await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Lead' })).toBeNull());
+    // Ícone abre; clicar de novo no ícone ativo fecha.
+    const rail2 = screen.getByRole('toolbar', { name: 'Ações do AtendeAI' });
+    await userEvent.click(within(rail2).getByRole('button', { name: 'Anotações' }));
+    expect(screen.getByRole('region', { name: 'Anotações' })).toBeTruthy();
+    await vi.waitFor(() => expect(post).toHaveBeenLastCalledWith({ t: 'panel:layout', open: true }, 'https://web.whatsapp.com'));
+    await userEvent.click(within(rail2).getByRole('button', { name: 'Anotações' }));
+    expect(screen.queryByRole('region', { name: 'Anotações' })).toBeNull();
+    post.mockRestore();
+  });
+  test('gaveta Lead mostra o seletor do funil com a cor da etapa atual', async () => {
+    const st = emptyGroup();
+    st.funnel = [{ id: 'a', name: 'Chegou', color: '#112233', mark: 'aberto' }, { id: 'b', name: 'Fechou', color: '#445566', mark: 'ganho' }];
+    render(<Panel sync={sync({ role: 'gerente' }, view({ state: st }))} />);
+    const sel = await screen.findByLabelText('Etapa') as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.textContent)).toEqual(['Chegou', 'Fechou']);
+    expect(screen.getByTitle('Cor da etapa Chegou')).toBeTruthy();
+  });
+  test('gaveta Transferir: vendedor com permissão pede a transferência ao gerente', async () => {
+    const client = { start() {}, stop() {}, request: vi.fn(async () => 'r1'), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn(), applyOp: vi.fn() };
+    const st = emptyGroup();
+    const perms = { transferir: true, moverFunil: true, pegarFila: true, verOutros: false, etiquetas: false, importarCsv: false, dashProprio: true, dashGeral: false, distribuir: false };
+    st.sellers = [
+      { id: 's1', name: 'Ana', color: '#111111', pcId: 'pc', absent: false, perms },
+      { id: 's2', name: 'Bia', color: '#222222', pcId: 'pc2', absent: false, perms },
+    ];
+    await db.leads.put({ id: CHAT, phone: '5531900000001', name: 'Cliente', ownerId: 's1', provisional: false, stage: 'novo', tags: [], botActive: false, noAutomation: false, followupAttempts: 0, followupLastAt: null, lastInboundAt: null, lastOutboundAt: null, firstResponseMs: null, history: [] });
+    render(<Panel sync={sync({ client, sellerId: 's1' }, view({ state: st }))} />);
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Ações do AtendeAI' })).getByRole('button', { name: 'Transferir' }));
+    await userEvent.selectOptions(await screen.findByLabelText('Transferir para'), 's2');
+    await userEvent.click(screen.getByRole('button', { name: 'Transferir contato' }));
+    expect(client.request).toHaveBeenCalledWith({ kind: 'transferir', leadId: CHAT, to: 's2' });
+    await db.leads.delete(CHAT);
+  });
+  test('gaveta Bot neste lead: gerente desliga e liga a automação do contato', async () => {
+    await db.leads.put({ id: CHAT, phone: '5531900000001', name: 'Cliente', ownerId: null, provisional: false, stage: 'novo', tags: [], botActive: false, noAutomation: false, followupAttempts: 0, followupLastAt: null, lastInboundAt: null, lastOutboundAt: null, firstResponseMs: null, history: [] });
+    render(<Panel sync={sync({ role: 'gerente' })} />);
+    await userEvent.click(within(screen.getByRole('toolbar', { name: 'Ações do AtendeAI' })).getByRole('button', { name: 'Bot neste lead' }));
+    const sw = await screen.findByRole('switch', { name: 'Automação neste contato' });
+    await vi.waitFor(() => expect((sw as HTMLInputElement).checked).toBe(true));
+    await userEvent.click(sw);
+    await vi.waitFor(async () => expect((await db.leads.get(CHAT))?.noAutomation).toBe(true));
+    await userEvent.click(sw);
+    await vi.waitFor(async () => expect((await db.leads.get(CHAT))?.noAutomation).toBe(false));
+    await db.leads.delete(CHAT);
   });
   test('vendedor com gerente offline vê o aviso de bot pausado', () => {
     const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn(), applyOp: vi.fn() };
@@ -87,7 +174,7 @@ describe('Panel', () => {
     const access = { ok: false as const, reason: 'grupo_cheio' as const, message: 'Grupo completo (4 de 4). Peça ao gerente para liberar uma vaga.' };
     render(<Panel sync={sync({}, view({ status: { folder: 'ok', managerOnline: true, pendingLocal: 0, lastSyncAt: null, access } }))} />);
     expect(screen.getByText(access.message)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Contato' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Ações do AtendeAI' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
   });
   test('gerente com outro número: pergunta, Confirmar grava; Cancelar mantém o bloqueio sem botões', async () => {
@@ -118,7 +205,7 @@ describe('Panel', () => {
     const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn(), applyOp: vi.fn() };
     render(<Panel sync={sync({ client }, view({ status: null }))} />);
     expect(screen.getByText('Conectando ao grupo… aguarde alguns segundos.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Contato' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Ações do AtendeAI' })).toBeNull();
   });
   test('PC removido vê o botão Pedir para entrar de novo', async () => {
     const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn(), applyOp: vi.fn() };

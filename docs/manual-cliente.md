@@ -28,7 +28,7 @@ A pasta é onde os computadores da equipe se encontram. Escolha **uma** das duas
 ## 2. Instalar a extensão
 1. Abra o Chrome e entre na **Chrome Web Store**.
 2. Procure por **AtendeAI** e clique em **Usar no Chrome**.
-3. Ao instalar, abre sozinha a tela **Bem-vindo ao AtendeAI**. Se ela não abrir, entre em `https://web.whatsapp.com`, faça login com o número da empresa e clique em **Abrir AtendeAI** no painel (enquanto o cadastro não termina, o botão leva a esta tela).
+3. Ao instalar, abre sozinha a tela **Bem-vindo ao AtendeAI**. Se ela não abrir, entre em `https://web.whatsapp.com`, faça login com o número da empresa e, no painel, clique em **AtendeAI** (no alto) e depois em **Configurações** (enquanto o cadastro não termina, o botão leva a esta tela).
 
 ## 3. Licença: teste grátis ou código
 Na tela **Bem-vindo ao AtendeAI**:
@@ -46,10 +46,15 @@ Siga as telas, na ordem:
 6. Na tela de aviso, leia o texto sobre o risco de bloqueio do número, marque **Entendi os riscos** e clique em **Concluir**.
 7. Aparece **Tudo pronto**. Abra o WhatsApp Web para começar a atender.
 
-Depois, o menu no topo das páginas do AtendeAI leva a: Início, Licença, Fluxos, Follow-up, Vendedores, Distribuição, Dashboard, Configurações e Backup.
+### Onde fica cada coisa
+O AtendeAI tem dois lugares:
+- **No WhatsApp Web (para atender):** uma faixa fina de ícones no lado direito. É ali que você trabalha no dia a dia.
+- **Na aba de Configurações (para configurar):** uma página grande, numa aba própria do Chrome. Para abrir, no painel do WhatsApp clique em **AtendeAI** (no alto) e depois em **Configurações**.
+
+Na aba de Configurações, o **menu fica do lado esquerdo**: Início, Licença, Fluxos, Funil, Vendedores, Distribuição, Follow-up, Dashboard, Configurações e Backup. A página aberta fica destacada. Para ganhar espaço, clique na setinha **‹** ao lado do nome AtendeAI: o menu fica só com os ícones (passe o mouse em cima para ver o nome). Clique em **›** para mostrar os nomes de novo. O computador lembra a sua escolha.
 
 ## 5. Cadastrar e ver os vendedores
-1. No menu de cima, abra **Vendedores**.
+1. No menu da esquerda, abra **Vendedores**.
 2. Quando um vendedor instalar e escolher a pasta, o computador dele aparece sozinho na lista.
 3. Para mudar nome ou cor, clique em **Editar**.
 4. Para tirar alguém da distribuição por um tempo, clique em **Marcar ausente**.
@@ -61,27 +66,47 @@ Depois, o menu no topo das páginas do AtendeAI leva a: Início, Licença, Fluxo
 3. Marque quem entra na distribuição. Você também pode entrar.
 4. Clique em **Salvar**.
 
-## 7. Montar o primeiro fluxo (a partir do exemplo)
+## 7. Montar o funil
+O funil são as etapas por onde o contato passa (por exemplo: Novo, Em atendimento, Concluído). Cada empresa monta o seu.
+1. No menu da esquerda, abra **Funil**.
+2. O AtendeAI já vem com 6 etapas: Novo, Em atendimento, Aguardando, Perdido, Sem retorno e Concluído. Pode mudar tudo.
+3. Para criar uma etapa, clique em **Adicionar etapa**, escreva o **Nome**, escolha a **Cor** e a **Marca (para o Dashboard)**: **Em aberto**, **Ganho** ou **Perdido**. A taxa de conversão do Dashboard usa essas marcas (ganhos ÷ ganhos + perdidos).
+4. Use **Subir** e **Descer** para mudar a ordem. Todo contato novo entra na **primeira etapa** da lista.
+5. Para excluir uma etapa que tem contatos, o AtendeAI pergunta para qual etapa eles vão antes. O funil precisa ter pelo menos uma etapa.
+6. Só o gerente mexe no funil. Os vendedores só mudam os contatos de etapa (se você permitir). Vale para todos os computadores do grupo.
+
+> Se você excluir uma etapa usada num fluxo do bot ou numa automação de follow-up, o AtendeAI avisa e aquilo fica parado até você escolher outra etapa.
+
+## 8. Montar o primeiro fluxo (a partir do exemplo)
 1. Abra **Fluxos**.
 2. Clique em **Carregar exemplo**. Aparece um fluxo pronto: saudação, menu "Preços / Atendente", resposta e transferência.
 3. Clique em um quadro para trocar o texto. Para ligar quadros, arraste de uma bolinha à outra.
 4. Clique em **Ativar fluxo**. Se estiver faltando algo, o AtendeAI avisa o que corrigir.
 
-## 8. Ligar o bot
-1. Em **Fluxos**, marque **Bot ligado**.
+## 9. Ligar o bot
+1. Em **Fluxos**, marque **Bot ligado**. (Também dá para ligar e desligar no WhatsApp Web: clique em **AtendeAI**, no alto do painel, e use **Bot ligado**.)
 2. Pronto: o bot só responde **o primeiro contato de uma pessoa nova** (ou quem volta depois de muito tempo). Ele nunca entra numa conversa em andamento, e para na hora se alguém da equipe digitar.
 3. O bot só funciona **no computador do gerente**, com o WhatsApp Web aberto.
 4. Ele vem **desligado** de fábrica. Desmarque a caixa quando quiser parar.
 
-## 9. Campanhas (follow-up e comunicado)
+## 10. Campanhas (follow-up e comunicado)
 1. Abra **Follow-up**.
-2. Clique em **Novo follow-up** (para clientes "Perdidos") ou **Novo comunicado** (aviso a clientes que já conversaram com a empresa).
-3. Escreva até 4 mensagens (uma é sorteada a cada envio), escolha dias, horário e o limite por hora.
-4. Ligue a campanha. Quem responder ou pedir para sair (por exemplo "sair", "parar", "não quero") não recebe mais nada.
+2. Clique em **Novo follow-up** (para tentar recuperar clientes parados) ou **Novo comunicado** (aviso a clientes que já conversaram com a empresa).
+3. No follow-up, em **Quem recebe: contatos na etapa**, escolha a etapa do funil (por exemplo, "Perdido"). Recebem só os contatos que estão nessa etapa e que são do dono da campanha.
+4. Escreva até 4 mensagens (uma é sorteada a cada envio), escolha dias, horário e o limite por hora.
+5. Ligue a campanha. Quem responder ou pedir para sair (por exemplo "sair", "parar", "não quero") não recebe mais nada.
 
-> Atenção: os contatos só viram **Perdido** sozinhos quando o gerente deixa **uma campanha de follow-up ligada**. Sem isso, só vira "Perdido" quem for marcado à mão.
+### As 3 automações do funil
+Na mesma página, em **Automações do funil (valem para todos os computadores)**, você escolhe para qual etapa o contato vai sozinho:
+1. **Cliente sem responder → mover para:** depois de alguns dias sem resposta, o contato vai para a etapa escolhida (padrão: **Perdido**). Pode deixar **Desligada**.
+2. **Acabaram as tentativas sem resposta → mover para:** depois da última tentativa do follow-up, o contato vai para esta etapa (padrão: **Sem retorno**).
+3. **Cliente respondeu → voltar para:** quando o cliente responde, ele volta para esta etapa (padrão: **Em atendimento**), com o mesmo dono.
 
-## 10. Backup
+Clique em **Salvar automações**. Se a etapa escolhida for excluída do funil, a automação desliga e aparece um aviso para escolher outra.
+
+> Atenção: a automação "Cliente sem responder" só move contatos quando existe **uma campanha de follow-up ligada**. Sem isso, o contato só muda de etapa quando alguém muda à mão.
+
+## 11. Backup
 1. Abra **Backup**.
 2. Clique em **Fazer backup agora**. O arquivo também pode ser baixado.
 3. Todo dia o AtendeAI faz um backup sozinho na pasta de trabalho e guarda os 7 últimos.
@@ -97,7 +122,7 @@ Depois, o menu no topo das páginas do AtendeAI leva a: Início, Licença, Fluxo
 3. Abra o `https://web.whatsapp.com` e entre com o **mesmo número da empresa** (o do gerente).
 
 ## 2. Cadastro do vendedor (licença e pasta)
-Ao instalar abre a tela **Bem-vindo ao AtendeAI**. Se não abrir, clique em **Abrir AtendeAI** no painel do WhatsApp Web.
+Ao instalar abre a tela **Bem-vindo ao AtendeAI**. Se não abrir, no painel do WhatsApp Web clique em **AtendeAI** (no alto) e depois em **Configurações**.
 1. **Licença primeiro.** Clique em **Teste grátis 10 dias** ou, se você recebeu um código do seu computador, em **Já tenho licença** (cole o código e confirme). Cada computador precisa da sua licença ou do seu teste.
 2. Em **Este computador será:**, clique em **Vendedor**.
 3. Em **Seu nome**, digite o seu nome e clique em **Continuar**.
@@ -107,22 +132,33 @@ Ao instalar abre a tela **Bem-vindo ao AtendeAI**. Se não abrir, clique em **Ab
 7. Aparece **Tudo pronto**. Se o gerente tiver vaga (limite de 4 computadores), você entra sozinho.
 
 ## 3. Usar o painel
-1. Na lateral do WhatsApp Web, o painel tem três abas: **Conversas**, **Contato** e **Respostas**.
-2. Você vê só os seus contatos. Os contatos sem dono aparecem para você pegar, se o gerente permitir.
-3. Na aba **Contato**, coloque etiquetas, anotações e mude a etapa do funil.
+No lado direito do WhatsApp Web fica uma **faixa fina de ícones**. Cada ícone abre uma gaveta com uma ação para a conversa aberta. Clique no mesmo ícone de novo (ou em **Recolher**) para fechar a gaveta e devolver o espaço ao WhatsApp. O computador lembra se a gaveta ficou aberta ou fechada.
+
+| Ícone | Para que serve |
+|---|---|
+| **Lead** (pessoa) | Quem atende o contato, a **etapa do funil** (com a cor da etapa) e as **etiquetas**. Abre nesta gaveta. |
+| **Respostas rápidas** (raio) | Mandar uma resposta pronta na conversa. |
+| **Anotações** (bloco) | Anotar algo sobre o contato. |
+| **Transferir** (setas) | Passar o contato para outro vendedor (se o gerente permitir). |
+| **Bot neste lead** (robô) | Desligar a automação só neste contato: o bot e o follow-up deixam de mandar mensagem para ele. Para religar, fale com o gerente. |
+| **Sugestões** (lâmpada) | Sugestões de resposta e de follow-up que o gerente mandou. Um número no ícone mostra quantas estão esperando. |
+| **Conversas** (lista) | Suas conversas, com filtro por etapa e etiqueta. |
+
+1. Você vê só os seus contatos. Os contatos sem dono aparecem para você pegar, se o gerente permitir.
+2. No alto do painel, clique em **AtendeAI** para ver a licença, trocar as cores, marcar **Estou ausente** e abrir **Configurações**.
 
 ## 4. Respostas rápidas
-1. Abra a aba **Respostas** e crie uma resposta com um atalho, por exemplo `/ola`.
+1. Clique no ícone **Respostas rápidas** e crie uma resposta com um atalho, por exemplo `/ola`.
 2. Você pode anexar arquivos (PDF, foto, vídeo).
 3. Para usar, clique na resposta. O texto e os arquivos vão para a conversa aberta.
 4. As respostas rápidas e anotações **ficam só neste computador**.
 
 ## 5. Aceitar sugestões do gerente
-1. Quando o gerente enviar uma sugestão, ela aparece no painel com uma prévia.
+1. Quando o gerente enviar uma sugestão, aparece um número no ícone **Sugestões**. Clique nele para ver a prévia.
 2. Clique em **Aceitar** para guardar nas suas respostas, ou recuse.
 
 ## 6. Estou ausente
-1. No topo do painel, clique em **Estou ausente** quando for sair.
+1. No alto do painel, clique em **AtendeAI** e depois em **Estou ausente** quando for sair.
 2. Você deixa de receber contatos novos.
 3. Ao voltar, clique em **Voltei**.
 

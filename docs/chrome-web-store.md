@@ -21,10 +21,10 @@ Revisado em 30/11/2026 contra o `dist/manifest.json` da v1.0.0 (build da loja, s
 - **Resumo (132 caracteres):** Atendimento organizado no WhatsApp Web: chatbot de menus, funil, etiquetas, respostas rápidas e distribuição de leads para a equipe.
 - **Categoria:** Produtividade → Ferramentas (ou "Comunicação", conforme as opções disponíveis).
 - **Idioma:** Português (Brasil).
-- **Descrição longa:** tópicos com chatbot por menus sem programar (desligado até o gerente ativar), respostas rápidas com arquivos, funil e etiquetas, até 4 computadores no mesmo número (gerente + 3 vendedores), roleta/porcentagem/fila, métricas, teste grátis de 10 dias. Sobre as campanhas, use exatamente esta ideia: **"mensagens para clientes que já conversaram com a empresa"**, com limite por hora, horário programado e palavra de saída. **Nunca** escreva "disparo em massa". Inclua estas frases no fim:
+- **Descrição longa:** tópicos com chatbot por menus sem programar (desligado até o gerente ativar), painel discreto ao lado do WhatsApp Web (uma faixa de ícones que abre só o que você precisa), respostas rápidas com arquivos, funil com etapas que a própria empresa monta e etiquetas, até 4 computadores no mesmo número (gerente + 3 vendedores), roleta/porcentagem/fila, métricas, teste grátis de 10 dias. Sobre as campanhas, use exatamente esta ideia: **"mensagens para clientes que já conversaram com a empresa"**, com limite por hora, horário programado e palavra de saída. **Nunca** escreva "disparo em massa". Inclua estas frases no fim:
   - "AtendeAI não é afiliado, associado nem endossado pelo WhatsApp ou pela Meta. WhatsApp é marca registrada da Meta Platforms."
   - "Automação não oficial pode levar ao bloqueio do número. Para alto volume, use a API Oficial do WhatsApp."
-- **Imagens** (pasta `store/`): ícone 128×128 (`icone-128.png`), capturas 1280×800 com dados fictícios (`02-construtor.png`, `03-dashboard.png`, `04-vendedores.png`) e bloco promocional 440×280 (`bloco-promocional-440x280.png`, só texto, sem logo do WhatsApp). **Falta a captura do painel** dentro do WhatsApp Web (precisa de sessão real; use contatos fictícios). Mínimo da loja: 1 captura. **Não use o logo do WhatsApp.**
+- **Imagens** (pasta `store/`): ícone 128×128 (`icone-128.png`), capturas 1280×800 com dados fictícios (`01-painel.png`, `02-construtor.png`, `03-dashboard.png`, `04-vendedores.png`) e bloco promocional 440×280 (`bloco-promocional-440x280.png`, só texto, sem logo do WhatsApp). As páginas do app aparecem com o menu lateral à esquerda. A `01-painel.png` mostra o painel de verdade (gaveta Lead aberta e o menu do alto expandido) ao lado de uma **tela simulada** parecida com o WhatsApp Web, sem logo e com contatos fictícios; se preferir, troque por uma captura numa sessão real com contatos fictícios. Mínimo da loja: 1 captura. **Não use o logo do WhatsApp.**
 
 ## 4. Aba "Privacidade" do painel do desenvolvedor
 **Finalidade única (texto sugerido):** "Organizar o atendimento de empresas no WhatsApp Web: chatbot de menus, CRM com funil e etiquetas, respostas rápidas e distribuição de conversas entre os atendentes da própria empresa."
@@ -70,6 +70,6 @@ Revisado em 30/11/2026 contra o `dist/manifest.json` da v1.0.0 (build da loja, s
 - [ ] Política de privacidade publicada e com o link no painel
 - [ ] ZIP sem `key` e sem `.pem`
 - [ ] Justificativas preenchidas para todas as permissões
-- [ ] Capturas sem dados reais de clientes (e a captura do painel, ainda pendente)
+- [ ] Capturas sem dados reais de clientes (as 4 de `store/`)
 - [ ] Aviso de não afiliação e de riscos na descrição
 - [ ] Teste completo do ZIP em um Chrome limpo

@@ -19,7 +19,8 @@
 - **Envio incerto nunca é repetido.** Se não der para saber se uma mensagem do bot ou de campanha saiu (por exemplo, falha de rede no meio do envio), o AtendeAI **não reenvia**. Raramente uma mensagem pode faltar; **nunca** é enviada em duplicidade.
 - **Edição simultânea do mesmo campo:** se o gerente e um vendedor mudam o mesmo campo ao mesmo tempo, **vale o pedido do vendedor**.
 - **Atraso do Google Drive.** Os arquivos podem levar de segundos a cerca de 1 minuto para chegar aos outros PCs.
-- Leads só viram "Perdido" automaticamente quando o gerente tem uma campanha de follow-up ligada.
+- A automação "Cliente sem responder → mover para [etapa]" só move contatos quando o gerente tem uma campanha de follow-up ligada.
+- **O painel fica por cima da borda direita do WhatsApp Web.** Com a gaveta aberta ele cobre cerca de 360 px; recolhido, só a faixa de ícones (48 px). O WhatsApp Web em si não é redimensionado.
 
 ## Próximos passos
 - "Programinha" no PC1 (processo sempre ligado) para o bot não depender do navegador aberto; o formato de dados já permite isso.
@@ -34,10 +35,10 @@
 | Verificação | Resultado |
 |---|---|
 | `npm run typecheck` | sem erros |
-| `npx vitest run` | 51 arquivos, 456 testes, todos passando |
+| `npx vitest run` | 53 arquivos, 502 testes, todos passando (duas rodadas seguidas) |
 | `npm run build` (loja) | sem erros; manifest sem `key`; sem `eval` no código gerado |
 | `npm run zip` | `release/AtendeAI-v1.0.0.zip` criado (15 arquivos, sem `.pem`) |
-| Capturas da loja | construtor, dashboard e vendedores geradas com dados fictícios, no Chrome, renderizando as páginas reais |
+| Capturas da loja | painel (com tela simulada do WhatsApp Web), construtor, dashboard e vendedores geradas com dados fictícios, no Chrome, renderizando os componentes reais com o menu lateral |
 
 ### Ainda NÃO verificado (pendente: teste manual do Lucas no Chrome real)
 Nada abaixo foi testado em navegador real com WhatsApp Web. O **canvas do construtor de fluxos** foi só renderizado em captura de tela, e **toda a integração com o WhatsApp** (WA-JS, painel dentro do WhatsApp Web, leitura de conversas, envio) **não foi verificada** num navegador de verdade.
@@ -53,10 +54,12 @@ Checklist com dois perfis do Chrome apontando para a mesma pasta local (um geren
 - [ ] Na transferência entre vendedores, só um ganha o pedido simultâneo.
 - [ ] Teste grátis com relógio simulado: alerta no 8º dia e bloqueio no 11º.
 - [ ] Uma licença real do gerador é aceita e uma de outro produto é recusada.
-- [ ] Botão "Abrir AtendeAI" no painel e menu das páginas por papel.
+- [ ] Faixa de ícones: cada ícone abre a gaveta, clicar de novo (ou em **Recolher**) estreita o painel para a faixa e devolve o espaço ao WhatsApp; o estado volta igual depois do F5.
+- [ ] Topo do painel: **AtendeAI** expande; **Configurações** abre a aba do app; bot liga/desliga só no gerente.
+- [ ] Menu lateral das páginas por papel; recolher e reabrir a aba mantém o menu recolhido.
 
 Registre o resultado aqui quando fizer.
 
 ### Itens da loja pendentes
-- Captura 1280×800 do **painel** dentro do WhatsApp Web: precisa de uma sessão real do WhatsApp Web e não pôde ser gerada aqui. Tire com dados fictícios (sem contatos reais).
+- A captura `store/01-painel.png` usa o painel real ao lado de uma **tela simulada** parecida com o WhatsApp Web (sem logo, contatos fictícios). Se quiser, troque por uma captura numa sessão real com contatos fictícios.
 - Conferir no Chrome limpo o ZIP final antes de enviar.

@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AppPage } from '../shared/messages';
+import { Icon, type IconName } from '../ui/icons';
 import { Backup } from './pages/Backup';
 import { Config } from './pages/Config';
 import { Dashboard } from './pages/Dashboard';
@@ -27,25 +28,64 @@ function GerenteOnly({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-const MENU: Record<'gerente' | 'vendedor', Array<[AppPage, string]>> = {
-  gerente: [['inicio', 'Início'], ['licenca', 'Licença'], ['fluxos', 'Fluxos'], ['funil', 'Funil'], ['followup', 'Follow-up'], ['vendedores', 'Vendedores'], ['distribuicao', 'Distribuição'], ['dashboard', 'Dashboard'], ['config', 'Configurações'], ['backup', 'Backup']],
-  vendedor: [['licenca', 'Licença'], ['followup', 'Follow-up'], ['dashboard', 'Dashboard'], ['config', 'Configurações'], ['backup', 'Backup']],
+type MenuItem = [AppPage, string, IconName];
+const MENU: Record<'gerente' | 'vendedor', MenuItem[]> = {
+  gerente: [
+    ['inicio', 'Início', 'home'], ['licenca', 'Licença', 'key'], ['fluxos', 'Fluxos', 'flow'], ['funil', 'Funil', 'funnel'],
+    ['vendedores', 'Vendedores', 'users'], ['distribuicao', 'Distribuição', 'shuffle'], ['followup', 'Follow-up', 'repeat'],
+    ['dashboard', 'Dashboard', 'chart'], ['config', 'Configurações', 'gear'], ['backup', 'Backup', 'archive'],
+  ],
+  vendedor: [['licenca', 'Licença', 'key'], ['followup', 'Follow-up', 'repeat'], ['dashboard', 'Dashboard', 'chart'], ['config', 'Configurações', 'gear'], ['backup', 'Backup', 'archive']],
 };
 
-/** Menu do topo: as páginas mudam conforme o papel guardado neste PC (sem papel ainda, só o início). */
+/** Menu lateral recolhido ou não: lembrado neste PC (localStorage pode estar bloqueado; aí só não lembra). */
+export const SIDEBAR_KEY = 'atendeai:menuRecolhido';
+function readCollapsed(): boolean {
+  try { return localStorage.getItem(SIDEBAR_KEY) === '1'; } catch { return false; }
+}
+function writeCollapsed(v: boolean): void {
+  try { localStorage.setItem(SIDEBAR_KEY, v ? '1' : '0'); } catch { /* sem localStorage: vale só nesta aba */ }
+}
+
+/** Menu lateral esquerdo retrátil: as páginas mudam conforme o papel guardado neste PC (sem papel ainda, só o início). */
 export function Menu({ page }: { page: AppPage }) {
   const [role, setRole] = useState<string | null | undefined>(undefined);
+  const [collapsed, setCollapsed] = useState(readCollapsed);
   useEffect(() => { chrome.storage.local.get('role').then((s) => setRole((s.role as string | undefined) ?? null)); }, []);
   if (role === undefined) return null;
   const items = role === 'gerente' || role === 'vendedor' ? MENU[role] : MENU.gerente.slice(0, 1);
+  const toggle = () => { const next = !collapsed; setCollapsed(next); writeCollapsed(next); };
   return (
-    <nav aria-label="Menu" className="flex flex-wrap items-center gap-1 bg-primary px-3 py-2 text-sm text-white">
-      <strong className="mr-3">AtendeAI</strong>
-      {items.map(([id, label]) => (
-        <a key={id} href={`#${id}`} aria-current={id === page ? 'page' : undefined}
-          className={`rounded-md px-3 py-1 ${id === page ? 'bg-white font-semibold text-primary' : 'hover:bg-white/20'}`}>{label}</a>
-      ))}
+    <nav aria-label="Menu" className={`sticky top-0 flex h-screen shrink-0 flex-col bg-primary py-3 text-sm text-white ${collapsed ? 'w-14' : 'w-52'}`}>
+      <div className={`mb-3 flex items-center px-3 ${collapsed ? 'justify-center' : 'justify-between'}`}>
+        {!collapsed && <strong className="text-base">AtendeAI</strong>}
+        <button type="button" onClick={toggle} aria-label={collapsed ? 'Expandir menu' : 'Recolher menu'} title={collapsed ? 'Expandir menu' : 'Recolher menu'}
+          className="rounded-md p-1 hover:bg-white/20">
+          <Icon name={collapsed ? 'chevronRight' : 'chevronLeft'} />
+        </button>
+      </div>
+      <ul className="flex flex-1 flex-col gap-1 overflow-y-auto px-2">
+        {items.map(([id, label, icon]) => (
+          <li key={id}>
+            <a href={`#${id}`} aria-current={id === page ? 'page' : undefined} title={label}
+              className={`flex items-center gap-3 rounded-md px-2 py-2 ${collapsed ? 'justify-center' : ''} ${id === page ? 'bg-white font-semibold text-primary' : 'hover:bg-white/20'}`}>
+              <Icon name={icon} />
+              <span className={collapsed ? 'sr-only' : 'truncate'}>{label}</span>
+            </a>
+          </li>
+        ))}
+      </ul>
     </nav>
+  );
+}
+
+/** Página com o menu lateral à esquerda e o conteúdo ao lado. */
+export function Shell({ page, children }: { page: AppPage; children: ReactNode }) {
+  return (
+    <div className="flex min-h-screen">
+      <Menu page={page} />
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
   );
 }
 
@@ -70,5 +110,5 @@ export function App() {
     window.addEventListener('hashchange', on);
     return () => window.removeEventListener('hashchange', on);
   }, []);
-  return <><Menu page={page} /><Body page={page} /></>;
+  return <Shell page={page}><Body page={page} /></Shell>;
 }

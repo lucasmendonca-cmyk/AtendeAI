@@ -1,5 +1,8 @@
 import type { GroupOp } from '../sync/manage';
 
+/** Única origem com quem o painel (iframe) conversa. */
+export const WA_ORIGIN = 'https://web.whatsapp.com';
+
 export type AppPage =
   | 'inicio' | 'licenca' | 'fluxos' | 'dashboard'
   | 'vendedores' | 'distribuicao' | 'config' | 'backup' | 'followup' | 'funil';
@@ -75,3 +78,6 @@ export type WaCommandInput = WaCommand extends infer C ? (C extends unknown ? Om
 
 /** Mensagem do painel (iframe) ao content script, sem resposta: pede o reenvio de wa:ready/wa:me. */
 export type PanelHello = { t: 'panel:hello' };
+
+/** Painel (iframe) ao content script, sem resposta: gaveta aberta (largura cheia) ou recolhida (só a faixa de ícones). */
+export type PanelLayout = { t: 'panel:layout'; open: boolean };

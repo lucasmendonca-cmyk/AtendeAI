@@ -43,15 +43,22 @@ beforeEach(async () => {
 });
 afterEach(cleanup);
 
+/** Abre uma gaveta pela faixa de ícones do painel. */
+const openSection = async (user: ReturnType<typeof userEvent.setup>, name: string) =>
+  user.click(within(screen.getByRole('toolbar', { name: 'Ações do AtendeAI' })).getByRole('button', { name }));
+
 describe('painel do vendedor', () => {
   test('"Estou ausente" gera um pedido ausente; ausente mostra "Voltei"', async () => {
     const c = client();
     const user = userEvent.setup();
     const { unmount } = render(<Panel sync={mk({ client: c }, view())} />);
+    await user.click(screen.getByRole('button', { name: 'AtendeAI' }));
     await user.click(await screen.findByRole('button', { name: 'Estou ausente' }));
     expect(c.request).toHaveBeenCalledWith({ kind: 'ausente', value: true });
     unmount();
     render(<Panel sync={mk({ client: c }, view(true))} />);
+    expect(screen.getByText('Você está ausente: não recebe contatos novos.')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'AtendeAI' }));
     await user.click(await screen.findByRole('button', { name: 'Voltei' }));
     expect(c.request).toHaveBeenLastCalledWith({ kind: 'ausente', value: false });
   });
@@ -61,6 +68,10 @@ describe('painel do vendedor', () => {
     await sendSuggestion(f, { id: 'q', shortcut: '/tabela', text: 'Segue a tabela', order: 0, attachments: [{ id: 'a', name: 'tabela.pdf', mime: 'application/pdf', size: 3, blob: new Blob(['abc']) }] }, ['s2']);
     const user = userEvent.setup();
     render(<Panel sync={mk({ client: client(), folder: async () => f }, view())} />);
+    // O ícone de Sugestões mostra quantas esperam resposta.
+    const icon = within(screen.getByRole('toolbar', { name: 'Ações do AtendeAI' })).getByRole('button', { name: 'Sugestões' });
+    await waitFor(() => expect(icon.textContent).toBe('1'));
+    await openSection(user, 'Sugestões');
     const box = await screen.findByRole('region', { name: 'Sugestões de resposta' });
     expect(within(box).getByText('Nova sugestão de resposta')).toBeTruthy();
     expect(within(box).getByText('Segue a tabela')).toBeTruthy();
@@ -76,6 +87,7 @@ describe('painel do vendedor', () => {
     await sendSuggestion(f, { id: 'q', shortcut: '/x', text: 'Oi', order: 0, attachments: [] }, ['s2']);
     const user = userEvent.setup();
     render(<Panel sync={mk({ client: client(), folder: async () => f }, view())} />);
+    await openSection(user, 'Sugestões');
     await user.click(await screen.findByRole('button', { name: 'Recusar' }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Recusar' })).toBeNull());
     expect(await db.quickReplies.count()).toBe(0);
@@ -87,7 +99,7 @@ describe('painel do vendedor', () => {
     await db.quickReplies.put({ id: 'q1', shortcut: '/preco', text: 'R$ 10', attachments: [], order: 0 });
     const user = userEvent.setup();
     render(<Panel sync={mk({ role: 'gerente', pcId: 'g', sellerId: null, client: client(), folder: async () => f }, view())} />);
-    await user.click(screen.getByRole('button', { name: 'Respostas' }));
+    await openSection(user, 'Respostas rápidas');
     await user.click(await screen.findByRole('button', { name: 'Sugerir /preco' }));
     const dlg = await screen.findByRole('dialog');
     await user.click(within(dlg).getByLabelText('Ana'));
@@ -102,6 +114,7 @@ test('sugestão de follow-up: escolhe a campanha e substitui as mensagens', asyn
   await sendFollowupSuggestion(f, { name: 'Reativar', messages: [{ id: 'a', text: 'Nova mensagem', attachments: [] }] }, ['s2']);
   const user = userEvent.setup();
   render(<Panel sync={mk({ client: client(), folder: async () => f }, view())} />);
+  await openSection(user, 'Sugestões');
   expect(await screen.findByText('Nova sugestão de follow-up')).toBeTruthy();
   expect((screen.getByLabelText('Campanha') as HTMLSelectElement).value).toBe('c1');
   await user.click(screen.getByLabelText('Substituir as minhas'));

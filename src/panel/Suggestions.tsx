@@ -17,9 +17,13 @@ interface Props {
   /** A resposta aceita já está no banco local: recarrega a lista. */
   onAccepted?: () => void;
   pollMs?: number;
+  /** Quantas sugestões esperam resposta (para o número no ícone do painel). */
+  onCount?: (n: number) => void;
+  /** Texto quando não há nenhuma; sem ele, nada aparece. */
+  empty?: string;
 }
 
-export function Suggestions({ folder, sellerId, pcId, onAccepted, pollMs = SUGGESTION_POLL_MS }: Props) {
+export function Suggestions({ folder, sellerId, pcId, onAccepted, pollMs = SUGGESTION_POLL_MS, onCount, empty }: Props) {
   const [list, setList] = useState<SuggestionMeta[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -58,7 +62,9 @@ export function Suggestions({ folder, sellerId, pcId, onAccepted, pollMs = SUGGE
     } finally { setBusy(null); }
   }
 
-  if (!list.length && !error) return null;
+  useEffect(() => { onCount?.(list.length); }, [list.length, onCount]);
+
+  if (!list.length && !error) return empty ? <p className="text-sm text-gray-500">{empty}</p> : null;
   return (
     <section aria-label="Sugestões de resposta" className="space-y-2 border-b border-gray-200 bg-accent/20 px-3 py-2">
       {list.map((s) => s.kind === 'followup' ? (

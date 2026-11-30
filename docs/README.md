@@ -25,10 +25,10 @@ Requisitos: Node 22.18 ou mais novo e Google Chrome.
 ## Arquitetura em uma página
 | Peça | Onde | O que faz |
 |---|---|---|
-| Content script | `src/content` | Roda no WhatsApp Web, injeta o painel (iframe) e conversa com a ponte. |
+| Content script | `src/content` | Roda no WhatsApp Web, injeta o painel (iframe) e conversa com a ponte. Ajusta a largura do iframe quando o painel pede (`panel:layout`): cheia com a gaveta aberta, só a faixa de ícones (48 px) com ela recolhida. |
 | Ponte WA-JS | `src/wa`, `injected.js` | Roda no contexto da página, usa a biblioteca `@wppconnect/wa-js` (empacotada, sem `eval`) para listar conversas, abrir chats e enviar mensagens. Comunica-se por mensagens com o content script. |
-| Painel | `src/panel`, `panel.html` | Interface lateral (conversas, contato, respostas rápidas). É também onde roda a sincronização e o bot do PC. |
-| Páginas do app | `src/app`, `app.html` | Menu no topo e páginas: Início, Licença, Fluxos, Follow-up, Vendedores, Distribuição, Dashboard, Configurações, Backup. |
+| Painel | `src/panel`, `panel.html` | **Para atuar.** Faixa de ícones à direita (Lead, Respostas rápidas, Anotações, Transferir, Bot neste lead, Sugestões, Conversas); cada ícone abre uma gaveta, e o estado aberto/recolhido fica em `kv('ui').panelOpen`. No alto, um menu recolhido com bot liga/desliga (só gerente), licença, paleta e o botão **Configurações** (abre a aba do app). É também onde roda a sincronização e o bot do PC. |
+| Páginas do app | `src/app`, `app.html` | **Para configurar.** Aba própria com menu lateral esquerdo retrátil (ícone + texto; recolhido = só ícones; lembrado no `localStorage`). Gerente: Início, Licença, Fluxos, Funil, Vendedores, Distribuição, Follow-up, Dashboard, Configurações, Backup. Vendedor: Licença, Follow-up, Dashboard, Configurações, Backup. |
 | Background | `src/background` | Service worker: abre as páginas do app, responde sobre licença e executa as edições do grupo. |
 | Sincronização | `src/sync` | Protocolo por pasta (abaixo). |
 | Licença | `src/license` | Chave do PC, verificação do código e teste grátis (abaixo). |
@@ -37,6 +37,7 @@ Requisitos: Node 22.18 ou mais novo e Google Chrome.
 
 ### Protocolo da pasta de trabalho
 - O gerente escolhe uma pasta (rede local ou Google Drive para computador); os vendedores apontam para a mesma pasta.
+- O **funil é livre**: as etapas (nome, cor, marca em aberto/ganho/perdido, ordem) ficam no `gerente/estado.json` e só o gerente edita. Cada campanha de follow-up escolhe a sua etapa, e as três automações (sem resposta → etapa, esgotou as tentativas → etapa, respondeu → etapa) apontam para etapas escolhidas pelo gerente. Não existe mais etapa "Perdido" fixa.
 - **Cada PC escreve só nos próprios arquivos** (`pcs/<id-pc>/...`). O gerente é a autoridade: vendedores gravam *pedidos* (pegar contato, transferir, mover no funil), o gerente valida, aplica e publica `gerente/estado.json`.
 - Dois pedidos para o mesmo contato: vale o mais antigo (e, em empate, o menor ID); o outro recebe "já atribuído".
 - Leitura por polling: 3 s em rede local, 15 s no Drive.

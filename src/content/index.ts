@@ -1,11 +1,10 @@
 import { createWaBridge } from '../wa/bridge';
 import { createPanelRelay } from './relay';
 
-const SEL = {
-  host: 'atendeai-panel-host',
-  toggle: 'atendeai-panel-toggle',
-} as const;
+const SEL = { host: 'atendeai-panel-host' } as const;
+/** Gaveta aberta: largura cheia. Recolhida: só a faixa de ícones (o resto da tela volta para o WhatsApp). */
 const PANEL_WIDTH = 360;
+const RAIL_WIDTH = 48;
 const Z = '2147483000';
 
 function injectPage(nonce: string): void {
@@ -16,7 +15,7 @@ function injectPage(nonce: string): void {
   (document.head ?? document.documentElement).appendChild(s);
 }
 
-function mountPanel(): HTMLIFrameElement {
+function mountPanel(): { iframe: HTMLIFrameElement; setOpen(open: boolean): void } {
   const iframe = document.createElement('iframe');
   iframe.id = SEL.host;
   iframe.src = chrome.runtime.getURL('panel.html');
@@ -25,38 +24,17 @@ function mountPanel(): HTMLIFrameElement {
     position: 'fixed', top: '0', right: '0', width: `${PANEL_WIDTH}px`, height: '100vh',
     border: '0', borderLeft: '1px solid #e5e7eb', background: '#fff', zIndex: Z,
   });
-
-  const toggle = document.createElement('button');
-  toggle.id = SEL.toggle;
-  toggle.type = 'button';
-  Object.assign(toggle.style, {
-    position: 'fixed', top: '50%', width: '20px', height: '56px', padding: '0', border: '0',
-    borderRadius: '8px 0 0 8px', background: '#5B8DEF', color: '#fff', cursor: 'pointer',
-    font: '14px sans-serif', zIndex: Z,
-  });
-  let open = true;
-  const apply = () => {
-    iframe.style.display = open ? 'block' : 'none';
-    toggle.style.right = open ? `${PANEL_WIDTH}px` : '0';
-    toggle.textContent = open ? '»' : '«';
-    toggle.title = open ? 'Recolher o AtendeAI' : 'Abrir o AtendeAI';
-    toggle.setAttribute('aria-label', toggle.title);
-  };
-  toggle.addEventListener('click', () => {
-    open = !open;
-    apply();
-  });
-  apply();
-  document.body.append(iframe, toggle);
-  return iframe;
+  document.body.append(iframe);
+  // A faixa de ícones fica sempre visível; o painel avisa (panel:layout) quando a gaveta abre ou recolhe.
+  return { iframe, setOpen: (open) => { iframe.style.width = `${open ? PANEL_WIDTH : RAIL_WIDTH}px`; } };
 }
 
 function main(): void {
   if (window.top !== window || document.getElementById(SEL.host)) return;
   const nonce = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
   const bridge = createWaBridge(window, nonce);
-  const iframe = mountPanel();
-  createPanelRelay({ win: window, iframe, extensionId: chrome.runtime.id, bridge });
+  const { iframe, setOpen } = mountPanel();
+  createPanelRelay({ win: window, iframe, extensionId: chrome.runtime.id, bridge, onLayout: setOpen });
   injectPage(nonce);
 }
 

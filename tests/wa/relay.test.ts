@@ -5,7 +5,7 @@ const EXT = 'abcdefgh';
 const ORIGIN = `chrome-extension://${EXT}`;
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
-function setup() {
+function setup(onLayout?: (open: boolean) => void) {
   const iframe = document.createElement('iframe');
   document.body.appendChild(iframe);
   const iframeWin = iframe.contentWindow!;
@@ -18,7 +18,7 @@ function setup() {
       return () => (listener = null);
     }),
   };
-  const relay = createPanelRelay({ win: window, iframe, extensionId: EXT, bridge });
+  const relay = createPanelRelay({ win: window, iframe, extensionId: EXT, bridge, onLayout });
   const fromPanel = (data: any, opts: { origin?: string; source?: any } = {}) =>
     window.dispatchEvent(new MessageEvent('message', { data, origin: opts.origin ?? ORIGIN, source: opts.source === undefined ? iframeWin : opts.source }));
   return { iframe, iframeWin, postToPanel, bridge, relay, fromPanel, emit: (e: any) => listener?.(e) };
@@ -72,6 +72,21 @@ describe('createPanelRelay', () => {
     t.postToPanel.mockClear();
     t.fromPanel({ t: 'panel:hello' }, { origin: 'https://evil.example' });
     expect(t.postToPanel).not.toHaveBeenCalled();
+    t.relay.dispose();
+  });
+
+  test('panel:layout do próprio iframe abre ou estreita o painel; o resto é ignorado', async () => {
+    const onLayout = vi.fn();
+    const t = setup(onLayout);
+    t.fromPanel({ t: 'panel:layout', open: false });
+    t.fromPanel({ t: 'panel:layout', open: true });
+    t.fromPanel({ t: 'panel:layout', open: false }, { origin: 'https://evil.example' });
+    t.fromPanel({ t: 'panel:layout', open: false }, { source: window });
+    t.fromPanel({ t: 'panel:layout', open: 'nao' });
+    t.fromPanel({ t: 'panel:layout' });
+    await tick();
+    expect(onLayout.mock.calls).toEqual([[false], [true]]);
+    expect(t.bridge.send).not.toHaveBeenCalled();
     t.relay.dispose();
   });
 

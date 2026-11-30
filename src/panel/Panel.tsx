@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { db } from '../crm/db';
 import { funnelOf } from '../crm/funnel';
 import { leadAccess } from '../crm/ownership';
@@ -16,7 +16,7 @@ import { markProvisional, type SyncClient, type SyncResult, type SyncStatus } fr
 import type { FolderLike } from '../sync/folder';
 import type { GroupState } from '../sync/protocol';
 import { Button } from '../ui/components/Button';
-import { PALETTE_LABELS, applyPalette, nextPalette, type PaletteName } from '../ui/theme';
+import { applyPalette, nextPalette, type PaletteName } from '../ui/theme';
 import { ChatList } from './ChatList';
 import { LeadCard, type LeadActions } from './LeadCard';
 import { BlockedScreen, LicenseBanner } from './LicenseBanner';
@@ -30,11 +30,12 @@ import { groupFunnel, loadCampaigns, loadStageRules } from '../followup/store';
 /** O agendador de follow-up confere a fila a cada minuto. */
 export const FOLLOWUP_TICK_MS = 60_000;
 import { useWa } from './useWa';
+import { BotLead, Transfer } from './LeadTools';
+import { loadPanelOpen, postLayout, savePanelOpen } from './layout';
+import { Rail, SECTIONS, type Section } from './Rail';
+import { TopBar } from './TopBar';
+import { Notes } from './Notes';
 
-type Tab = 'conversas' | 'contato' | 'respostas';
-const TABS: { id: Tab; label: string }[] = [
-  { id: 'conversas', label: 'Conversas' }, { id: 'contato', label: 'Contato' }, { id: 'respostas', label: 'Respostas' },
-];
 
 export async function readLicense(): Promise<LicStatus> {
   const got = await chrome.storage.local.get(['license', 'trialStart', 'lastSeen']);
@@ -140,7 +141,11 @@ export function Panel({ sync }: { sync: PanelSync }) {
   const sellers = useMemo(() => view.state?.sellers ?? [], [view.state]);
   const funnel = useMemo(() => funnelOf(view.state), [view.state]);
   const me = sellers.find((x) => x.id === sync.sellerId) ?? sellers.find((x) => x.pcId === sync.pcId) ?? null;
-  const [tab, setTab] = useState<Tab>('conversas');
+  // Gaveta aberta numa seção (abre em Lead) ou recolhida (null): só a faixa de ícones fica visível.
+  const [section, setSection] = useState<Section | null>('lead');
+  const touched = useRef(false);
+  const [botEnabled, setBotEnabled] = useState(false);
+  const [sugCount, setSugCount] = useState(0);
   const [palette, setPalette] = useState<PaletteName>('brisa');
   const [status, setStatus] = useState<LicStatus | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -176,7 +181,9 @@ export function Panel({ sync }: { sync: PanelSync }) {
   const reloadReplies = useCallback(() => { void listQuickReplies().then(setReplies); }, []);
 
   useEffect(() => {
-    void getSettings().then((st) => { setPalette(st.palette); applyPalette(st.palette); setAiProvider(st.ai.provider); });
+    void getSettings().then((st) => { setPalette(st.palette); applyPalette(st.palette); setAiProvider(st.ai.provider); setBotEnabled(st.botEnabled); });
+    // Recolhido da última vez: começa recolhido (a menos que a pessoa já tenha mexido).
+    void loadPanelOpen().then((open) => { if (open === false && !touched.current) setSection(null); });
     reloadLeads();
     reloadReplies();
   }, [reloadLeads, reloadReplies]);
@@ -317,6 +324,21 @@ export function Panel({ sync }: { sync: PanelSync }) {
   const shownNotice = notice ?? (role === 'vendedor' && !me ? NOT_REGISTERED : null);
   useEffect(() => { setNotice(null); }, [activeChatId]);
 
+  // Tela de bloqueio (licença ou grupo) precisa da largura cheia; fora isso, a gaveta manda.
+  const fullWidth = section !== null || !!status?.blocked || !access.ok;
+  useEffect(() => { postLayout(fullWidth); }, [fullWidth]);
+
+  const pick = (next: Section | null) => {
+    touched.current = true;
+    setSection(next);
+    void savePanelOpen(next !== null);
+  };
+
+  const toggleBot = async (on: boolean) => {
+    setBotEnabled(on);
+    await saveSettings({ botEnabled: on });
+  };
+
   const togglePalette = async () => {
     const next = nextPalette(palette);
     setPalette(next);
@@ -336,59 +358,109 @@ export function Panel({ sync }: { sync: PanelSync }) {
     );
   }
 
+  const chatName = chats.find((c) => c.chatId === activeChatId)?.name ?? '';
+  const individual = !!activeChatId && isIndividualChat(activeChatId);
+  const activeAccess = leadAccess(activeLead, role, me);
+  const owner = activeLead?.ownerId ? sellers.find((x) => x.id === activeLead.ownerId) ?? null : null;
+  const onLeadChanged = () => { void loadActiveLead(); reloadLeads(); };
+  const noChat = <p className="p-6 text-center text-sm text-gray-500">Abra uma conversa no WhatsApp para ver o contato.</p>;
+  const forChat = (body: () => ReactNode) => {
+    if (!individual || !activeChatId) return noChat;
+    if (activeAccess === null) return <p className="p-6 text-center text-sm text-gray-500">Este contato é atendido por outro vendedor.</p>;
+    return body();
+  };
+  const title = SECTIONS.find((x) => x.id === section)?.label ?? '';
+
   return (
-    <div className="flex h-screen flex-col">
-      <header className="flex items-center justify-between bg-primary px-3 py-2 text-white">
-        <strong>AtendeAI</strong>
-        <span className="flex items-center gap-1">
-          <Button variant="ghost" onClick={() => void sendRuntime({ t: 'app:open', page: role ? 'dashboard' : 'inicio' })}>Abrir AtendeAI</Button>
-          <Button variant="ghost" onClick={() => void togglePalette()} title="Trocar as cores">Cores: {PALETTE_LABELS[palette]}</Button>
-        </span>
-      </header>
-      {status && <LicenseBanner status={status} />}
-      {role === 'gerente' && aiProvider && !aiUnlocked && (
-        <form className="flex items-center gap-2 border-b border-gray-200 px-3 py-1 text-xs"
-          onSubmit={(e) => { e.preventDefault(); unlockAi(aiPin).then(() => { setAiPin(''); setAiError(''); }, (err: Error) => setAiError(err.message)); }}>
-          <label htmlFor="aa-ai-pin" className="font-medium">Desbloquear IA</label>
-          <input id="aa-ai-pin" type="password" autoComplete="off" className="w-24 rounded-md border border-gray-300 px-2 py-1" placeholder="PIN"
-            value={aiPin} onChange={(e) => setAiPin(e.target.value)} />
-          <Button type="submit" variant="ghost" disabled={!aiPin}>Liberar</Button>
-          {aiError && <span role="alert" className="text-red-700">{aiError}</span>}
-        </form>
-      )}
-      {role === 'vendedor' && me && sync.client && (
-        <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-1 text-xs">
-          <span className={me.absent ? 'font-semibold text-amber-700' : 'text-gray-600'}>{me.absent ? 'Você está ausente: não recebe contatos novos.' : 'Você está disponível.'}</span>
-          <Button variant="ghost" aria-pressed={me.absent} onClick={() => { void sync.client?.request({ kind: 'ausente', value: !me.absent }); }}>{me.absent ? 'Voltei' : 'Estou ausente'}</Button>
-        </div>
-      )}
-      {access.ok && me && sync.folder && <Suggestions folder={sync.folder} sellerId={me.id} pcId={sync.pcId} onAccepted={reloadReplies} />}
-      {sync.client && (
-        <SyncBar role={role} status={view.status} result={view.result} onDismiss={sync.dismissResult}
-          onReconnect={() => void sendRuntime({ t: 'app:open', page: 'config' })} />
-      )}
-      <nav className="flex border-b border-gray-200" aria-label="Seções">
-        {TABS.map((t) => (
-          <button key={t.id} type="button" aria-pressed={tab === t.id} onClick={() => setTab(t.id)}
-            className={`flex-1 px-2 py-2 text-sm ${tab === t.id ? 'border-b-2 border-primary font-semibold' : 'text-gray-500'}`}>{t.label}</button>
-        ))}
-      </nav>
-      <main className="flex-1 overflow-auto">
-        {tab === 'conversas' && (
-          <ChatList chats={chats.filter((c) => isIndividualChat(c.chatId) && canSee(c.chatId))} leads={visibleLeads} sellers={sellers} activeChatId={activeChatId} funnel={funnel}
-            onOpen={(chatId) => { void wa.send({ t: 'wa:openChat', chatId }); }} />
+    <div className="flex h-screen">
+      {/* Recolhida, a gaveta só some da tela (as Sugestões seguem conferindo); a classe `hidden` vence o `flex` do Tailwind. */}
+      <div hidden={section === null} className={`${section === null ? 'hidden' : 'flex'} min-w-0 flex-1 flex-col`}>
+        <TopBar role={role} status={status} palette={palette} onPalette={() => void togglePalette()}
+          botEnabled={botEnabled} onBot={(on) => void toggleBot(on)}
+          onSettings={() => void sendRuntime({ t: 'app:open', page: role ? 'dashboard' : 'inicio' })}>
+          {role === 'vendedor' && me && sync.client && (
+            <Button variant="ghost" aria-pressed={me.absent} onClick={() => { void sync.client?.request({ kind: 'ausente', value: !me.absent }); }}>{me.absent ? 'Voltei' : 'Estou ausente'}</Button>
+          )}
+        </TopBar>
+        {status && <LicenseBanner status={status} />}
+        {role === 'gerente' && aiProvider && !aiUnlocked && (
+          <form className="flex items-center gap-2 border-b border-gray-200 px-3 py-1 text-xs"
+            onSubmit={(e) => { e.preventDefault(); unlockAi(aiPin).then(() => { setAiPin(''); setAiError(''); }, (err: Error) => setAiError(err.message)); }}>
+            <label htmlFor="aa-ai-pin" className="font-medium">Desbloquear IA</label>
+            <input id="aa-ai-pin" type="password" autoComplete="off" className="w-24 rounded-md border border-gray-300 px-2 py-1" placeholder="PIN"
+              value={aiPin} onChange={(e) => setAiPin(e.target.value)} />
+            <Button type="submit" variant="ghost" disabled={!aiPin}>Liberar</Button>
+            {aiError && <span role="alert" className="text-red-700">{aiError}</span>}
+          </form>
         )}
-        {tab === 'contato' && shownNotice && <p role="alert" className="px-3 pt-3 text-xs text-red-700">{shownNotice}</p>}
-        {tab === 'contato' && (activeChatId && isIndividualChat(activeChatId)
-          ? <LeadCard key={activeChatId} chatId={activeChatId} name={chats.find((c) => c.chatId === activeChatId)?.name ?? ''}
-              lead={activeLead} onChanged={() => { void loadActiveLead(); reloadLeads(); }}
-              access={leadAccess(activeLead, role, me)} actions={actions} funnel={funnel}
-              onTake={() => void take(activeChatId, chats.find((c) => c.chatId === activeChatId)?.name ?? '')} />
-          : <p className="p-6 text-center text-sm text-gray-500">Abra uma conversa no WhatsApp para ver o contato.</p>)}
-        {tab === 'respostas' && <QuickReplies wa={wa} chatId={activeChatId} list={replies} onChanged={reloadReplies}
-          suggest={role === 'gerente' && sync.folder ? { sellers: sellers.filter((x) => x.id !== me?.id), folder: sync.folder } : undefined} />}
-      </main>
-      <footer className="border-t border-gray-200 px-3 py-1 text-center text-xs text-gray-500">AtendeAI v{version()} · por Lucas Mendonça</footer>
+        {role === 'vendedor' && me?.absent && (
+          <p className="border-b border-gray-200 px-3 py-1 text-xs font-semibold text-amber-700">Você está ausente: não recebe contatos novos.</p>
+        )}
+        {sync.client && (
+          <SyncBar role={role} status={view.status} result={view.result} onDismiss={sync.dismissResult}
+            onReconnect={() => void sendRuntime({ t: 'app:open', page: 'config' })} />
+        )}
+        <div className="flex items-center justify-between border-b border-gray-200 px-3 py-1">
+          <h2 className="text-sm font-semibold">{title}</h2>
+          <Button variant="ghost" onClick={() => pick(null)} title="Recolher o painel">Recolher</Button>
+        </div>
+        <main className="flex-1 overflow-auto">
+          {section === 'lead' && (
+            <section aria-label="Lead">
+              {shownNotice && <p role="alert" className="px-3 pt-3 text-xs text-red-700">{shownNotice}</p>}
+              {individual && activeChatId
+                ? <LeadCard key={activeChatId} chatId={activeChatId} name={chatName}
+                    lead={activeLead} onChanged={onLeadChanged} owner={owner} notes={false}
+                    access={activeAccess} actions={actions} funnel={funnel}
+                    onTake={() => void take(activeChatId, chatName)} />
+                : noChat}
+            </section>
+          )}
+          {section === 'respostas' && (
+            <div>
+              <QuickReplies wa={wa} chatId={activeChatId} list={replies} onChanged={reloadReplies}
+                suggest={role === 'gerente' && sync.folder ? { sellers: sellers.filter((x) => x.id !== me?.id), folder: sync.folder } : undefined} />
+            </div>
+          )}
+          {section === 'notas' && (
+            <section aria-label="Anotações" className="p-3">
+              {forChat(() => (
+                <Notes key={activeChatId} leadId={activeLead?.id ?? null}
+                  ensure={async () => { const l = await ensureLead(activeChatId!, chatName); onLeadChanged(); return l.id; }} />
+              ))}
+            </section>
+          )}
+          {section === 'transferir' && (
+            <section aria-label="Transferir" className="p-3">
+              {forChat(() => (
+                <Transfer key={activeChatId} chatId={activeChatId!} name={chatName} lead={activeLead} role={role} client={sync.client}
+                  me={me} sellers={sellers} onChanged={onLeadChanged} />
+              ))}
+            </section>
+          )}
+          {section === 'bot' && (
+            <section aria-label="Bot neste lead" className="p-3">
+              {forChat(() => (
+                <BotLead key={activeChatId} chatId={activeChatId!} name={chatName} lead={activeLead} role={role} client={sync.client}
+                  access={activeAccess} onChanged={onLeadChanged} />
+              ))}
+            </section>
+          )}
+          {/* Sempre montada (escondida fora da gaveta): continua conferindo sugestões novas e mostra o número no ícone. */}
+          <section aria-label="Sugestões" hidden={section !== 'sugestoes'} className="p-3">
+            {me && sync.folder
+              ? <Suggestions folder={sync.folder} sellerId={me.id} pcId={sync.pcId} onAccepted={reloadReplies} onCount={setSugCount}
+                  empty="Nenhuma sugestão do gerente no momento." />
+              : <p className="text-sm text-gray-500">As sugestões do gerente aparecem aqui quando a pasta de trabalho do grupo estiver conectada.</p>}
+          </section>
+          {section === 'conversas' && (
+            <ChatList chats={chats.filter((c) => isIndividualChat(c.chatId) && canSee(c.chatId))} leads={visibleLeads} sellers={sellers} activeChatId={activeChatId} funnel={funnel}
+              onOpen={(chatId) => { void wa.send({ t: 'wa:openChat', chatId }); }} />
+          )}
+        </main>
+        <footer className="border-t border-gray-200 px-3 py-1 text-center text-xs text-gray-500">AtendeAI v{version()} · por Lucas Mendonça</footer>
+      </div>
+      <Rail active={section} onPick={(s) => pick(section === s ? null : s)} badges={{ sugestoes: sugCount }} />
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import type { WaBridge } from '../wa/bridge';
-import type { WaCommandInput, WaEvent } from '../shared/messages';
+import type { PanelLayout, WaCommandInput, WaEvent } from '../shared/messages';
 
 const ALLOWED = new Set(['wa:send', 'wa:listChats', 'wa:activeChat', 'wa:typing', 'wa:openChat']);
 
@@ -8,13 +8,15 @@ export interface PanelRelayOptions {
   iframe: HTMLIFrameElement;
   extensionId: string;
   bridge: Pick<WaBridge, 'send' | 'onEvent'>;
+  /** Painel pediu largura cheia (`true`) ou só a faixa de ícones (`false`). */
+  onLayout?: (open: boolean) => void;
 }
 
 /**
  * Liga o iframe do painel à ponte: eventos da página vão para o iframe e comandos do iframe
  * (somente da origem da extensão e da janela do próprio iframe) vão para a página.
  */
-export function createPanelRelay({ win, iframe, extensionId, bridge }: PanelRelayOptions): { dispose(): void } {
+export function createPanelRelay({ win, iframe, extensionId, bridge, onLayout }: PanelRelayOptions): { dispose(): void } {
   const origin = `chrome-extension://${extensionId}`;
   const toPanel = (payload: object) => iframe.contentWindow?.postMessage(payload, origin);
 
@@ -38,6 +40,11 @@ export function createPanelRelay({ win, iframe, extensionId, bridge }: PanelRela
     const d = ev.data as { t?: unknown; reqId?: unknown } | null;
     if (!d || typeof d !== 'object' || typeof d.t !== 'string') return;
     if (d.t === 'panel:hello') return replay();
+    if (d.t === 'panel:layout') {
+      const open = (d as Partial<PanelLayout>).open;
+      if (typeof open === 'boolean') onLayout?.(open);
+      return;
+    }
     if (!ALLOWED.has(d.t)) return;
     const { reqId, ...cmd } = d as { reqId?: string } & Record<string, unknown>;
     void bridge.send(cmd as unknown as WaCommandInput).then((res) => {

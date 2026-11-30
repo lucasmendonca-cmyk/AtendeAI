@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import type { WaCommandInput, WaEvent, WaResult } from '../shared/messages';
+import { WA_ORIGIN, type WaCommandInput, type WaEvent, type WaResult } from '../shared/messages';
 
-export const WA_ORIGIN = 'https://web.whatsapp.com';
+export { WA_ORIGIN };
 const DEFAULT_TIMEOUT_MS = 20_000;
 
 export interface WaClient {
