@@ -1,7 +1,6 @@
 import { useRef, useState } from 'react';
-import { createBackup, restoreBackup, INVALID_BACKUP, type BackupFile } from '../../backup/backup';
+import { createBackup, restoreBackup, saveBackupToFolder, INVALID_BACKUP, type BackupFile } from '../../backup/backup';
 import { openSavedFolder } from '../../sync/folder';
-import { PATHS } from '../../sync/protocol';
 import type { Role } from '../../shared/types';
 import { Button } from '../../ui/components/Button';
 
@@ -28,7 +27,7 @@ export function Backup() {
       let saved = false;
       try {
         const f = await openSavedFolder();
-        if (f && b.pcId) { await f.writeText(PATHS.backup(b.pcId, day), text); saved = true; }
+        if (f && b.pcId) { await saveBackupToFolder(f, b.pcId, day, text); saved = true; }
       } catch { /* pasta fora do ar: o download abaixo ainda vale */ }
       const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
       const a = document.createElement('a');
@@ -48,7 +47,7 @@ export function Backup() {
     if (!window.confirm(CONFIRM_RESTORE)) return;
     setBusy(true);
     try {
-      await restoreBackup(b, { folder: await openSavedFolder().catch(() => null) });
+      await restoreBackup(b, { folder: await openSavedFolder().catch(() => null), role: await myRole() });
       setMsg({ kind: 'ok', text: 'Backup restaurado.' });
     } catch (e) {
       setMsg({ kind: 'erro', text: (e as Error).message === INVALID_BACKUP ? INVALID_BACKUP : 'Não foi possível restaurar o backup.' });

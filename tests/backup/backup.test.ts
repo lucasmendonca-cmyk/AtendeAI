@@ -54,6 +54,49 @@ describe('backup e restauração', () => {
     expect(JSON.parse((await f.readText('backup/pc1/2026-12-09.json'))!).app).toBe('atendeai');
   });
 
+  test('matriz de fluxos: só rascunho; rascunho≠ativo (mesmo id); rascunho=ativo; bot desligado com ativo', async () => {
+    const roundTrip = async () => { const b = await createBackup('vendedor'); await db.kv.bulkDelete(['flow:draft', 'flow:active']); await restoreBackup(JSON.parse(JSON.stringify(b)), { folder: null, role: 'vendedor' }); return [(await db.kv.get('flow:draft'))?.value, (await db.kv.get('flow:active'))?.value]; };
+    const d1 = flow('f'), a1 = { ...flow('f'), name: 'publicado' };
+    await db.kv.put({ key: 'flow:draft', value: d1 });
+    expect(await roundTrip()).toEqual([d1, undefined]);
+    await db.kv.put({ key: 'flow:active', value: a1 });
+    expect(await roundTrip()).toEqual([d1, a1]);
+    await db.kv.put({ key: 'flow:active', value: d1 });
+    const b = await createBackup('vendedor'); expect(b.flows).toHaveLength(1);
+    expect(await roundTrip()).toEqual([d1, d1]);
+    await db.kv.put({ key: 'settings', value: { botEnabled: false, ai: { provider: null, keyEnc: null } } });
+    await db.kv.put({ key: 'flow:active', value: a1 });
+    expect(await roundTrip()).toEqual([d1, a1]);
+  });
+
+  test('arquivo antigo sem activeFlowIndex: 2 fluxos = [rascunho, ativo]; 1 = só rascunho', async () => {
+    const base = { format: 1, app: 'atendeai', role: 'vendedor', pcId: '', createdAt: '', settings: { ai: { provider: null, keyEnc: null } }, quickReplies: [], notes: [], tags: [] };
+    await restoreBackup({ ...base, flows: [flow('a'), flow('b')] } as any, { folder: null, role: 'vendedor' });
+    expect([(await db.kv.get('flow:draft'))!.value, (await db.kv.get('flow:active'))!.value]).toEqual([flow('a'), flow('b')]);
+    await restoreBackup({ ...base, flows: [flow('a')] } as any, { folder: null, role: 'vendedor' });
+    expect(await db.kv.get('flow:active')).toBeUndefined();
+  });
+
+  test('vendedor restaurando arquivo com grupo: pasta e kv(group) intocados', async () => {
+    const f = memoryFolder(); await initFolder(f, 'Loja', '00000000-0000-4000-8000-000000000001');
+    await db.kv.put({ key: 'group', value: { rev: 1 } });
+    const snap = JSON.stringify([...f.files.entries()]);
+    const dispatch = vi.fn();
+    const b = { ...(await createBackup('vendedor')), group: { ...emptyGroup(), leads: { x: {} } } } as any;
+    await restoreBackup(b, { folder: f, role: 'vendedor', dispatch });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(JSON.stringify([...f.files.entries()])).toBe(snap);
+    expect((await db.kv.get('group'))!.value).toEqual({ rev: 1 });
+  });
+
+  test('grupo inválido é recusado; falha do grupo no gerente não altera dados locais', async () => {
+    const b = await createBackup('gerente');
+    await expect(restoreBackup({ ...b, group: { leads: {} } } as any, { folder: null, role: 'gerente' })).rejects.toThrow('Arquivo de backup inválido');
+    await addNote('L', 'fica');
+    await expect(restoreBackup({ ...b, notes: [] }, { folder: memoryFolder(), role: 'gerente', dispatch: async () => ({ ok: false, error: 'x' }) })).rejects.toThrow('x');
+    expect(await listNotes('L')).toHaveLength(1);
+  });
+
   test('createBackup só inclui o grupo no gerente', async () => {
     expect((await createBackup('vendedor')).group).toBeUndefined();
     expect((await createBackup('gerente')).group?.format).toBe(1);
@@ -106,7 +149,7 @@ describe('restauração do grupo (gerente)', () => {
     const restored = { ...emptyGroup(), leads: { '5531900000001@c.us': lead('5531900000001@c.us', 'Novo') }, tags: ['vip'] };
     const dispatch = (op: any) => dispatchGroupOp(op, { folder: async () => f, send: async (o) => client.applyOp(o) });
     const backup = { format: 1, app: 'atendeai', role: 'gerente', pcId: GPC, createdAt: '', settings: { ai: { provider: null, keyEnc: null } }, quickReplies: [], notes: [], tags: [], flows: [], group: restored } as unknown as BackupFile;
-    await restoreBackup(backup, { folder: f, dispatch, db: cdb });
+    await restoreBackup(backup, { folder: f, role: 'gerente', dispatch, db: cdb });
 
     const after = (await readGroup(f))!;
     expect(after.rev).toBeGreaterThan(before.rev);

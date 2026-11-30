@@ -3,7 +3,6 @@
 import { dispatchGroupOp, type OpReply } from '../app/groupOp';
 import { db as appDb, type AtendeAIDb } from '../crm/db';
 import type { Flow } from '../flow/schema';
-import { validateFlow } from '../flow/schema';
 import { isIndividualChat } from '../shared/ids';
 import type { Attachment, Note, QuickReply, Role, Settings } from '../shared/types';
 import type { FolderLike } from '../sync/folder';
@@ -25,6 +24,8 @@ export interface BackupFile {
   tags: string[];
   group?: GroupState;
   flows: Flow[];
+  /** Índice em `flows` do fluxo ativo; null = nenhum. Ausente em arquivos antigos ([rascunho, ativo]). */
+  activeFlowIndex?: number | null;
 }
 
 // ---------- Blob ⇄ base64 (páginas da extensão e Node) ----------
@@ -64,10 +65,14 @@ export async function createBackup(role: Role, d: AtendeAIDb = appDb, pcId?: str
     attachments: await Promise.all((q.attachments ?? []).map(async ({ blob, ...a }) => ({ ...a, dataB64: await blobToBase64(blob) }))),
   })));
 
+  const draft = await kvValue<Flow>(d, 'flow:draft');
+  const active = await kvValue<Flow>(d, 'flow:active');
   const flows: Flow[] = [];
-  for (const key of ['flow:draft', 'flow:active']) {
-    const f = await kvValue<Flow>(d, key);
-    if (f && typeof f === 'object' && !flows.some((x) => x.id === f.id)) flows.push(f);
+  if (draft && typeof draft === 'object') flows.push(draft);
+  let activeFlowIndex: number | null = null;
+  if (active && typeof active === 'object') {
+    const same = flows.findIndex((x) => JSON.stringify(x) === JSON.stringify(active));
+    if (same >= 0) activeFlowIndex = same; else { flows.push(active); activeFlowIndex = flows.length - 1; }
   }
 
   const b: BackupFile = {
@@ -75,7 +80,7 @@ export async function createBackup(role: Role, d: AtendeAIDb = appDb, pcId?: str
     settings, quickReplies,
     notes: await d.notes.toArray(),
     tags: (await d.tags.toArray()).map((t) => t.name),
-    flows,
+    flows, activeFlowIndex,
   };
   if (role === 'gerente') {
     const { sync: _sync, ...meta } = ((await kvValue<Record<string, unknown>>(d, 'group')) ?? {}) as Record<string, unknown>;
@@ -97,51 +102,45 @@ function validate(b: unknown): BackupFile {
     if (!q || typeof q.id !== 'string' || !Array.isArray(q.attachments)) throw new Error(INVALID_BACKUP);
     for (const a of q.attachments) if (!a || typeof a.dataB64 !== 'string') throw new Error(INVALID_BACKUP);
   }
-  if (x.group !== undefined && (typeof x.group !== 'object' || x.group === null || typeof x.group.leads !== 'object')) throw new Error(INVALID_BACKUP);
+  const g = x.group as Partial<GroupState> | undefined;
+  if (g !== undefined && (!g || typeof g !== 'object' || !Array.isArray(g.sellers) || !g.leads || typeof g.leads !== 'object' || Array.isArray(g.leads)
+    || typeof g.rev !== 'number' || !g.pcs || typeof g.pcs !== 'object')) throw new Error(INVALID_BACKUP);
+  const ai = x.activeFlowIndex;
+  if (ai !== undefined && ai !== null && !(Number.isInteger(ai) && ai >= 0 && ai < x.flows.length)) throw new Error(INVALID_BACKUP);
   return x as BackupFile;
 }
 
 export interface RestoreOpts {
   folder: FolderLike | null;
+  /** Papel deste PC (padrão: chrome.storage.local, depois as configurações locais). Só o gerente restaura o grupo. */
+  role?: Role | null;
   /** Envio do estado do grupo (padrão: dispatchGroupOp, que passa pelo painel do gerente). */
   dispatch?: (op: GroupOp) => Promise<OpReply>;
   db?: AtendeAIDb;
 }
 
+async function localRole(d: AtendeAIDb): Promise<Role | null> {
+  try {
+    const s = await chrome.storage.local.get('role');
+    if (s?.role === 'gerente' || s?.role === 'vendedor') return s.role;
+  } catch { /* fora da extensão */ }
+  const r = (await kvValue<Partial<Settings>>(d, 'settings'))?.role;
+  return r ?? null;
+}
+
 /**
  * Substitui os dados locais pelo backup. Não mexe nas chaves de licença (chrome.storage.local) nem na identidade deste PC
- * (role, pcId, sellerId das configurações). No gerente, o estado do grupo segue como GroupOp (um só escritor do estado.json).
+ * (role, pcId, sellerId das configurações). O grupo só é restaurado no gerente e vem primeiro: se falhar, nada local muda.
+ * Ele segue como GroupOp (um só escritor do estado.json).
  */
 export async function restoreBackup(raw: BackupFile, opts: RestoreOpts): Promise<void> {
   const b = validate(raw);
   const d = opts.db ?? appDb;
-  const quickReplies: QuickReply[] = b.quickReplies.map((q) => ({
-    ...q, attachments: q.attachments.map(({ dataB64, ...a }) => ({ ...a, blob: base64ToBlob(dataB64, a.mime) })),
-  }));
-  const local = (await kvValue<Partial<Settings>>(d, 'settings')) ?? {};
-  const settings = { ...b.settings } as Record<string, unknown>;
-  for (const k of ['role', 'pcId', 'sellerId'] as const) if (k in local) settings[k] = local[k];
+  const role = opts.role !== undefined ? opts.role : await localRole(d);
 
-  const [draft, active] = b.flows;
-  const botOn = (b.settings as { botEnabled?: boolean }).botEnabled === true;
-
-  await d.transaction('rw', [d.quickReplies, d.notes, d.tags, d.kv], async () => {
-    await Promise.all([d.quickReplies.clear(), d.notes.clear(), d.tags.clear()]);
-    await d.quickReplies.bulkPut(quickReplies);
-    await d.notes.bulkPut(b.notes);
-    await d.tags.bulkPut(b.tags.map((name) => ({ name })));
-    await d.kv.put({ key: 'settings', value: settings });
-    await d.kv.bulkDelete(['flow:draft', 'flow:active']);
-    if (draft) await d.kv.put({ key: 'flow:draft', value: draft });
-    // Dois fluxos diferentes = [rascunho, ativo]. Um só (rascunho = ativo, indistinguíveis): ativo só se o bot estava ligado e o fluxo é válido.
-    const act = active ?? (botOn && draft && validateFlow(draft).ok ? draft : undefined);
-    if (act) await d.kv.put({ key: 'flow:active', value: act });
-  });
-
-  if (b.group) {
-    const op: GroupOp = { t: 'replaceGroup', state: b.group };
+  if (b.group && role === 'gerente') {
     const dispatch = opts.dispatch ?? ((o: GroupOp) => dispatchGroupOp(o, { folder: async () => opts.folder }));
-    const r = await dispatch(op);
+    const r = await dispatch({ t: 'replaceGroup', state: b.group });
     if (!r.ok) {
       if (opts.folder) throw new Error(r.error ?? 'Não foi possível restaurar o grupo.');
       // Sem pasta e sem painel: grava o espelho local do estado (o painel o lê ao abrir).
@@ -153,19 +152,45 @@ export async function restoreBackup(raw: BackupFile, opts: RestoreOpts): Promise
       });
     }
   }
+
+  const quickReplies: QuickReply[] = b.quickReplies.map((q) => ({
+    ...q, attachments: q.attachments.map(({ dataB64, ...a }) => ({ ...a, blob: base64ToBlob(dataB64, a.mime) })),
+  }));
+  const local = (await kvValue<Partial<Settings>>(d, 'settings')) ?? {};
+  const settings = { ...b.settings } as Record<string, unknown>;
+  for (const k of ['role', 'pcId', 'sellerId'] as const) if (k in local) settings[k] = local[k];
+
+  const draft = b.flows[0];
+  const ai = b.activeFlowIndex !== undefined ? b.activeFlowIndex : b.flows.length === 2 ? 1 : null;
+  const active = ai === null ? undefined : b.flows[ai];
+
+  await d.transaction('rw', [d.quickReplies, d.notes, d.tags, d.kv], async () => {
+    await Promise.all([d.quickReplies.clear(), d.notes.clear(), d.tags.clear()]);
+    await d.quickReplies.bulkPut(quickReplies);
+    await d.notes.bulkPut(b.notes);
+    await d.tags.bulkPut(b.tags.map((name) => ({ name })));
+    await d.kv.put({ key: 'settings', value: settings });
+    await d.kv.bulkDelete(['flow:draft', 'flow:active']);
+    if (draft) await d.kv.put({ key: 'flow:draft', value: draft });
+    if (active) await d.kv.put({ key: 'flow:active', value: active });
+  });
 }
 
 // ---------- Automático ----------
 
 const FILE = /^\d{4}-\d{2}-\d{2}\.json$/;
 
-/** Um backup por dia em backup/<pcId>/<dia>.json; guarda só os 7 mais recentes (pelo nome do arquivo). */
-export async function autoBackup(folder: FolderLike, pcId: string, role: Role, today: string, d: AtendeAIDb = appDb): Promise<void> {
+/** Grava backup/<pcId>/<dia>.json (sobrescreve o do dia) e mantém só os 7 mais recentes (pelo nome do arquivo). */
+export async function saveBackupToFolder(folder: FolderLike, pcId: string, day: string, text: string): Promise<void> {
   const dir = `backup/${pcId}`;
-  const name = `${today}.json`;
-  if (!(await folder.list(dir)).includes(name)) {
-    await folder.writeText(PATHS.backup(pcId, today), JSON.stringify(await createBackup(role, d, pcId)));
-  }
+  await folder.writeText(PATHS.backup(pcId, day), text);
   const files = (await folder.list(dir)).filter((n) => FILE.test(n)).sort();
   for (const old of files.slice(0, Math.max(0, files.length - KEEP_BACKUPS))) await folder.remove(`${dir}/${old}`);
+}
+
+/** Um backup por dia em backup/<pcId>/<dia>.json; guarda só os 7 mais recentes. */
+export async function autoBackup(folder: FolderLike, pcId: string, role: Role, today: string, d: AtendeAIDb = appDb): Promise<void> {
+  const dir = `backup/${pcId}`;
+  if ((await folder.list(dir)).includes(`${today}.json`)) return;
+  await saveBackupToFolder(folder, pcId, today, JSON.stringify(await createBackup(role, d, pcId)));
 }
