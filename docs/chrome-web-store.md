@@ -1,6 +1,6 @@
 # AtendeAI na Chrome Web Store — guia de publicação
 
-Rascunho de 29/11/2026. Revisar com o build final (Task 20 do plano).
+Revisado em 30/11/2026 contra o `dist/manifest.json` da v1.0.0 (build da loja, sem `key`).
 
 ## 1. Antes de começar (uma vez só)
 1. Crie a conta de desenvolvedor em https://chrome.google.com/webstore/devconsole com o Google `lucasmendonca@gmail.com`. A taxa de registro é única. Confira o valor atual na própria tela.
@@ -12,7 +12,7 @@ Rascunho de 29/11/2026. Revisar com o build final (Task 20 do plano).
 - O build da loja **não leva o campo `key`**, porque a loja recusa com a mensagem "key field is not allowed in manifest". O `npm run build:dev` (com `key`) serve só para testes internos.
 - Antes de enviar, confira:
   - `version` maior que a da versão publicada anterior.
-  - `description` com no máximo 132 caracteres.
+  - `description` com no máximo 132 caracteres (a do manifest é o mesmo texto do resumo da listagem abaixo, com exatamente 132).
   - Ícones de 16, 32, 48 e 128 px.
   - Nenhum arquivo `.pem` dentro do ZIP.
 
@@ -21,13 +21,15 @@ Rascunho de 29/11/2026. Revisar com o build final (Task 20 do plano).
 - **Resumo (132 caracteres):** Atendimento organizado no WhatsApp Web: chatbot de menus, funil, etiquetas, respostas rápidas e distribuição de leads para a equipe.
 - **Categoria:** Produtividade → Ferramentas (ou "Comunicação", conforme as opções disponíveis).
 - **Idioma:** Português (Brasil).
-- **Descrição longa:** tópicos com chatbot por menus sem programar, respostas rápidas com arquivos, funil e etiquetas, até 4 computadores no mesmo número (gerente + 3 vendedores), roleta/porcentagem/fila, métricas, teste grátis de 10 dias. Inclua estas duas frases no fim:
+- **Descrição longa:** tópicos com chatbot por menus sem programar (desligado até o gerente ativar), respostas rápidas com arquivos, funil e etiquetas, até 4 computadores no mesmo número (gerente + 3 vendedores), roleta/porcentagem/fila, métricas, teste grátis de 10 dias. Sobre as campanhas, use exatamente esta ideia: **"mensagens para clientes que já conversaram com a empresa"**, com limite por hora, horário programado e palavra de saída. **Nunca** escreva "disparo em massa". Inclua estas frases no fim:
   - "AtendeAI não é afiliado, associado nem endossado pelo WhatsApp ou pela Meta. WhatsApp é marca registrada da Meta Platforms."
   - "Automação não oficial pode levar ao bloqueio do número. Para alto volume, use a API Oficial do WhatsApp."
-- **Imagens:** ícone 128×128, de 1 a 5 capturas 1280×800 com dados fictícios (painel, construtor, dashboard, vendedores) e bloco promocional 440×280. **Não use o logo do WhatsApp.**
+- **Imagens** (pasta `store/`): ícone 128×128 (`icone-128.png`), capturas 1280×800 com dados fictícios (`02-construtor.png`, `03-dashboard.png`, `04-vendedores.png`) e bloco promocional 440×280 (`bloco-promocional-440x280.png`, só texto, sem logo do WhatsApp). **Falta a captura do painel** dentro do WhatsApp Web (precisa de sessão real; use contatos fictícios). Mínimo da loja: 1 captura. **Não use o logo do WhatsApp.**
 
 ## 4. Aba "Privacidade" do painel do desenvolvedor
 **Finalidade única (texto sugerido):** "Organizar o atendimento de empresas no WhatsApp Web: chatbot de menus, CRM com funil e etiquetas, respostas rápidas e distribuição de conversas entre os atendentes da própria empresa."
+
+**Permissões do manifest final** (`dist/manifest.json`): `storage`, `unlimitedStorage`, `system.cpu`, `system.memory`; host `https://web.whatsapp.com/*`; opcionais `https://api.anthropic.com/*` e `https://api.openai.com/*`. Não há `key`, nem `eval`, nem código remoto.
 
 **Justificativa de cada permissão:**
 
@@ -36,7 +38,7 @@ Rascunho de 29/11/2026. Revisar com o build final (Task 20 do plano).
 | `storage` | Guardar configurações, licença e preferências do usuário. |
 | `unlimitedStorage` | Guardar contatos, etiquetas e respostas rápidas com anexos (PDF, imagens) no próprio computador. |
 | `system.cpu`, `system.memory` | Gerar a "chave do computador" usada só para validar a licença do produto. Nada é enviado para servidores. |
-| `https://web.whatsapp.com/*` | O produto funciona exclusivamente sobre o WhatsApp Web: exibe o painel e envia as respostas configuradas pelo usuário. |
+| `https://web.whatsapp.com/*` | O produto funciona exclusivamente sobre o WhatsApp Web: exibe o painel e envia as mensagens configuradas pelo usuário. É também o único site onde o content script roda. |
 | Opcionais `api.anthropic.com` / `api.openai.com` | Só quando o usuário liga a IA e informa a própria chave. Pedidas na hora. |
 
 **Código remoto:** "Não". Todo o código, incluindo a biblioteca WA-JS, vai dentro do pacote.
@@ -61,12 +63,13 @@ Rascunho de 29/11/2026. Revisar com o build final (Task 20 do plano).
 2. Rode `npm run build && npm run zip`.
 3. No painel, abra o item, vá em **Pacote → Enviar novo pacote** e envie para revisão.
 4. Depois de aprovada, os clientes recebem a atualização automaticamente em algumas horas.
+- A loja atualiza as extensões sozinha. O AtendeAI **não** faz checagem de versão por site nem baixa nada de fora.
 - Quando o WhatsApp mudar e o WA-JS quebrar: atualize a dependência `@wppconnect/wa-js`, rode os testes e envie a versão. Na descrição da versão, escreva "Compatibilidade com a atualização do WhatsApp Web".
 
 ## 8. Checklist final
 - [ ] Política de privacidade publicada e com o link no painel
 - [ ] ZIP sem `key` e sem `.pem`
 - [ ] Justificativas preenchidas para todas as permissões
-- [ ] Capturas sem dados reais de clientes
+- [ ] Capturas sem dados reais de clientes (e a captura do painel, ainda pendente)
 - [ ] Aviso de não afiliação e de riscos na descrição
 - [ ] Teste completo do ZIP em um Chrome limpo

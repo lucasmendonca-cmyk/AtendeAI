@@ -12,7 +12,7 @@ export function buildManifest(version: string, opts: { store: boolean }): chrome
     manifest_version: 3,
     name: 'AtendeAI',
     version,
-    description: 'CRM e atendimento com chatbot de IA para sua equipe, direto no navegador. Funis, tarefas, respostas rápidas.',
+    description: 'Atendimento organizado no WhatsApp Web: chatbot de menus, funil, etiquetas, respostas rápidas e distribuição de leads para a equipe.',
     icons: { '16': 'icons/icon16.png', '32': 'icons/icon32.png', '48': 'icons/icon48.png', '128': 'icons/icon128.png' },
     action: { default_title: 'AtendeAI' },
     permissions: ['storage', 'unlimitedStorage', 'system.cpu', 'system.memory'],
