@@ -7,7 +7,7 @@ import type { Lead, Perms, Role, Seller } from '../shared/types';
 import { applyRequests } from './authority';
 import { FolderOfflineError, type FolderLike } from './folder';
 import {
-  appendRequest, emptyGroup, readGroup, readPresences, readRequests, writeGroup, writePresence,
+  PATHS, appendRequest, emptyGroup, readGroup, readPresences, readRequests, writeGroup, writePresence,
   type GroupState, type PcRequests, type RequestResult, type SharedLead, type SyncRequest,
 } from './protocol';
 
@@ -119,12 +119,14 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   const iso = () => deps.now().toISOString();
 
   let state: GroupState | null = null;
-  /** Gerente: estado ainda não gravado na pasta. */
-  let dirty = false;
-  /** Gerente: já comparou o estado local com o da pasta. */
-  let checkedFolder = false;
-  /** Gerente: leads alterados aqui antes do primeiro contato com a pasta. */
-  const touchedBeforeFolder = new Set<string>();
+  /**
+   * Gerente — guardado em kv('group').sync (sobrevive a recarregar o painel):
+   * groupId da pasta com que este PC já sincronizou ('' = pasta sem atendeai.json); baseRev = último rev lido ou
+   * gravado na pasta (edição offline não mexe); dirtyLeads = leads alterados aqui desde a última gravação do
+   * estado.json; metaDirty = outra mudança (distribuição, pedidos aplicados) ainda não gravada.
+   */
+  let sync: { groupId: string | null; baseRev: number | null; metaDirty: boolean } = { groupId: null, baseRev: null, metaDirty: false };
+  const dirtyLeads = new Set<string>();
   /** Vendedor: rev já espelhado no banco local. */
   let mirroredRev = -1;
   /** Presença por sellerId (última leitura). */
@@ -142,7 +144,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   };
 
   const emitStatus = async () => {
-    status.pendingLocal = gerente ? (dirty ? 1 : 0) : await unsentCount();
+    status.pendingLocal = gerente ? dirtyLeads.size + (sync.metaDirty ? 1 : 0) : await unsentCount();
     const key = JSON.stringify(status);
     if (key !== lastEmitted) { lastEmitted = key; deps.onStatus({ ...status }); }
   };
@@ -184,17 +186,26 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     }
   }
 
+  type StoredSync = { groupId?: unknown; baseRev?: unknown; dirtyLeads?: unknown; metaDirty?: unknown };
   async function loadLocal(): Promise<GroupState> {
-    const meta = (await d.kv.get('group'))?.value as Partial<GroupState> | undefined;
+    const { sync: saved, ...meta } = ((await d.kv.get('group'))?.value ?? {}) as Partial<GroupState> & { sync?: StoredSync };
+    if (gerente && saved) {
+      sync = {
+        groupId: typeof saved.groupId === 'string' ? saved.groupId : null,
+        baseRev: typeof saved.baseRev === 'number' ? saved.baseRev : null,
+        metaDirty: saved.metaDirty === true,
+      };
+      if (Array.isArray(saved.dirtyLeads)) saved.dirtyLeads.forEach((id) => { if (typeof id === 'string') dirtyLeads.add(id); });
+    }
     const leads = Object.fromEntries((await d.leads.toArray()).map((l) => [l.id, toShared(l)]));
-    // Sem estado salvo: rev -1 para a pasta (se houver) vencer no primeiro contato.
-    return { ...emptyGroup(), rev: -1, ...(meta ?? {}), leads };
+    return { ...emptyGroup(), ...meta, leads };
   }
   const ensureState = async () => { if (!state) state = await loadLocal(); return state; };
 
   async function mirrorMeta(s: GroupState) {
     const { leads: _leads, ...meta } = s;
-    await d.kv.put({ key: 'group', value: meta });
+    const value = gerente ? { ...meta, sync: { ...sync, dirtyLeads: [...dirtyLeads] } } : meta;
+    await d.kv.put({ key: 'group', value });
   }
 
   /** Grava no banco local os leads do estado, preservando campos só locais (botActive). `skip`: leads com pedido pendente. */
@@ -236,9 +247,14 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
 
   // ---------- Gerente ----------
 
-  const bump = (s: GroupState, patch: Partial<GroupState>): GroupState => ({ ...s, ...patch, rev: s.rev + 1, updatedAt: iso() });
+  const histKey = (e: { at: string; type: string }) => `${e.at}|${e.type}`;
+  /** União do histórico por at+type, em ordem de data. */
+  const unionHistory = (a: SharedLead['history'], b: SharedLead['history']) => {
+    const seen = new Set(a.map(histKey));
+    return [...a, ...b.filter((e) => !seen.has(histKey(e)))].sort((x, y) => x.at.localeCompare(y.at));
+  };
 
-  /** Leva para o estado as alterações feitas neste PC (bot, painel do gerente): aqui o local é a autoridade. */
+  /** Leva para o estado (em memória) as alterações feitas neste PC (bot, painel do gerente) e marca os leads como sujos. */
   async function absorbLocal() {
     const s = await ensureState();
     const changed: Record<string, SharedLead> = {};
@@ -250,9 +266,8 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     }
     const ids = Object.keys(changed);
     if (!ids.length) return;
-    if (!checkedFolder) ids.forEach((id) => touchedBeforeFolder.add(id));
-    state = bump(s, { leads: { ...s.leads, ...changed } });
-    dirty = true;
+    ids.forEach((id) => dirtyLeads.add(id));
+    state = { ...s, leads: { ...s.leads, ...changed } };
     await mirrorMeta(state);
   }
 
@@ -278,74 +293,125 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
             const j = (v: unknown) => JSON.stringify(v);
             const reqChanged = j(n[k]) !== j(b[k]);
             const localChanged = j(c[k]) !== j(b[k]);
-            if (k === 'history' && reqChanged && localChanged && j(c.history.slice(0, b.history.length)) === j(b.history)) {
-              merged.history = [...n.history, ...c.history.slice(b.history.length)];
-            } else if (reqChanged || !localChanged) {
-              merged[k] = n[k];
-            }
+            if (k === 'history' && reqChanged && localChanged) merged.history = unionHistory(n.history, c.history);
+            else if (reqChanged || !localChanged) merged[k] = n[k];
           }
           if (!sameShared(toShared(c), toShared(merged as unknown as Lead))) puts.push(merged as unknown as Lead);
         });
         if (puts.length) await d.leads.bulkPut(puts);
       });
     }
-    await mirrorMeta(next);
-  }
-
-  /** `base`: estado antes da mudança (já com o local absorvido). */
-  async function saveGerente(base: GroupState) {
-    const s = state!;
-    await mirrorChanged(base, s);
-    await withFolder(async (f) => { await writeGroup(f, s); if (state === s) dirty = false; });
   }
 
   /**
-   * Primeiro contato com a pasta: só o gerente grava o estado, então a pasta vence se não estiver atrás do local
-   * (ex.: banco local apagado). Leads alterados aqui antes desse contato voltam por cima do estado da pasta.
+   * Junta o banco local com `base`, numa transação. Lead sujo (marcado, diferente do que o estado em memória
+   * tinha = editado agora há pouco, ou ausente da base) vai do banco para o estado, com o histórico unido; os demais vão de `base`
+   * para o banco (preservando botActive).
    */
-  async function checkFolderOnce(f: FolderLike) {
-    if (checkedFolder) return;
-    const remote = await readGroup(f);
-    const local = state!;
-    if (remote && remote.rev >= local.rev) {
-      const keep = Object.fromEntries([...touchedBeforeFolder].filter((id) => Object.hasOwn(local.leads, id)).map((id) => [id, local.leads[id]]));
-      const next = Object.keys(keep).length ? bump(remote, { leads: { ...remote.leads, ...keep } }) : remote;
-      if (next !== remote) dirty = true;
-      state = next;
-      await mirrorChanged(local, next);
-    }
-    if (!remote) dirty = true;
-    checkedFolder = true;
-    touchedBeforeFolder.clear();
+  async function mergeLocal(base: GroupState): Promise<GroupState> {
+    const mem = state!;
+    const leads = { ...base.leads };
+    await d.transaction('rw', d.leads, async () => {
+      const rows = await d.leads.toArray();
+      const local = new Set<string>();
+      const puts: Lead[] = [];
+      for (const row of rows) {
+        if (!isIndividualChat(row.id)) continue;
+        local.add(row.id);
+        const sh = toShared(row);
+        const m = Object.hasOwn(mem.leads, row.id) ? mem.leads[row.id] : undefined;
+        const b = Object.hasOwn(leads, row.id) ? leads[row.id] : undefined;
+        // Também é sujo o lead que só existe aqui (a base nunca o viu).
+        if (dirtyLeads.has(row.id) || !m || !b || !sameShared(m, sh)) {
+          dirtyLeads.add(row.id);
+          const merged: SharedLead = { ...sh, history: unionHistory(b?.history ?? [], sh.history) };
+          leads[row.id] = merged;
+          if (!sameShared(merged, sh)) puts.push({ ...row, ...merged });
+        } else if (b && !sameShared(b, sh)) {
+          puts.push({ ...row, ...b });
+        }
+      }
+      for (const [id, b] of Object.entries(leads)) if (!local.has(id)) puts.push({ ...b, botActive: false });
+      if (puts.length) await d.leads.bulkPut(puts);
+    });
+    return { ...base, leads };
   }
 
-  async function tickGerente() {
-    await ensureState();
-    const reached = await withFolder(async (f) => {
-      await checkFolderOnce(f);
-      await writeMyPresence(f, true);
-      presences = readOnline(await readPresences(f)).bySeller;
-      await absorbLocal();
-      const s = state!;
+  async function readGroupId(f: FolderLike): Promise<string> {
+    const t = await f.readText(PATHS.root);
+    try { const id = t ? (JSON.parse(t) as { groupId?: unknown }).groupId : null; return typeof id === 'string' ? id : ''; } catch { return ''; }
+  }
+
+  /**
+   * Sincroniza com a pasta (gerente). Base = estado da pasta se este PC nunca sincronizou com ela (groupId) ou se ela
+   * está à frente do último rev visto; senão, o estado local. Sobre a base entram os leads sujos do banco local e,
+   * com `withRequests`, os pedidos dos vendedores. Grava se houver algo novo.
+   */
+  async function syncFolder(f: FolderLike, withRequests: boolean) {
+    await absorbLocal();
+    const remote = await readGroup(f);
+    const gid = await readGroupId(f);
+    const fresh = sync.groupId !== gid || sync.baseRev === null;
+    const useRemote = !!remote && (fresh || remote.rev > (sync.baseRev ?? -1));
+    let base = await mergeLocal(useRemote ? remote! : state!);
+    state = base;
+    const inSync = !!remote && (useRemote || remote.rev === sync.baseRev);
+    if (useRemote) sync = { ...sync, groupId: gid, baseRev: remote!.rev };
+    await mirrorMeta(state);
+    if (withRequests) {
       const batches: PcRequests[] = [];
       for (const pcId of await f.list('pcs')) {
         // O pcId vem do nome da pasta, nunca do conteúdo do arquivo.
         if (isPcId(pcId) && pcId !== deps.pcId) batches.push({ ...(await readRequests(f, pcId)), pcId });
       }
-      // Edições locais feitas durante as leituras acima são preservadas pelo mirrorChanged (mescla com `s`).
-      const sellerByPc = Object.fromEntries(s.sellers.filter((x) => x.pcId).map((x) => [x.pcId!, x]));
-      const next = applyRequests(s, batches, { sellerByPc, now: iso(), managerOnline: true });
-      if (next !== s) { state = next; dirty = true; await mirrorChanged(s, next); }
-      if (dirty) { await writeGroup(f, state!); dirty = false; }
+      const sellerByPc = Object.fromEntries(base.sellers.filter((x) => x.pcId).map((x) => [x.pcId!, x]));
+      const next = applyRequests(base, batches, { sellerByPc, now: iso(), managerOnline: true });
+      if (next !== base) {
+        // Edições locais feitas durante as leituras acima são preservadas pela mescla do mirrorChanged.
+        await mirrorChanged(base, next);
+        sync.metaDirty = true;
+        state = base = next;
+        await mirrorMeta(state);
+      }
+    }
+    // A pasta só fica para trás do local se foi restaurada de uma cópia antiga: aí regrava.
+    if (inSync && !dirtyLeads.size && !sync.metaDirty) return;
+    const written = { ...base, rev: Math.max(remote?.rev ?? 0, base.rev, state!.rev) + 1, updatedAt: iso() };
+    await writeGroup(f, written);
+    state = written;
+    sync = { groupId: gid, baseRev: written.rev, metaDirty: false };
+    dirtyLeads.clear();
+    await mirrorMeta(state);
+  }
+
+  async function tickGerente() {
+    await ensureState();
+    const reached = await withFolder(async (f) => {
+      await writeMyPresence(f, true);
+      presences = readOnline(await readPresences(f)).bySeller;
+      await syncFolder(f, true);
     });
-    // Pasta indisponível: o local segue valendo (e entra no estado) até ela voltar.
+    // Pasta indisponível: o local segue valendo (marcado como sujo) até ela voltar.
     if (!reached) await absorbLocal();
     emitState();
   }
 
+  /** Mudança do próprio gerente sobre o estado: espelha, marca como suja e tenta gravar. */
+  async function commitGerente(base: GroupState, next: GroupState) {
+    await mirrorChanged(base, next);
+    for (const [id, l] of Object.entries(next.leads)) {
+      const b = Object.hasOwn(base.leads, id) ? base.leads[id] : undefined;
+      if (!b || !sameShared(b, l)) dirtyLeads.add(id);
+    }
+    sync.metaDirty = true;
+    state = next;
+    await mirrorMeta(state);
+    await withFolder((f) => syncFolder(f, false));
+  }
+
   async function distributeGerente(leadId: string, reason: string) {
-    // Presença do momento; com a pasta fora do ar vale a última lida.
-    await withFolder(async (f) => { await checkFolderOnce(f); presences = readOnline(await readPresences(f)).bySeller; });
+    // Estado e presença do momento; com a pasta fora do ar vale a última lida.
+    await withFolder(async (f) => { await syncFolder(f, false); presences = readOnline(await readPresences(f)).bySeller; });
     await absorbLocal();
     const s = state!;
     const existing = Object.hasOwn(s.leads, leadId) ? s.leads[leadId] : undefined;
@@ -360,13 +426,11 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     const nl: SharedLead = assigned
       ? { ...lead, ownerId, history: [...lead.history, { at: iso(), type: from ? 'transferido' : 'atribuido', from, to: ownerId, reason }] }
       : lead;
-    state = bump(s, { leads: { ...s.leads, [leadId]: nl }, distribution: cfg });
-    dirty = true;
-    await saveGerente(s);
+    await commitGerente(s, { ...s, leads: { ...s.leads, [leadId]: nl }, distribution: cfg, updatedAt: iso() });
   }
 
   async function requestGerente(r: NewRequest): Promise<string> {
-    await withFolder(checkFolderOnce);
+    await withFolder((f) => syncFolder(f, false));
     await absorbLocal();
     const s = state!;
     const reqId = newId();
@@ -379,9 +443,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       { sellerByPc: { [deps.pcId]: me }, now: iso(), managerOnline: true });
     const res = next.acks[deps.pcId].results[reqId];
     delete next.acks[deps.pcId].results[reqId]; // o gerente recebe o resultado na hora; não guarda
-    state = next;
-    dirty = true;
-    await saveGerente(s);
+    await commitGerente(s, next);
     deps.onResult?.({ reqId, ok: res.ok, message: resultMessage(res, next, r.leadId) });
     emitState();
     return reqId;

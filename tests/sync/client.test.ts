@@ -335,3 +335,82 @@ test('intervalo vem das configurações (padrão 3 s)', () => {
   expect(syncInterval({ syncIntervalMs: 10 })).toBe(3000);
   expect(syncInterval({ syncIntervalMs: '5000' })).toBe(3000);
 });
+
+describe('sync client — reconciliação do gerente (baseRev/dirtyLeads)', () => {
+  const L2 = '5531900000002@c.us';
+  const L3 = '5531900000003@c.us';
+  const folderWithState = async (rev = 2) => {
+    const f = memoryFolder();
+    await setup(f, { leads: [lead(L1, { ownerId: 's2' }), lead(L2), lead(L3, { ownerId: 's3', stage: 'concluido' })] });
+    const s = (await readGroup(f))!; s.rev = rev; await writeGroup(f, s);
+    return f;
+  };
+
+  test('gerente novo offline, duas edições em tiques diferentes: a pasta mantém vendedores e leads dela', async () => {
+    const f = await folderWithState(0); f.offline = true; // pasta recém-preparada: rev 0
+    const g = mgr(f);
+    await g.tick();
+    await gerenteDb.leads.put({ ...lead(L2, { stage: 'atendimento' }), botActive: false });
+    await g.tick();
+    await gerenteDb.leads.update(L2, { tags: ['vip'] });
+    await g.tick(); await g.tick();
+    f.offline = false; await g.tick();
+    const s = (await readGroup(f))!;
+    expect(s.sellers.map((x) => x.id)).toEqual(['g1', 's2', 's3']);
+    expect(s.leads[L1].ownerId).toBe('s2');
+    expect(s.leads[L3]).toMatchObject({ ownerId: 's3', stage: 'concluido' });
+    expect(s.leads[L2]).toMatchObject({ stage: 'atendimento', tags: ['vip'] });
+    expect(s.rev).toBeGreaterThan(0);
+    expect((await gerenteDb.leads.get(L1))?.ownerId).toBe('s2');
+  });
+
+  test('o mesmo com o painel recarregado entre a edição e a reconexão', async () => {
+    const f = await folderWithState(); f.offline = true;
+    const g1 = mgr(f);
+    await g1.tick();
+    await gerenteDb.leads.put({ ...lead(L2, { stage: 'atendimento' }), botActive: false });
+    await g1.tick(); await g1.tick();
+    const g2 = mgr(f); // painel recarregado
+    await g2.tick();
+    f.offline = false; await g2.tick();
+    const s = (await readGroup(f))!;
+    expect(s.sellers.map((x) => x.id)).toEqual(['g1', 's2', 's3']);
+    expect(s.leads[L1].ownerId).toBe('s2');
+    expect(s.leads[L2].stage).toBe('atendimento');
+    expect((await gerenteDb.leads.get(L2))?.stage).toBe('atendimento');
+    expect(g2.status().pendingLocal).toBe(0);
+  });
+
+  test('gerente já sincronizado: edição offline continua depois de reconectar e recarregar', async () => {
+    const f = await folderWithState();
+    const g1 = mgr(f);
+    await g1.tick();
+    f.offline = true;
+    await gerenteDb.leads.update(L2, { stage: 'perdido' });
+    await g1.tick(); await g1.tick();
+    expect(g1.status().pendingLocal).toBe(1);
+    const g2 = mgr(f);
+    f.offline = false; await g2.tick();
+    const s = (await readGroup(f))!;
+    expect(s.leads[L2].stage).toBe('perdido');
+    expect(s.leads[L1].ownerId).toBe('s2');
+    expect(s.sellers).toHaveLength(3);
+    const rev = s.rev;
+    await g2.tick();
+    expect((await readGroup(f))!.rev).toBe(rev);
+  });
+
+  test('histórico de lead sujo é unido com o da pasta', async () => {
+    const f = await folderWithState();
+    const g = mgr(f);
+    await g.tick();
+    const s = (await readGroup(f))!;
+    s.leads[L2].history = [{ at: '2026-11-01T00:00:00Z', type: 'atribuido', from: null, to: 's2' }];
+    s.rev += 5; await writeGroup(f, s); // pasta à frente (ex.: banco restaurado)
+    await gerenteDb.leads.update(L2, { history: [{ at: '2026-11-02T00:00:00Z', type: 'etapa', from: 'novo', to: 'perdido' }], stage: 'perdido' });
+    await g.tick();
+    const out = (await readGroup(f))!.leads[L2];
+    expect(out.stage).toBe('perdido');
+    expect(out.history.map((e) => e.type)).toEqual(['atribuido', 'etapa']);
+  });
+});
