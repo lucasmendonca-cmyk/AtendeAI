@@ -5,7 +5,8 @@ import { collectHwRaw } from '../license/hwid';
 import { machineKeyFromRaw } from '../license/core';
 import { logger } from '../shared/logger';
 import type { RuntimeMsg } from '../shared/messages';
-import type { Role, Settings } from '../shared/types';
+import { getSettings } from '../shared/settings';
+import type { Role } from '../shared/types';
 import { createSyncClient, FolderPermissionError, syncInterval } from '../sync/client';
 import { fsFolder, getSavedFolder, type FolderLike } from '../sync/folder';
 import { Panel, readLicense, type PanelSync, type SyncView } from './Panel';
@@ -33,7 +34,7 @@ async function startSync(): Promise<PanelSync> {
   const got = await chrome.storage.local.get(['role', 'pcId']);
   const role = (got.role as Role | undefined) ?? null;
   const pcId = (got.pcId as string | undefined) ?? '';
-  const settings = (await db.kv.get('settings'))?.value as Partial<Settings> | undefined;
+  const settings = await getSettings();
   const sellerId = settings?.sellerId ?? null;
 
   let view: SyncView = { state: null, status: null, result: null };

@@ -8,7 +8,8 @@ import { logger } from '../shared/logger';
 import { isIndividualChat } from '../shared/ids';
 import { resolveActiveLead } from './activeLead';
 import { sendRuntime, type ChatSummary } from '../shared/messages';
-import type { Lead, QuickReply, Role, Settings } from '../shared/types';
+import { getSettings, saveSettings } from '../shared/settings';
+import type { Lead, QuickReply, Role } from '../shared/types';
 import type { Access } from '../sync/membership';
 import { markProvisional, type SyncClient, type SyncResult, type SyncStatus } from '../sync/client';
 import type { FolderLike } from '../sync/folder';
@@ -20,6 +21,7 @@ import { LeadCard, type LeadActions } from './LeadCard';
 import { BlockedScreen, LicenseBanner } from './LicenseBanner';
 import { QuickReplies } from './QuickReplies';
 import { Suggestions } from './Suggestions';
+import { isAiUnlocked, onAiLockChange, unlockAi } from './aiKey';
 import { distributeLocal, startBot } from './bot';
 import { useWa } from './useWa';
 
@@ -27,16 +29,6 @@ type Tab = 'conversas' | 'contato' | 'respostas';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'conversas', label: 'Conversas' }, { id: 'contato', label: 'Contato' }, { id: 'respostas', label: 'Respostas' },
 ];
-
-/** Configurações completas vêm em outra tarefa; aqui só a paleta, isolada nestas duas funções. */
-async function readPalette(): Promise<PaletteName> {
-  const row = await db.kv.get('settings');
-  return (row?.value as Partial<Settings> | undefined)?.palette ?? 'brisa';
-}
-async function writePalette(palette: PaletteName): Promise<void> {
-  const row = await db.kv.get('settings');
-  await db.kv.put({ key: 'settings', value: { ...((row?.value as object) ?? {}), palette } });
-}
 
 export async function readLicense(): Promise<LicStatus> {
   const got = await chrome.storage.local.get(['license', 'trialStart', 'lastSeen']);
@@ -151,6 +143,10 @@ export function Panel({ sync }: { sync: PanelSync }) {
   const [activeLead, setActiveLead] = useState<Lead | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [swapDismissed, setSwapDismissed] = useState(false);
+  const [aiProvider, setAiProvider] = useState<'anthropic' | 'openai' | null>(null);
+  const [aiPin, setAiPin] = useState('');
+  const [aiError, setAiError] = useState('');
+  const aiUnlocked = useSyncExternalStore(onAiLockChange, isAiUnlocked);
   // Com sincronização, o acesso só vale depois do primeiro status (nada de bot ou leads antes de conferir).
   const access: Access = view.status ? (view.status.access ?? { ok: true }) : (sync.client ? WAITING : { ok: true });
   const accessKey = access.ok ? '' : access.message;
@@ -165,7 +161,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
   const reloadReplies = useCallback(() => { void listQuickReplies().then(setReplies); }, []);
 
   useEffect(() => {
-    void readPalette().then((p) => { setPalette(p); applyPalette(p); });
+    void getSettings().then((st) => { setPalette(st.palette); applyPalette(st.palette); setAiProvider(st.ai.provider); });
     reloadLeads();
     reloadReplies();
   }, [reloadLeads, reloadReplies]);
@@ -282,7 +278,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
     const next = nextPalette(palette);
     setPalette(next);
     applyPalette(next);
-    await writePalette(next);
+    await saveSettings({ palette: next });
   };
 
   if (status?.blocked) {
@@ -304,6 +300,16 @@ export function Panel({ sync }: { sync: PanelSync }) {
         <Button variant="ghost" onClick={() => void togglePalette()} title="Trocar as cores">Cores: {PALETTE_LABELS[palette]}</Button>
       </header>
       {status && <LicenseBanner status={status} />}
+      {role === 'gerente' && aiProvider && !aiUnlocked && (
+        <form className="flex items-center gap-2 border-b border-gray-200 px-3 py-1 text-xs"
+          onSubmit={(e) => { e.preventDefault(); unlockAi(aiPin).then(() => { setAiPin(''); setAiError(''); }, (err: Error) => setAiError(err.message)); }}>
+          <label htmlFor="aa-ai-pin" className="font-medium">Desbloquear IA</label>
+          <input id="aa-ai-pin" type="password" autoComplete="off" className="w-24 rounded-md border border-gray-300 px-2 py-1" placeholder="PIN"
+            value={aiPin} onChange={(e) => setAiPin(e.target.value)} />
+          <Button type="submit" variant="ghost" disabled={!aiPin}>Liberar</Button>
+          {aiError && <span role="alert" className="text-red-700">{aiError}</span>}
+        </form>
+      )}
       {role === 'vendedor' && me && sync.client && (
         <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-1 text-xs">
           <span className={me.absent ? 'font-semibold text-amber-700' : 'text-gray-600'}>{me.absent ? 'Você está ausente: não recebe contatos novos.' : 'Você está disponível.'}</span>

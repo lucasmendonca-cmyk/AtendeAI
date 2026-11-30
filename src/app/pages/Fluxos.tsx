@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../../crm/db';
+import { getSettings, saveSettings } from '../../shared/settings';
 import { EXAMPLE_FLOW, validateFlow, type Block, type Flow } from '../../flow/schema';
 import { Button } from '../../ui/components/Button';
 import { Canvas } from '../flow/Canvas';
@@ -30,11 +31,11 @@ export function Fluxos() {
   useEffect(() => {
     if (role !== 'gerente') return;
     (async () => {
-      const [draft, active, settings] = await Promise.all([db.kv.get('flow:draft'), db.kv.get('flow:active'), db.kv.get('settings')]);
+      const [draft, active, settings] = await Promise.all([db.kv.get('flow:draft'), db.kv.get('flow:active'), getSettings()]);
       const start = [draft, active].map((r) => (r ? validateShape(r.value) : null)).find(Boolean);
       if (start) setFlow(start);
       setHasActive(!!active);
-      setBotEnabled(!!(settings?.value as { botEnabled?: boolean } | undefined)?.botEnabled);
+      setBotEnabled(settings.botEnabled);
       setLoaded(true);
     })().catch(() => setLoaded(true));
   }, [role]);
@@ -71,8 +72,7 @@ export function Fluxos() {
   }
 
   async function toggleBot(on: boolean) {
-    const row = await db.kv.get('settings');
-    await db.kv.put({ key: 'settings', value: { ...((row?.value as object | undefined) ?? {}), botEnabled: on } });
+    await saveSettings({ botEnabled: on });
     setBotEnabled(on);
   }
 

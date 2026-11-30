@@ -19,6 +19,8 @@ vi.mock('../../src/license/hwid', () => ({ collectHwRaw: async () => 'hw' }));
 vi.mock('../../src/license/status', () => ({ computeStatus: () => new Promise(() => {}) }));
 
 import { NOT_REGISTERED, Panel, type PanelSync, type SyncView } from '../../src/panel/Panel';
+import { lockAi } from '../../src/panel/aiKey';
+import { saveAiKey } from '../../src/shared/settings';
 import { emptyGroup } from '../../src/sync/protocol';
 
 const view = (o: Partial<SyncView> = {}): SyncView => ({
@@ -34,9 +36,27 @@ beforeEach(() => {
     runtime: { getManifest: () => ({ version: '1.0.0' }), sendMessage: vi.fn(async () => ({ ok: true })) },
   };
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); lockAi(); });
 
 describe('Panel', () => {
+  test('gerente com IA configurada: Desbloquear IA com PIN errado avisa; PIN certo some o campo', async () => {
+    await saveAiKey('anthropic', 'sk-ant-1', '1234');
+    render(<Panel sync={sync({ role: 'gerente' })} />);
+    const pin = await screen.findByLabelText('Desbloquear IA');
+    await userEvent.type(pin, '0000');
+    await userEvent.click(screen.getByRole('button', { name: 'Liberar' }));
+    expect((await screen.findByText('PIN incorreto'))).toBeTruthy();
+    await userEvent.clear(pin);
+    await userEvent.type(pin, '1234');
+    await userEvent.click(screen.getByRole('button', { name: 'Liberar' }));
+    await vi.waitFor(() => expect(screen.queryByLabelText('Desbloquear IA')).toBeNull());
+  });
+  test('vendedor nunca vê o campo Desbloquear IA', async () => {
+    await saveAiKey('anthropic', 'sk-ant-1', '1234');
+    render(<Panel sync={sync()} />);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByLabelText('Desbloquear IA')).toBeNull();
+  });
   test('vendedor sem cadastro vê o aviso no contato', async () => {
     render(<Panel sync={sync()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Contato' }));

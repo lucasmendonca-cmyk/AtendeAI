@@ -3,6 +3,7 @@ import { db as appDb, type AtendeAIDb, type OutboxRow } from '../crm/db';
 import { chooseOwner, eligibleMembers } from '../crm/distribution';
 import { isIndividualChat, newId } from '../shared/ids';
 import { logger } from '../shared/logger';
+import { saveSettings } from '../shared/settings';
 import type { Lead, Perms, Role, Seller } from '../shared/types';
 import { autoBackup } from '../backup/backup';
 import { applyRequests } from './authority';
@@ -73,6 +74,16 @@ export interface SyncClient {
 /** Mesmo formato de `newId()` (crypto.randomUUID), usado no Onboarding para o pcId. */
 const PC_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const isPcId = (s: string) => PC_ID.test(s);
+
+/** Guarda um pedido do vendedor no outbox local; o painel entrega ao gerente no próximo tique (serve também para a página do app). */
+export async function enqueueRequest(d: AtendeAIDb, r: NewRequest, createdAt: string): Promise<string> {
+  const id = newId();
+  await d.transaction('rw', d.outbox, async () => {
+    const last = (await d.outbox.toArray()).reduce((m, x) => Math.max(m, Number(x.order) || 0), 0);
+    await d.outbox.add({ id, createdAt, order: last + 1, req: r });
+  });
+  return id;
+}
 
 /** Intervalo da sincronização: settings.syncIntervalMs (mínimo 1 s) ou o padrão de 3 s (rede local). */
 export function syncInterval(settings: { syncIntervalMs?: unknown } | undefined): number {
@@ -704,8 +715,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     const sid = remote.pcs[deps.pcId]?.sellerId;
     if (!sid || sid === sellerId) return;
     sellerId = sid;
-    const row = await d.kv.get('settings');
-    await d.kv.put({ key: 'settings', value: { ...((row?.value as object) ?? {}), sellerId: sid } });
+    await saveSettings({ sellerId: sid }, d);
   }
 
   /** Pede entrada no grupo uma vez (com nome, chave e número); de novo só se o número mudar. PC removido só volta por requestRejoin. */
@@ -759,11 +769,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
 
   async function requestVendedor(r: NewRequest): Promise<string> {
     if (refused()) return '';
-    const reqId = newId();
-    await d.transaction('rw', d.outbox, async () => {
-      const last = (await d.outbox.toArray()).reduce((m, x) => Math.max(m, Number(x.order) || 0), 0);
-      await d.outbox.add({ id: reqId, createdAt: iso(), order: last + 1, req: r } satisfies Row);
-    });
+    const reqId = await enqueueRequest(d, r, iso());
     // Já está guardado no outbox: falha na entrega só adia para o próximo tique.
     await guarded(() => withFolder(flush));
     return reqId;

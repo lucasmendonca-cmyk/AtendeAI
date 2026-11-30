@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { db } from '../../crm/db';
 import { computeMetrics, formatFirstResponse, periodRange, STAGES, type Period } from '../../metrics/compute';
+import { getSettings } from '../../shared/settings';
 import type { Lead, Seller, Stage } from '../../shared/types';
 
 const PERIODS: { id: Period; label: string }[] = [{ id: 'hoje', label: 'Hoje' }, { id: '7d', label: '7 dias' }, { id: '30d', label: '30 dias' }];
@@ -53,11 +54,11 @@ export function Dashboard() {
     let alive = true;
     const load = async () => {
       const [{ role }, settings, group, all] = await Promise.all([
-        chrome.storage.local.get('role') as Promise<{ role?: string }>, db.kv.get('settings'), db.kv.get('group'), db.leads.toArray(),
+        chrome.storage.local.get('role') as Promise<{ role?: string }>, getSettings(), db.kv.get('group'), db.leads.toArray(),
       ]);
       if (!alive) return;
       const sl = ((group?.value as { sellers?: Seller[] } | undefined)?.sellers ?? []);
-      const mine = ((settings?.value as { sellerId?: string | null } | undefined)?.sellerId) ?? null;
+      const mine = settings.sellerId;
       const me = sl.find((s) => s.id === mine);
       setSellers(sl);
       setLeads(all);
