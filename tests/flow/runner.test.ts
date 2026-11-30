@@ -375,3 +375,11 @@ test('ausência não conta como primeira resposta (nem o eco dela)', async () =>
   lead = (await appDb.leads.get(CHAT))!;
   expect(lead.firstResponseMs).toBe(13.5 * 3_600_000);
 });
+
+test('bloco com texto vazio não envia e não trava o passo', async () => {
+  const flow: Flow = { ...ex3, blocks: ex3.blocks.map(b => (b.id === 'b1' ? { ...b, text: '  ' } : b)) as Flow['blocks'] };
+  const s = setup(flow);
+  await s.runner.onMessage(m({ id: 'a' }));
+  expect(s.sent.map(x => x.text)).toEqual(['1 Preços 2 Atendente']);
+  expect(await appDb.botSessions.get(CHAT)).toMatchObject({ at: 'b2', handled: ['a'] });
+});

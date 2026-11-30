@@ -104,7 +104,8 @@ export function createRunner(deps: RunnerDeps): Runner {
    * queda durante a espera não perca a mensagem. Devolve false se não enviou (falha ou humano assumiu).
    */
   async function sendOnce(chatId: string, key: string, text: string, opts: { firstResponse?: boolean } = {}): Promise<boolean> {
-    if (!text.trim() || humanTook.has(chatId)) return false;
+    if (humanTook.has(chatId)) return false;
+    if (!text.trim()) return true; // nada a enviar não impede o passo
     if (await db.sentKeys.get(key)) return true;
     typing(chatId, true);
     await deps.delay(1500 + deps.random() * 2500);
