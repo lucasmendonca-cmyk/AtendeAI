@@ -74,6 +74,31 @@ const SHARED_KEYS = Object.keys({
 const toShared = (l: Lead): SharedLead => Object.fromEntries(SHARED_KEYS.map((k) => [k, l[k]])) as SharedLead;
 const sameShared = (a: SharedLead, b: SharedLead) => SHARED_KEYS.every((k) => JSON.stringify(a[k]) === JSON.stringify(b[k]));
 
+/** Resumo curto (FNV-1a) dos campos compartilhados: detecta edição local feita antes de recarregar o painel. */
+const leadHash = (l: SharedLead): string => {
+  const t = JSON.stringify(SHARED_KEYS.map((k) => l[k]));
+  let h = 0x811c9dc5;
+  for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+  return (h >>> 0).toString(36);
+};
+
+const maxIso = (a: string | null, b: string | null) => (!a ? b : !b ? a : a >= b ? a : b);
+
+/**
+ * PC que nunca sincronizou com esta pasta: o lead da pasta manda (dono, etapa, etiquetas, nome, provisório);
+ * daqui só vem atividade (última mensagem, follow-up, "não automatizar") e o histórico.
+ */
+const mergeActivity = (r: SharedLead, l: SharedLead, history: SharedLead['history']): SharedLead => ({
+  ...r,
+  lastInboundAt: maxIso(r.lastInboundAt, l.lastInboundAt),
+  lastOutboundAt: maxIso(r.lastOutboundAt, l.lastOutboundAt),
+  firstResponseMs: r.firstResponseMs ?? l.firstResponseMs,
+  followupAttempts: Math.max(r.followupAttempts, l.followupAttempts),
+  followupLastAt: maxIso(r.followupLastAt, l.followupLastAt),
+  noAutomation: r.noAutomation || l.noAutomation,
+  history,
+});
+
 const blankLead = (id: string): SharedLead => {
   const phone = id.split('@')[0];
   return {
@@ -127,6 +152,8 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
    */
   let sync: { groupId: string | null; baseRev: number | null; metaDirty: boolean } = { groupId: null, baseRev: null, metaDirty: false };
   const dirtyLeads = new Set<string>();
+  /** Gerente: leadId → resumo do último valor sincronizado com a pasta (kv('group').sync.snap). */
+  const snap = new Map<string, string>();
   /** Vendedor: rev já espelhado no banco local. */
   let mirroredRev = -1;
   /** Presença por sellerId (última leitura). */
@@ -186,7 +213,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     }
   }
 
-  type StoredSync = { groupId?: unknown; baseRev?: unknown; dirtyLeads?: unknown; metaDirty?: unknown };
+  type StoredSync = { groupId?: unknown; baseRev?: unknown; dirtyLeads?: unknown; metaDirty?: unknown; snap?: unknown };
   async function loadLocal(): Promise<GroupState> {
     const { sync: saved, ...meta } = ((await d.kv.get('group'))?.value ?? {}) as Partial<GroupState> & { sync?: StoredSync };
     if (gerente && saved) {
@@ -196,15 +223,31 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
         metaDirty: saved.metaDirty === true,
       };
       if (Array.isArray(saved.dirtyLeads)) saved.dirtyLeads.forEach((id) => { if (typeof id === 'string') dirtyLeads.add(id); });
+      if (saved.snap && typeof saved.snap === 'object') {
+        for (const [id, h] of Object.entries(saved.snap as Record<string, unknown>)) if (typeof h === 'string') snap.set(id, h);
+      }
     }
     const leads = Object.fromEntries((await d.leads.toArray()).map((l) => [l.id, toShared(l)]));
+    if (gerente) {
+      // Edição feita aqui logo antes de recarregar (sem tique): difere do último valor sincronizado.
+      const never = sync.groupId === null || sync.baseRev === null;
+      for (const [id, l] of Object.entries(leads)) {
+        if (!isIndividualChat(id)) continue;
+        if (never || snap.get(id) !== leadHash(l)) dirtyLeads.add(id);
+      }
+    }
     return { ...emptyGroup(), ...meta, leads };
+  }
+
+  /** Último valor sincronizado de cada lead que não está sujo. */
+  function snapshotSynced() {
+    for (const [id, l] of Object.entries(state!.leads)) if (!dirtyLeads.has(id)) snap.set(id, leadHash(l));
   }
   const ensureState = async () => { if (!state) state = await loadLocal(); return state; };
 
   async function mirrorMeta(s: GroupState) {
     const { leads: _leads, ...meta } = s;
-    const value = gerente ? { ...meta, sync: { ...sync, dirtyLeads: [...dirtyLeads] } } : meta;
+    const value = gerente ? { ...meta, sync: { ...sync, dirtyLeads: [...dirtyLeads], snap: Object.fromEntries(snap) } } : meta;
     await d.kv.put({ key: 'group', value });
   }
 
@@ -306,9 +349,9 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   /**
    * Junta o banco local com `base`, numa transação. Lead sujo (marcado, diferente do que o estado em memória
    * tinha = editado agora há pouco, ou ausente da base) vai do banco para o estado, com o histórico unido; os demais vão de `base`
-   * para o banco (preservando botActive).
+   * para o banco (preservando botActive). `neverSynced`: a base é a pasta porque este PC nunca sincronizou com ela.
    */
-  async function mergeLocal(base: GroupState): Promise<GroupState> {
+  async function mergeLocal(base: GroupState, neverSynced: boolean): Promise<GroupState> {
     const mem = state!;
     const leads = { ...base.leads };
     await d.transaction('rw', d.leads, async () => {
@@ -324,7 +367,9 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
         // Também é sujo o lead que só existe aqui (a base nunca o viu).
         if (dirtyLeads.has(row.id) || !m || !b || !sameShared(m, sh)) {
           dirtyLeads.add(row.id);
-          const merged: SharedLead = { ...sh, history: unionHistory(b?.history ?? [], sh.history) };
+          const history = unionHistory(b?.history ?? [], sh.history);
+          // Nunca sincronizou: a linha local pode ser um lead em branco criado offline para um cliente que a pasta já tem.
+          const merged: SharedLead = b && neverSynced ? mergeActivity(b, sh, history) : { ...sh, history };
           leads[row.id] = merged;
           if (!sameShared(merged, sh)) puts.push({ ...row, ...merged });
         } else if (b && !sameShared(b, sh)) {
@@ -349,11 +394,12 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
    */
   async function syncFolder(f: FolderLike, withRequests: boolean) {
     await absorbLocal();
+    const prevRev = state!.rev;
     const remote = await readGroup(f);
     const gid = await readGroupId(f);
     const fresh = sync.groupId !== gid || sync.baseRev === null;
     const useRemote = !!remote && (fresh || remote.rev > (sync.baseRev ?? -1));
-    let base = await mergeLocal(useRemote ? remote! : state!);
+    let base = await mergeLocal(useRemote ? remote! : state!, useRemote && fresh);
     state = base;
     const inSync = !!remote && (useRemote || remote.rev === sync.baseRev);
     if (useRemote) sync = { ...sync, groupId: gid, baseRev: remote!.rev };
@@ -375,12 +421,17 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       }
     }
     // A pasta só fica para trás do local se foi restaurada de uma cópia antiga: aí regrava.
-    if (inSync && !dirtyLeads.size && !sync.metaDirty) return;
-    const written = { ...base, rev: Math.max(remote?.rev ?? 0, base.rev, state!.rev) + 1, updatedAt: iso() };
+    if (inSync && !dirtyLeads.size && !sync.metaDirty) {
+      snapshotSynced();
+      await mirrorMeta(state!);
+      return;
+    }
+    const written = { ...base, rev: Math.max(remote?.rev ?? 0, prevRev, base.rev) + 1, updatedAt: iso() };
     await writeGroup(f, written);
     state = written;
     sync = { groupId: gid, baseRev: written.rev, metaDirty: false };
     dirtyLeads.clear();
+    snapshotSynced();
     await mirrorMeta(state);
   }
 
