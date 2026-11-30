@@ -68,7 +68,12 @@ describe('Panel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reconectar pasta' }));
     expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ t: 'app:open', page: 'config' });
   });
-  test('botão Abrir AtendeAI abre o dashboard', async () => {
+  test('botão Abrir AtendeAI sem papel (cadastro não terminado) abre o início', async () => {
+    render(<Panel sync={sync({ role: null })} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir AtendeAI' }));
+    expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ t: 'app:open', page: 'inicio' });
+  });
+  test('botão Abrir AtendeAI com papel definido abre o dashboard', async () => {
     render(<Panel sync={sync()} />);
     await userEvent.click(screen.getByRole('button', { name: 'Abrir AtendeAI' }));
     expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ t: 'app:open', page: 'dashboard' });

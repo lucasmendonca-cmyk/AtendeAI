@@ -58,6 +58,15 @@ describe('io', () => {
 import { friendlyError, newBlock, nextBlockId, spreadIfStacked } from '../../src/app/flow/io';
 import { validateFlow } from '../../src/flow/schema';
 describe('helpers', () => {
+  test('spreadIfStacked organiza de cima para baixo: cada saída fica abaixo do bloco de origem', () => {
+    const f = spreadIfStacked(ex3);
+    const pos = new Map(f.blocks.map((b) => [b.id, b.position]));
+    for (const b of f.blocks) {
+      for (const t of ('next' in b ? [b.next] : b.type === 'menu' ? b.options.map((o) => o.next) : []).filter((x) => pos.has(x))) {
+        expect(pos.get(t)!.y).toBeGreaterThan(pos.get(b.id)!.y);
+      }
+    }
+  });
   test('spreadIfStacked só mexe quando tudo está empilhado', () => {
     expect(new Set(spreadIfStacked(ex3).blocks.map((b) => `${b.position.x},${b.position.y}`)).size).toBe(4);
     expect(spreadIfStacked(ALL)).toBe(ALL);

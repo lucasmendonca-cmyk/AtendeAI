@@ -102,12 +102,41 @@ export function nextBlockId(f: Flow, type: Block['type']): string {
   return `${type}-${n}`;
 }
 
-/** Se todos os blocos estão na mesma posição (ex.: fluxo de exemplo), espalha em grade para ficarem visíveis. */
+/** Destinos de saída de um bloco (próximo, opções do menu, sim/não). */
+function targets(b: Flow['blocks'][number]): string[] {
+  const t: string[] = [];
+  if ('next' in b) t.push(b.next);
+  if (b.type === 'menu') t.push(...b.options.map((o) => o.next));
+  if (b.type === 'condicao') t.push(b.yes, b.no);
+  return t;
+}
+
+/** Se todos os blocos estão na mesma posição (ex.: fluxo de exemplo), organiza de cima para baixo (as saídas ficam embaixo). */
 export function spreadIfStacked(f: Flow): Flow {
   if (f.blocks.length < 2) return f;
   const p0 = f.blocks[0].position;
   if (!f.blocks.every((b) => b.position.x === p0.x && b.position.y === p0.y)) return f;
-  return { ...f, blocks: f.blocks.map((b, i) => ({ ...b, position: { x: (i % 3) * 300, y: Math.floor(i / 3) * 240 } })) };
+  const byId = new Map(f.blocks.map((b) => [b.id, b]));
+  const level = new Map<string, number>();
+  const queue = [byId.has(f.startId) ? f.startId : f.blocks[0].id];
+  level.set(queue[0], 0);
+  for (let i = 0; i < queue.length; i++) {
+    for (const t of targets(byId.get(queue[i])!)) {
+      if (byId.has(t) && !level.has(t)) { level.set(t, level.get(queue[i])! + 1); queue.push(t); }
+    }
+  }
+  const extra = Math.max(-1, ...level.values()) + 1;
+  for (const b of f.blocks) if (!level.has(b.id)) level.set(b.id, extra);
+  const used = new Map<number, number>();
+  return {
+    ...f,
+    blocks: f.blocks.map((b) => {
+      const l = level.get(b.id)!;
+      const col = used.get(l) ?? 0;
+      used.set(l, col + 1);
+      return { ...b, position: { x: col * 300, y: l * 180 } };
+    }),
+  };
 }
 
 /** Mensagem do validador em linguagem de leigo (saída sem conexão aparece como destino vazio). */

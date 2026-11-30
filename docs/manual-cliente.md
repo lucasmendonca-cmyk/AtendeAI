@@ -28,19 +28,25 @@ A pasta é onde os computadores da equipe se encontram. Escolha **uma** das duas
 ## 2. Instalar a extensão
 1. Abra o Chrome e entre na **Chrome Web Store**.
 2. Procure por **AtendeAI** e clique em **Usar no Chrome**.
-3. Abra o `https://web.whatsapp.com` e entre com o número da empresa.
+3. Ao instalar, abre sozinha a tela **Bem-vindo ao AtendeAI**. Se ela não abrir, entre em `https://web.whatsapp.com`, faça login com o número da empresa e clique em **Abrir AtendeAI** no painel (enquanto o cadastro não termina, o botão leva a esta tela).
 
-## 3. Ativar o teste grátis
-1. No WhatsApp Web, clique em **Abrir AtendeAI** no painel.
-2. Escolha **Teste grátis 10 dias**. Não precisa de cadastro.
-3. Se já comprou, escolha **Já tenho licença** e cole o código.
+## 3. Licença: teste grátis ou código
+Na tela **Bem-vindo ao AtendeAI**:
+1. Para testar, clique em **Teste grátis 10 dias**. Não precisa de cadastro.
+2. Se já tem uma licença, clique em **Já tenho licença**, cole o código e confirme. Para voltar, use **Voltar**.
+3. Se quer comprar, clique em **Comprar licença** (abre o WhatsApp do Lucas com a chave do seu computador).
 
-## 4. Escolher a pasta da empresa
-1. Escolha **Gerente**.
-2. Digite o **seu nome** e o **nome da empresa**.
-3. Em **Onde fica a pasta de trabalho**, escolha **Rede local** ou **Google Drive**.
-4. Clique em **Escolher pasta** e selecione a pasta que você criou.
-5. Clique em **Continuar**. Aparece **Tudo pronto**.
+## 4. Cadastro do gerente e pasta da empresa
+Siga as telas, na ordem:
+1. Em **Este computador será:**, clique em **Gerente**.
+2. Em **Seu nome**, digite o seu nome e clique em **Continuar**.
+3. Em **Escolha a pasta de trabalho**, digite o **Nome da empresa**.
+4. Clique em **Escolher pasta**. Abre a janela do Chrome: selecione a pasta que você criou no passo 1 e confirme (se o Chrome perguntar, permita ver e editar os arquivos).
+5. Aparece **Pasta pronta** com o nome da pasta. Clique em **Continuar**. (Em **Escolher depois** você pula e escolhe a pasta mais tarde em **Configurações**.)
+6. Na tela de aviso, leia o texto sobre o risco de bloqueio do número, marque **Entendi os riscos** e clique em **Concluir**.
+7. Aparece **Tudo pronto**. Abra o WhatsApp Web para começar a atender.
+
+Depois, o menu no topo das páginas do AtendeAI leva a: Início, Licença, Fluxos, Follow-up, Vendedores, Distribuição, Dashboard, Configurações e Backup.
 
 ## 5. Cadastrar e ver os vendedores
 1. No menu de cima, abra **Vendedores**.
@@ -90,11 +96,15 @@ A pasta é onde os computadores da equipe se encontram. Escolha **uma** das duas
 2. Procure por **AtendeAI** e clique em **Usar no Chrome**.
 3. Abra o `https://web.whatsapp.com` e entre com o **mesmo número da empresa** (o do gerente).
 
-## 2. Escolher a mesma pasta
-1. Clique em **Abrir AtendeAI** e escolha **Vendedor**.
-2. Digite o seu nome.
-3. Clique em **Escolher pasta** e selecione **a mesma pasta** do gerente (pela rede ou pelo Google Drive).
-4. Clique em **Continuar**. Se o gerente tiver vaga, você entra sozinho.
+## 2. Cadastro do vendedor (licença e pasta)
+Ao instalar abre a tela **Bem-vindo ao AtendeAI**. Se não abrir, clique em **Abrir AtendeAI** no painel do WhatsApp Web.
+1. **Licença primeiro.** Clique em **Teste grátis 10 dias** ou, se você recebeu um código do seu computador, em **Já tenho licença** (cole o código e confirme). Cada computador precisa da sua licença ou do seu teste.
+2. Em **Este computador será:**, clique em **Vendedor**.
+3. Em **Seu nome**, digite o seu nome e clique em **Continuar**.
+4. Em **Escolha a pasta de trabalho**, clique em **Escolher pasta** e selecione **a mesma pasta** do gerente (pela rede ou pelo Google Drive). Se aparecer "Esta pasta ainda não foi preparada pelo gerente", peça para ele fazer o cadastro dele primeiro.
+5. Quando aparecer **Pasta pronta**, clique em **Continuar**.
+6. Leia o aviso de risco, marque **Entendi os riscos** e clique em **Concluir**.
+7. Aparece **Tudo pronto**. Se o gerente tiver vaga (limite de 4 computadores), você entra sozinho.
 
 ## 3. Usar o painel
 1. Na lateral do WhatsApp Web, o painel tem três abas: **Conversas**, **Contato** e **Respostas**.

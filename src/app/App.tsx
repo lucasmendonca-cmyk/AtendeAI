@@ -27,7 +27,7 @@ function GerenteOnly({ children }: { children: ReactNode }) {
 }
 
 const MENU: Record<'gerente' | 'vendedor', Array<[AppPage, string]>> = {
-  gerente: [['inicio', 'Início'], ['fluxos', 'Fluxos'], ['followup', 'Follow-up'], ['vendedores', 'Vendedores'], ['distribuicao', 'Distribuição'], ['dashboard', 'Dashboard'], ['config', 'Configurações'], ['backup', 'Backup']],
+  gerente: [['inicio', 'Início'], ['licenca', 'Licença'], ['fluxos', 'Fluxos'], ['followup', 'Follow-up'], ['vendedores', 'Vendedores'], ['distribuicao', 'Distribuição'], ['dashboard', 'Dashboard'], ['config', 'Configurações'], ['backup', 'Backup']],
   vendedor: [['licenca', 'Licença'], ['followup', 'Follow-up'], ['dashboard', 'Dashboard'], ['config', 'Configurações'], ['backup', 'Backup']],
 };
 

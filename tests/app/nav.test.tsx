@@ -21,7 +21,7 @@ describe('menu do AtendeAI', () => {
     role = 'gerente';
     location.hash = '#backup';
     render(<App />);
-    expect(await labels()).toEqual(['Início', 'Fluxos', 'Follow-up', 'Vendedores', 'Distribuição', 'Dashboard', 'Configurações', 'Backup']);
+    expect(await labels()).toEqual(['Início', 'Licença', 'Fluxos', 'Follow-up', 'Vendedores', 'Distribuição', 'Dashboard', 'Configurações', 'Backup']);
   });
 
   test('vendedor vê só as próprias páginas', async () => {

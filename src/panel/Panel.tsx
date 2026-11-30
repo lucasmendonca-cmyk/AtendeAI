@@ -338,7 +338,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
       <header className="flex items-center justify-between bg-primary px-3 py-2 text-white">
         <strong>AtendeAI</strong>
         <span className="flex items-center gap-1">
-          <Button variant="ghost" onClick={() => void sendRuntime({ t: 'app:open', page: 'dashboard' })}>Abrir AtendeAI</Button>
+          <Button variant="ghost" onClick={() => void sendRuntime({ t: 'app:open', page: role ? 'dashboard' : 'inicio' })}>Abrir AtendeAI</Button>
           <Button variant="ghost" onClick={() => void togglePalette()} title="Trocar as cores">Cores: {PALETTE_LABELS[palette]}</Button>
         </span>
       </header>
