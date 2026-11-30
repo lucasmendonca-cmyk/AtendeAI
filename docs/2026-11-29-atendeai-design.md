@@ -217,6 +217,20 @@ React + TypeScript + Tailwind; Vite com build MV3; IndexedDB (via `idb` ou Dexie
 - Risco de reprovação/remoção existe por automatizar serviço de terceiro; mitigação: propósito único claro, campanhas só para quem já conversou com limite por hora e palavra de saída, aviso de riscos visível. **Atenção:** a função de Comunicado é a mais sensível na revisão — descrever na listagem como "mensagens para clientes que já conversaram com a empresa".
 - Documento `docs/chrome-web-store.md` com o passo a passo completo (conta de desenvolvedor, taxa única de US$ 5, textos da listagem, capturas, justificativas, privacidade, envio, atualização).
 
+### 7.12 Funil livre e interface "atuar × configurar" (Lucas, 30/11)
+**Funil**
+- Um funil por empresa, com etapas que o **gerente** cria, renomeia, recolore, reordena e exclui (vendedor só move leads entre etapas). Vale para os 4 PCs pela pasta (estado do gerente).
+- Cada etapa tem nome, cor e uma marca opcional para o Dashboard: **em aberto**, **ganho** ou **perdido**. Taxa de conversão = ganho ÷ (ganho + perdido).
+- Lead novo entra na **primeira etapa** da lista. Precisa existir pelo menos uma etapa.
+- Excluir etapa com leads: o gerente escolhe a **etapa de destino** antes; os leads vão para ela (histórico registra). Fluxos do bot que apontam para a etapa excluída ficam inválidos até serem corrigidos (o bot não ativa fluxo inválido).
+- Funil inicial (pode ser todo alterado): Novo, Em atendimento, Aguardando, Perdido (perdido), Sem retorno (perdido), Concluído (ganho).
+- **Follow-up deixa de depender de "Perdido" fixo**: cada campanha de Follow-up escolhe **uma etapa existente**; entram os leads do dono que estão nela. As automações também apontam para etapas escolhidas nas configurações de follow-up do gerente: (a) "sem resposta há X dias → mover para [etapa]" (pode ficar desligada); (b) "esgotou as tentativas → mover para [etapa]"; (c) "cliente respondeu → voltar para [etapa]". Padrões: Perdido, Sem retorno, Em atendimento. Se a etapa escolhida for excluída, a automação desliga e aparece aviso.
+- Vendedores e cores: gerente adiciona, edita e exclui a qualquer momento (já previsto em 7.2).
+
+**Interface**
+- **No WhatsApp (atuar)**: faixa lateral à direita, só ícones, retrátil, apenas ações rápidas — lead (dono, etapa, etiquetas), mover etapa, respostas rápidas, anotações, transferir, bot neste lead, sugestões. No topo do painel, um menu **recolhido** com botão de expandir para ajustes gerais menos usados (bot ligado/desligado, status de licença, paleta) e o botão **Configurações**, que abre a configuração completa em **nova aba** do navegador.
+- **Configurações (configurar)**: página grande em aba própria, com menu lateral esquerdo retrátil (estado lembrado no PC): Início, Licença, Fluxos, Funil, Vendedores, Distribuição, Follow-up, Dashboard, Configurações gerais, Backup (vendedor vê só o que lhe cabe).
+
 ### 7.10 Entregáveis
 1. ZIP com `dist/` pronto para "Carregar sem compactação".
 2. Código-fonte completo (estrutura modular), testes Vitest do motor de fluxo, distribuição e licença.
