@@ -1,8 +1,11 @@
-// Edições do gerente sobre o estado do grupo (vendedores, permissões, distribuição, PCs). Funções puras + gravação na pasta.
+// Edições do gerente sobre o estado do grupo (vendedores, permissões, distribuição, PCs, funil). Funções puras + gravação na pasta.
 // Usado pela página do app, que não tem client de sincronização próprio: lê o estado.json, aplica a mudança e grava com rev + 1.
-import { newId, nowIso } from '../shared/ids';
-import type { DistributionConfig, Perms, Seller } from '../shared/types';
-import { deleteSeller } from './authority';
+import {
+  addStage, automationsOf, funnelOf, hasStage, isClosedStage, moveStage, stageRules, updateStage, type FunnelAutomations,
+} from '../crm/funnel';
+import { newId, nowIso, shortId } from '../shared/ids';
+import type { DistributionConfig, FunnelStage, Perms, Seller } from '../shared/types';
+import { deleteSeller, deleteStage } from './authority';
 import type { FolderLike } from './folder';
 import { DEFAULT_PERMS, SELLER_COLORS, removePc } from './membership';
 import { readGroup, withManager, writeGroup, type GroupState } from './protocol';
@@ -38,6 +41,12 @@ export type GroupOp =
   | { t: 'removePc'; pcId: string; destino: string | null }
   | { t: 'setDistribution'; mode: DistributionConfig['mode']; members: string[]; weights: Record<string, number>; managerServes: boolean }
   | { t: 'setFollowupCap'; perHour: number }
+  | { t: 'addStage'; name: string; color: string; mark: FunnelStage['mark'] }
+  | { t: 'updateStage'; id: string; patch: Partial<Pick<FunnelStage, 'name' | 'color' | 'mark'>> }
+  | { t: 'moveStage'; id: string; dir: -1 | 1 }
+  /** `targetId`: para onde vão os leads da etapa; null só para etapa sem leads. */
+  | { t: 'deleteStage'; id: string; targetId: string | null }
+  | { t: 'setAutomations'; automations: FunnelAutomations }
   | { t: 'replaceGroup'; state: GroupState }
   | { t: 'batch'; ops: GroupOp[] };
 
@@ -52,6 +61,11 @@ export function applyGroupOp(state: GroupState, op: GroupOp): GroupState {
     case 'removePc': return removePc(state, op.pcId, op.destino);
     case 'setDistribution': return setDistribution(state, op);
     case 'setFollowupCap': return setFollowupCap(state, op.perHour);
+    case 'addStage': return withFunnel(state, addStage(funnelOf(state), { id: freshStageId(state), name: op.name, color: op.color, mark: op.mark }));
+    case 'updateStage': return withFunnel(state, updateStage(funnelOf(state), op.id, op.patch));
+    case 'moveStage': return withFunnel(state, moveStage(funnelOf(state), op.id, op.dir));
+    case 'deleteStage': return deleteStage(state, op.id, op.targetId);
+    case 'setAutomations': return setAutomations(state, op.automations);
     case 'replaceGroup': return { ...structuredClone(op.state), rev: state.rev + 1 };
     case 'batch': return op.ops.reduce(applyGroupOp, state);
     default: throw new Error('Alteração desconhecida.');
@@ -157,9 +171,34 @@ export function setDistribution(
   return s;
 }
 
-/** Leads abertos (não concluídos) de um vendedor. */
-export const openLeadCount = (s: GroupState, sellerId: string): number =>
-  Object.values(s.leads).filter((l) => l.ownerId === sellerId && l.stage !== 'concluido').length;
+/** Leads abertos (não encerrados: nem ganho, nem sem retorno) de um vendedor. */
+export function openLeadCount(s: GroupState, sellerId: string): number {
+  const rules = stageRules(s);
+  return Object.values(s.leads).filter((l) => l.ownerId === sellerId && !isClosedStage(rules, l.stage)).length;
+}
+
+const withFunnel = (state: GroupState, funnel: FunnelStage[]): GroupState => ({ ...structuredClone(state), funnel });
+
+/** Id curto novo (não usado por nenhuma etapa). */
+function freshStageId(s: GroupState): string {
+  const used = new Set(funnelOf(s).map((x) => x.id));
+  let id = shortId();
+  while (used.has(id)) id = shortId();
+  return id;
+}
+
+/** Etapas das automações do follow-up. Cada uma precisa existir no funil ("sem resposta" pode ficar desligada com null). */
+export function setAutomations(state: GroupState, a: FunnelAutomations): GroupState {
+  const funnel = funnelOf(state);
+  const ok = (id: unknown) => typeof id === 'string' && hasStage(funnel, id);
+  if ((a.lostStageId !== null && !ok(a.lostStageId)) || !ok(a.exhaustedStageId) || !ok(a.replyStageId)) {
+    throw new Error('Escolha etapas que existam no funil.');
+  }
+  const next: FunnelAutomations = { lostStageId: a.lostStageId, exhaustedStageId: a.exhaustedStageId, replyStageId: a.replyStageId };
+  const cur = automationsOf(state);
+  if (state.automations && JSON.stringify(cur) === JSON.stringify(next)) return state;
+  return { ...structuredClone(state), automations: next };
+}
 
 export const FOLLOWUP_CAP_DEFAULT = 10;
 export const FOLLOWUP_CAP_MAX = 30;

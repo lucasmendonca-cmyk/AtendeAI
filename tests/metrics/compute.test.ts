@@ -17,7 +17,8 @@ describe('computeMetrics', () => {
       lead({ id: '3', lastInboundAt: '2026-11-01T11:00:00Z' })], R);
     expect(r).toMatchObject({ total: 2, avgFirstResponseMs: 90_000, transferRate: 0.5, followupSent: 0, followupReplied: 0, recoveryRate: 0 });
     expect(r.bySeller).toEqual(expect.arrayContaining([{ sellerId: 's2', total: 1, concluded: 1 }, { sellerId: 's3', total: 1, concluded: 0 }]));
-    expect(r.byStage).toEqual({ novo: 1, atendimento: 0, aguardando: 0, perdido: 0, concluido: 1 });
+    expect(r.byStage).toEqual({ novo: 1, atendimento: 0, aguardando: 0, perdido: 0, sem_retorno: 0, concluido: 1 });
+    expect(r.conversion).toBe(1);
   });
 
   test('sem dados: zeros sem NaN', () => {

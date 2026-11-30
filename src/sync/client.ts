@@ -1,6 +1,7 @@
 // Laço de sincronização pela pasta de trabalho: presença, pedidos (vendedor → gerente), estado (gerente → todos) e contingência.
 import { db as appDb, type AtendeAIDb, type OutboxRow } from '../crm/db';
 import { chooseOwner, eligibleMembers } from '../crm/distribution';
+import { entryStage, funnelOf } from '../crm/funnel';
 import { isIndividualChat, newId } from '../shared/ids';
 import { logger } from '../shared/logger';
 import { saveSettings } from '../shared/settings';
@@ -132,10 +133,11 @@ const mergeActivity = (r: SharedLead, l: SharedLead, history: SharedLead['histor
   history,
 });
 
-const blankLead = (id: string): SharedLead => {
+/** Lead em branco; entra na primeira etapa do funil do grupo (`g`). */
+const blankLead = (id: string, g: { funnel?: unknown } | null | undefined): SharedLead => {
   const phone = id.split('@')[0];
   return {
-    id, phone, name: phone, ownerId: null, provisional: false, stage: 'novo', tags: [], noAutomation: false,
+    id, phone, name: phone, ownerId: null, provisional: false, stage: entryStage(funnelOf(g)), tags: [], noAutomation: false,
     followupAttempts: 0, followupLastAt: null, lastInboundAt: null, lastOutboundAt: null, firstResponseMs: null, history: [],
   };
 };
@@ -162,10 +164,11 @@ export function distributeWithoutFolder(o: { sellerId: string | null; managerSer
  */
 export async function markProvisional(chatId: string, name: string, d: AtendeAIDb = appDb): Promise<void> {
   if (!isIndividualChat(chatId)) return;
+  const group = (await d.kv.get('group'))?.value as { funnel?: unknown } | undefined;
   await d.transaction('rw', d.leads, async () => {
     const cur = await d.leads.get(chatId);
     if (cur && (cur.ownerId || cur.provisional)) return;
-    const base: Lead = cur ?? { ...blankLead(chatId), name: name || chatId.split('@')[0], botActive: false };
+    const base: Lead = cur ?? { ...blankLead(chatId, group), name: name || chatId.split('@')[0], botActive: false };
     await d.leads.put({ ...base, provisional: true });
   });
 }
@@ -411,7 +414,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
           const n = next.leads[id];
           const c = cur[i];
           if (!c) { puts.push({ ...n, botActive: false }); return; }
-          const b = baseOf(id) ?? blankLead(id);
+          const b = baseOf(id) ?? blankLead(id, next);
           const merged = { ...c } as Record<string, unknown>;
           for (const k of SHARED_KEYS) {
             const j = (v: unknown) => JSON.stringify(v);
@@ -619,7 +622,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     const s = state!;
     const existing = Object.hasOwn(s.leads, leadId) ? s.leads[leadId] : undefined;
     if (!existing && !isIndividualChat(leadId)) return;
-    const lead = existing ?? blankLead(leadId);
+    const lead = existing ?? blankLead(leadId, s);
     const managerId = mySellerId() ?? '';
     const pres = managerId ? { ...presences, [managerId]: { online: true, absent: mySeller()?.absent ?? false } } : presences;
     const { ownerId, cfg } = chooseOwner(s.distribution, eligibleMembers(s, pres, managerId), lead.ownerId);

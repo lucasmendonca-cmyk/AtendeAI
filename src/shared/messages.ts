@@ -2,7 +2,7 @@ import type { GroupOp } from '../sync/manage';
 
 export type AppPage =
   | 'inicio' | 'licenca' | 'fluxos' | 'dashboard'
-  | 'vendedores' | 'distribuicao' | 'config' | 'backup' | 'followup';
+  | 'vendedores' | 'distribuicao' | 'config' | 'backup' | 'followup' | 'funil';
 
 export interface InboundMsg {
   id: string;

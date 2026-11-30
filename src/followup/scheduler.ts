@@ -1,14 +1,15 @@
 // Agendador do follow-up: roda no painel de cada PC (o envio sai do PC do dono do lead) a cada minuto.
 import type { AtendeAIDb } from '../crm/db';
+import { enterStage, stageMark, stageRules, stageSince, type GroupFunnel, type StageRules } from '../crm/funnel';
 import { blobToDataUrlB64, botTyping, errCode, sendAsBot, type BotBridge, type BotPart } from '../flow/botSend';
 import { isIndividualChat } from '../shared/ids';
 import { logger } from '../shared/logger';
 import type { InboundMsg } from '../shared/messages';
-import type { Lead, LeadEvent, Role, Stage } from '../shared/types';
+import type { Lead, LeadEvent, Role } from '../shared/types';
 import type { NewRequest } from '../sync/client';
 import {
-  applyReply, campaignProblem, concludedButAnswered, CONCLUDE_REASON, dueFollowups, exhaustedLeads, inSchedule, isOptOut, limitPerHour, markLostLeads,
-  lastOurs, perdidoSince, pickMessage, type FollowupConfig, type FollowupMsg,
+  applyReply, campaignProblem, CONCLUDE_REASON, dueFollowups, exhaustedLeads, inSchedule, isOptOut, limitPerHour, markLostLeads,
+  followupStagesOf, lastOurs, pickMessage, replyMovesStage, type FollowupConfig, type FollowupMsg,
 } from './rules';
 
 export interface Me { sellerId: string | null; role: Role }
@@ -20,6 +21,8 @@ export interface SchedulerDeps {
   getCampaigns(): Promise<FollowupConfig[]>;
   /** Teto do grupo por hora (gerente); undefined = sem grupo, vale o da campanha. */
   cap(): Promise<number | undefined>;
+  /** Funil e automações do grupo (estado do gerente); ausente ou null = funil padrão. */
+  funnel?(): Promise<GroupFunnel | null>;
   me(): Me;
   now(): Date;
   random(): number;
@@ -44,12 +47,11 @@ const CHAT_SLACK_MS = 60_000;
 const sendable = (m: FollowupMsg) => !!m.text.trim() || m.attachments.length > 0;
 
 /** Mudança de etapa feita pelo gerente (autoridade) direto no banco local, com motivo no histórico. */
-async function moveStage(db: AtendeAIDb, leadId: string, to: Stage, reason: string, at: string, when: (l: Lead) => boolean): Promise<boolean> {
+async function moveStage(db: AtendeAIDb, leadId: string, to: string, reason: string, at: string, when: (l: Lead) => boolean): Promise<boolean> {
   return db.transaction('rw', db.leads, async () => {
     const l = await db.leads.get(leadId);
     if (!l || l.stage === to || !when(l)) return false;
-    const patch = to === 'perdido' ? { followupAttempts: 0, followupLastAt: null } : {};
-    await db.leads.put({ ...l, ...patch, stage: to, history: [...l.history, { at, type: 'etapa', from: l.stage, to, reason }] });
+    await db.leads.put(enterStage(l, to, at, reason));
     return true;
   });
 }
@@ -59,24 +61,32 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
   let running = false;
   let lastMaintain = -Infinity;
 
-  async function maintain(): Promise<boolean> {
+  /** Funil, automações e etapas-alvo das campanhas de follow-up ligadas neste PC. */
+  async function rulesNow(campaigns: FollowupConfig[]): Promise<StageRules> {
+    return stageRules((await deps.funnel?.()) ?? null, followupStagesOf(campaigns));
+  }
+
+  async function maintain(campaigns: FollowupConfig[], r: StageRules): Promise<boolean> {
     const now = deps.now();
     if (now.getTime() - lastMaintain < MAINTAIN_EVERY_MS) return false;
     lastMaintain = now.getTime();
     const at = now.toISOString();
     const leads = await db.leads.toArray();
     let changed = false;
-    // Só com follow-up ligado no gerente o funil ganha "perdido" automático.
-    const fu = (await deps.getCampaigns()).filter((c) => c.enabled && c.kind === 'followup');
-    if (fu.length) {
+    // Só com follow-up ligado no gerente a automação "sem resposta" move leads (e só se a etapa dela existe).
+    const fu = campaigns.filter((c) => c.enabled && c.kind === 'followup');
+    if (fu.length && r.lost !== null) {
       const days = Math.min(...fu.map((c) => c.lostAfterDays));
-      for (const { leadId } of markLostLeads(leads, { lostAfterDays: days }, now)) {
-        const still = (l: Lead) => markLostLeads([l], { lostAfterDays: days }, now).length > 0;
-        changed = (await moveStage(db, leadId, 'perdido', `Sem resposta do cliente há ${days} dia${days > 1 ? 's' : ''}`, at, still)) || changed;
+      for (const { leadId, to } of markLostLeads(leads, { lostAfterDays: days }, now, r)) {
+        const still = (l: Lead) => markLostLeads([l], { lostAfterDays: days }, now, r).length > 0;
+        changed = (await moveStage(db, leadId, to, `Sem resposta do cliente há ${days} dia${days > 1 ? 's' : ''}`, at, still)) || changed;
       }
     }
-    for (const id of exhaustedLeads(leads, now)) {
-      changed = (await moveStage(db, id, 'concluido', CONCLUDE_REASON, at, (l) => exhaustedLeads([l], now).length > 0)) || changed;
+    const done = r.exhausted;
+    if (done !== null) {
+      for (const id of exhaustedLeads(leads, now, r)) {
+        changed = (await moveStage(db, id, done, CONCLUDE_REASON, at, (l) => exhaustedLeads([l], now, r).length > 0)) || changed;
+      }
     }
     return changed;
   }
@@ -106,7 +116,7 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
   /**
    * Numa transação: confere de novo se o lead ainda é devido, reserva a chave e já registra a tentativa no lead.
    * Chave já reservada neste ciclo (outra execução enviou, ou caiu antes de registrar) = 'record': registra sem enviar.
-   * Chave de um ciclo anterior em "perdido" (o cliente voltou e sumiu de novo) é reaproveitada.
+   * Chave de um ciclo anterior na etapa da campanha (o lead saiu e voltou para ela) é reaproveitada.
    */
   function claim(cfg: FollowupConfig, leadId: string, me: Me, now: Date, limit: number): Promise<Claim | null | 'cheio'> {
     return db.transaction('rw', [db.sentKeys, db.leads, db.kv], async () => {
@@ -115,7 +125,7 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
       const attempt = cfg.kind === 'comunicado' ? 1 : l.followupAttempts + 1;
       const key = `fu:${cfg.id}:${leadId}:${attempt}`;
       const cur = await db.sentKeys.get(key);
-      const since = cfg.kind === 'followup' ? perdidoSince(l) : null;
+      const since = cfg.kind === 'followup' ? stageSince(l, cfg.stageId) : null;
       const stale = !!cur && !!since && (cur.at ?? '') < since;
       const mode = cur && !stale ? 'record' : 'send';
       // 'record': mesmo instante do envio original (a autoridade reconhece o evento repetido).
@@ -209,10 +219,13 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
 
   async function run(): Promise<void> {
     const me = deps.me();
-    if (me.role === 'gerente' && (await maintain())) deps.changed?.();
+    const campaigns = await deps.getCampaigns();
+    const r = await rulesNow(campaigns);
+    if (me.role === 'gerente' && (await maintain(campaigns, r))) deps.changed?.();
     const cap = await deps.cap();
-    for (const cfg of await deps.getCampaigns()) {
-      if (!cfg.enabled || campaignProblem(cfg) || !inSchedule(cfg, deps.now())) continue;
+    for (const cfg of campaigns) {
+      // Etapa da campanha excluída do funil: a campanha fica parada (a página mostra o aviso).
+      if (!cfg.enabled || campaignProblem(cfg, r.funnel) || !inSchedule(cfg, deps.now())) continue;
       const limit = limitPerHour(cfg, cap);
       for (const l of dueFollowups(await db.leads.toArray(), cfg, me, deps.now())) {
         if (!inSchedule(cfg, deps.now())) break;
@@ -232,15 +245,16 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
   };
 }
 
-const OPEN_STAGES: ReadonlySet<Stage> = new Set(['novo', 'atendimento', 'aguardando', 'perdido']);
-
 /**
  * Vendedor (qualquer PC do grupo): mensagem recebida. Palavra de saída marca "não automatizar" aqui e pede ao gerente
- * (nada é enviado de volta). Qualquer outra resposta, em lead aberto (ou concluído sem retorno que o cliente respondeu),
- * é aplicada aqui (data e, em "perdido", a volta ao atendimento) e vira o pedido 'respondeu' ao gerente: o WhatsApp do
- * gerente pode estar fora do ar e a etapa deste PC pode estar atrasada. No gerente quem faz isso é o runner.
+ * (nada é enviado de volta). Qualquer outra resposta, em lead de etapa "em aberto" (ou que a resposta tira de uma etapa de
+ * follow-up), é aplicada aqui (data e, se for o caso, a volta para a etapa configurada) e vira o pedido 'respondeu' ao
+ * gerente: o WhatsApp do gerente pode estar fora do ar e a etapa deste PC pode estar atrasada. No gerente quem faz isso é o runner.
+ * `rules`: funil e automações do grupo com as etapas-alvo das campanhas deste PC (padrão: o funil padrão).
  */
-export async function followupInbound(msg: InboundMsg, o: { db: AtendeAIDb; now(): Date; request(r: NewRequest): Promise<string> }): Promise<void> {
+export async function followupInbound(
+  msg: InboundMsg, o: { db: AtendeAIDb; now(): Date; request(r: NewRequest): Promise<string>; rules?(): Promise<StageRules> },
+): Promise<void> {
   if (msg.fromMe || msg.isGroup || msg.isStatus || !isIndividualChat(msg.chatId)) return;
   const l = await o.db.leads.get(msg.chatId);
   if (!l) return;
@@ -251,11 +265,15 @@ export async function followupInbound(msg: InboundMsg, o: { db: AtendeAIDb; now(
     return;
   }
   const at = o.now().toISOString();
+  const r = (await o.rules?.()) ?? stageRules(null);
   const tell = await o.db.transaction('rw', o.db.leads, async () => {
     const cur = await o.db.leads.get(l.id);
-    if (!cur) return false;
-    await o.db.leads.put(applyReply(cur, at));
-    return OPEN_STAGES.has(cur.stage) || concludedButAnswered(cur, at);
+    if (!cur) return null;
+    await o.db.leads.put(applyReply(cur, at, r));
+    const moves = replyMovesStage(cur, at, r);
+    if (!moves && stageMark(r.funnel, cur.stage) !== 'aberto') return null;
+    // Etapa-alvo de uma campanha deste PC: o gerente não conhece as campanhas daqui.
+    return { followupStage: moves && r.followupStages.includes(cur.stage) ? cur.stage : undefined };
   });
-  if (tell) await o.request({ kind: 'respondeu', leadId: l.id, inboundAt: at });
+  if (tell) await o.request({ kind: 'respondeu', leadId: l.id, inboundAt: at, ...(tell.followupStage ? { followupStage: tell.followupStage } : {}) });
 }

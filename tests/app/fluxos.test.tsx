@@ -8,6 +8,7 @@ vi.mock('../../src/app/flow/Canvas', () => ({ Canvas: () => <div data-testid="ca
 import { db } from '../../src/crm/db';
 import { EXAMPLE_FLOW } from '../../src/flow/schema';
 import { Fluxos } from '../../src/app/pages/Fluxos';
+import { Inspector } from '../../src/app/flow/Inspector';
 
 function setRole(role: string | undefined) {
   (globalThis as any).chrome = { storage: { local: { get: vi.fn(async () => (role ? { role } : {})) } } };
@@ -59,4 +60,19 @@ describe('Fluxos', () => {
     render(<Fluxos />);
     expect(((await screen.findByRole('switch', { name: 'Bot ligado' })) as HTMLInputElement).checked).toBe(false);
   });
+});
+
+test('ação "mudar a etapa" lista o funil do grupo; etapa excluída impede ativar', async () => {
+  const funnel = [{ id: 'k1', name: 'Entrada', color: '#111111', mark: 'aberto' as const }, { id: 'k2', name: 'Fechou', color: '#222222', mark: 'ganho' as const }];
+  await db.kv.put({ key: 'group', value: { funnel } });
+  const acao = { id: 'a', position: { x: 0, y: 0 }, type: 'acao' as const, action: 'etapa' as const, value: 'perdido', next: 'b1' };
+  await db.kv.put({ key: 'flow:draft', value: { ...EXAMPLE_FLOW, startId: 'a', blocks: [acao, ...EXAMPLE_FLOW.blocks] } });
+  render(<Fluxos />);
+  expect(await screen.findByText(/etapa que não existe no funil/)).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Ativar fluxo' }) as HTMLButtonElement).disabled).toBe(true);
+  cleanup();
+  render(<Inspector block={acao} isStart funnel={funnel} onChange={() => {}} onSetStart={() => {}} onDelete={() => {}} />);
+  const sel = screen.getByLabelText('Etapa') as HTMLSelectElement;
+  expect([...sel.options].map((o) => o.textContent)).toEqual(['Escolha...', 'Etapa excluída do funil', 'Entrada', 'Fechou']);
+  expect(screen.getByRole('alert').textContent).toMatch(/excluída do funil/);
 });

@@ -162,6 +162,32 @@ describe('restauração do grupo (gerente)', () => {
     expect((await cdb.leads.toArray()).map((l) => l.id)).toEqual(['5531900000001@c.us']);
   });
 
+  test('o funil e as automações vão no backup do gerente e voltam para a pasta; as chaves de licença não são tocadas', async () => {
+    const funnel = [{ id: 'k1', name: 'Entrada', color: '#123456', mark: 'aberto' as const }, { id: 'k2', name: 'Fechou', color: '#654321', mark: 'ganho' as const }];
+    const automations = { lostStageId: null, exhaustedStageId: 'k2', replyStageId: 'k1' };
+    await db.kv.put({ key: 'group', value: { ...emptyGroup(), funnel, automations } });
+    const b = JSON.parse(JSON.stringify(await createBackup('gerente'))) as BackupFile;
+    expect(b.group).toMatchObject({ funnel, automations });
+
+    const f = memoryFolder();
+    await initFolder(f, 'Loja', GPC);
+    const cdb = new AtendeAIDb('AtendeAI-backup-funnel');
+    const client = createSyncClient({ folder: async () => f, role: 'gerente', pcId: GPC, sellerId: null, intervalMs: 3000, now: () => new Date(), db: cdb, onState() {}, onStatus() {} });
+    await client.tick();
+    const storage = { get: vi.fn(async () => ({ role: 'gerente', license: 'LIC1.x.y' })), set: vi.fn(), remove: vi.fn(), clear: vi.fn() };
+    (globalThis as any).chrome = { storage: { local: storage } };
+    try {
+      await restoreBackup(b, { folder: f, dispatch: (op) => dispatchGroupOp(op, { folder: async () => f, send: async (o) => client.applyOp(o) }), db: cdb });
+    } finally { delete (globalThis as any).chrome; }
+    expect((await readGroup(f))!).toMatchObject({ funnel, automations });
+    expect(storage.set).not.toHaveBeenCalled();
+    expect(storage.remove).not.toHaveBeenCalled();
+    expect(storage.clear).not.toHaveBeenCalled();
+    // Funil inválido (vazio) recusa o arquivo.
+    await expect(restoreBackup({ ...b, group: { ...b.group!, funnel: [] } }, { folder: f, role: 'gerente', dispatch: async () => ({ ok: true }) }))
+      .rejects.toThrow('Arquivo de backup inválido');
+  });
+
   test('applyGroupOp replaceGroup: rev atual + 1', () => {
     const cur = { ...emptyGroup(), rev: 7 };
     expect(applyGroupOp(cur, { t: 'replaceGroup', state: { ...emptyGroup(), rev: 2, tags: ['a'] } })).toMatchObject({ rev: 8, tags: ['a'] });

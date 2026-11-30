@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { Perms, Seller } from '../../shared/types';
 import { MAX_PCS, last4 } from '../../sync/membership';
 import { openLeadCount, PERM_LABELS, type GroupOp } from '../../sync/manage';
@@ -6,22 +6,13 @@ import type { GroupState } from '../../sync/protocol';
 import { Badge } from '../../ui/components/Badge';
 import { Button } from '../../ui/components/Button';
 import { ColorDot } from '../../ui/components/ColorDot';
+import { ColorPick } from '../../ui/components/ColorPick';
 import { Empty } from '../../ui/components/Empty';
 import { Modal } from '../../ui/components/Modal';
 import { licenseText } from '../license-text';
 import { isOnline, useGroup, type UseGroupOpts } from '../useGroup';
 
 const pcLabel = (id: string, names: Record<string, string>) => names[id] ? `${names[id]} (…${id.slice(-4)})` : `PC …${id.slice(-4)}`;
-
-/** O seletor dispara a cada arrastada; só grava na pasta quando o usuário termina (sai do campo). */
-function ColorPick({ label, value, onCommit }: { label: string; value: string; onCommit: (c: string) => void }) {
-  const [v, setV] = useState(value);
-  useEffect(() => setV(value), [value]);
-  return (
-    <input type="color" aria-label={label} value={v} className="h-7 w-7 cursor-pointer border-0 bg-transparent p-0"
-      onChange={(e) => setV(e.target.value)} onBlur={() => { if (v.toLowerCase() !== value.toLowerCase()) onCommit(v); }} />
-  );
-}
 
 type Target = { kind: 'seller'; seller: Seller } | { kind: 'pc'; pcId: string; seller: Seller | null };
 

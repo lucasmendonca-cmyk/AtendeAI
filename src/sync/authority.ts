@@ -1,19 +1,19 @@
 // Autoridade do gerente: aplica os pedidos dos vendedores ao estado do grupo. Funções puras.
 import { normalizePhone } from '../crm/csv';
+import { enterStage, entryStage, funnelOf, hasStage, isClosedStage, stageRules, stageSince } from '../crm/funnel';
 import { applyReply } from '../followup/rules';
 import { isIndividualChat, nowIso } from '../shared/ids';
-import type { Lead, LeadEvent, Perms, Seller, Stage } from '../shared/types';
+import type { Lead, LeadEvent, Perms, Seller } from '../shared/types';
 import type { GroupState, PcRequests, RequestResult, SharedLead, SyncRequest } from './protocol';
 
 const OK: RequestResult = { ok: true };
 const bad = (reason: 'ja_atribuido' | 'sem_permissao' | 'invalido'): RequestResult => ({ ok: false, reason });
 
-const newLead = (id: string, phone: string, name: string): SharedLead => ({
-  id, phone, name, ownerId: null, provisional: false, stage: 'novo', tags: [], noAutomation: false,
+/** Lead criado pelo gerente: entra na primeira etapa do funil do grupo. */
+const newLead = (s: GroupState, id: string, phone: string, name: string): SharedLead => ({
+  id, phone, name, ownerId: null, provisional: false, stage: entryStage(funnelOf(s)), tags: [], noAutomation: false,
   followupAttempts: 0, followupLastAt: null, lastInboundAt: null, lastOutboundAt: null, firstResponseMs: null, history: [],
 });
-
-const STAGES: readonly string[] = ['novo', 'atendimento', 'aguardando', 'perdido', 'concluido'];
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const hasSeller = (s: GroupState, id: unknown) => isStr(id) && s.sellers.some((x) => x.id === id);
 const isIso = (v: unknown): v is string => isStr(v) && Number.isFinite(Date.parse(v));
@@ -42,7 +42,7 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
       let l = lead;
       if (!l) {
         const phone = r.leadId.split('@')[0];
-        l = s.leads[r.leadId] = newLead(r.leadId, phone, phone);
+        l = s.leads[r.leadId] = newLead(s, r.leadId, phone, phone);
       }
       if (l.ownerId && l.ownerId !== me.id) return bad('ja_atribuido');
       if (!l.ownerId) { l.ownerId = me.id; event(l, { type: 'atribuido', from: null, to: me.id }); }
@@ -61,13 +61,10 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
     }
     case 'etapa': {
       if (!perms.moverFunil) return bad('sem_permissao');
-      if (!lead || !isStr(r.stage) || !STAGES.includes(r.stage)) return bad('invalido');
+      // Etapa que não existe no funil atual (excluída ou de um funil antigo): só este pedido é recusado.
+      if (!lead || !isStr(r.stage) || !hasStage(funnelOf(s), r.stage)) return bad('invalido');
       if (!owns(lead)) return bad('sem_permissao');
-      const from = lead.stage;
-      const to = r.stage as Stage;
-      lead.stage = to;
-      if (to === 'perdido' && from !== 'perdido') { lead.followupAttempts = 0; lead.followupLastAt = null; }
-      event(lead, { type: 'etapa', from, to });
+      Object.assign(lead, enterStage(lead, r.stage, now));
       return OK;
     }
     case 'etiqueta': {
@@ -107,7 +104,7 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
         if (!phone) continue;
         const id = `${phone}@c.us`;
         const name = isStr(row.name) ? row.name : phone;
-        const l = getLead(s, id) ?? (s.leads[id] = newLead(id, phone, name));
+        const l = getLead(s, id) ?? (s.leads[id] = newLead(s, id, phone, name));
         for (const t of row.tags) { addTag(t); if (!l.tags.includes(t)) l.tags.push(t); }
       }
       return OK;
@@ -130,8 +127,8 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
         lead.history.push({ at, type, campaignId: r.campaignId, ...(type === 'followup_enviado' && isIso(r.concludeAt) ? { concludeAt: r.concludeAt } : {}) });
       }
       lead.lastOutboundAt = maxIso(lead.lastOutboundAt, at);
-      // Resposta do cliente chegou antes do pedido: o lead já saiu de "perdido" e a contagem ficou zerada.
-      if (type === 'followup_enviado' && lead.stage === 'perdido') {
+      // Só conta no ciclo atual da etapa: se a resposta do cliente chegou antes do pedido, o lead já mudou de etapa e a contagem ficou zerada.
+      if (type === 'followup_enviado' && at >= (stageSince(lead, lead.stage) ?? '')) {
         lead.followupAttempts = Math.max(lead.followupAttempts, r.attempt!);
         lead.followupLastAt = maxIso(lead.followupLastAt, at);
       }
@@ -139,9 +136,11 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
     }
     case 'respondeu': {
       // Resposta do cliente vista num PC de vendedor (o WhatsApp do gerente pode não ter visto): sempre aceita.
-      // Lead perdido volta ao atendimento; concluído "Sem retorno" que o cliente respondeu também; os demais só ganham a data.
+      // Lead numa etapa de follow-up volta para a etapa configurada; "Sem retorno" que o cliente respondeu também; os demais só ganham a data.
+      // A etapa-alvo de uma campanha do vendedor só vale para o lead dele (as campanhas ficam no PC de cada um).
       if (!lead || !isIso(r.inboundAt)) return bad('invalido');
-      Object.assign(lead, applyReply(lead, r.inboundAt));
+      const theirs = isStr(r.followupStage) && lead.ownerId === me.id && lead.stage === r.followupStage ? [r.followupStage] : [];
+      Object.assign(lead, applyReply(lead, r.inboundAt, stageRules(s, theirs)));
       return OK;
     }
     case 'optout': {
@@ -189,12 +188,13 @@ export function applyRequests(
   return s;
 }
 
-/** Leads abertos do vendedor vão para `destino` (ou ficam sem dono); concluídos mantêm o dono para o histórico. */
+/** Leads abertos do vendedor vão para `destino` (ou ficam sem dono); encerrados (ganho ou sem retorno) mantêm o dono para o histórico. */
 export function deleteSeller(state: GroupState, sellerId: string, destino: string | null, now: string = nowIso()): GroupState {
   const s = structuredClone(state);
   if (destino !== null && (destino === sellerId || !s.sellers.some((x) => x.id === destino))) destino = null;
+  const rules = stageRules(s);
   for (const l of Object.values(s.leads)) {
-    if (l.ownerId !== sellerId || l.stage === 'concluido') continue;
+    if (l.ownerId !== sellerId || isClosedStage(rules, l.stage)) continue;
     l.ownerId = destino;
     l.history.push({ at: now, type: 'transferido', from: sellerId, to: destino, reason: 'Vendedor excluído' });
   }
@@ -206,5 +206,23 @@ export function deleteSeller(state: GroupState, sellerId: string, destino: strin
   d.cursor = d.members.length ? d.cursor % d.members.length : 0;
   s.rev += 1;
   s.updatedAt = now;
+  return s;
+}
+
+/**
+ * Exclui uma etapa do funil (gerente). Os leads dela vão para `targetId` (registrado no histórico como "Etapa excluída");
+ * etapa sem leads não precisa de destino. O funil nunca fica vazio. Lança com mensagem em português.
+ */
+export function deleteStage(state: GroupState, id: string, targetId: string | null, now: string = nowIso()): GroupState {
+  const funnel = funnelOf(state);
+  if (!hasStage(funnel, id)) return state;
+  if (funnel.length <= 1) throw new Error('O funil precisa ter pelo menos uma etapa.');
+  const moving = Object.values(state.leads).filter((l) => l.stage === id);
+  if (moving.length && (targetId === null || targetId === id || !hasStage(funnel, targetId))) {
+    throw new Error('Escolha a etapa de destino dos contatos desta etapa.');
+  }
+  const s = structuredClone(state);
+  for (const l of moving) s.leads[l.id] = enterStage(s.leads[l.id], targetId!, now, 'Etapa excluída');
+  s.funnel = funnel.filter((x) => x.id !== id);
   return s;
 }

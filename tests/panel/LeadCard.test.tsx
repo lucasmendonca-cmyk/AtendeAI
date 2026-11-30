@@ -46,3 +46,14 @@ describe('LeadCard', () => {
     expect(screen.getByText('Este contato é atendido por outro vendedor.')).toBeTruthy();
   });
 });
+
+test('lista as etapas do funil do grupo, em ordem; etapa excluída aparece marcada', () => {
+  const funnel = [{ id: 'k1', name: 'Entrada', color: '#111111', mark: 'aberto' as const }, { id: 'k2', name: 'Fechou', color: '#222222', mark: 'ganho' as const }];
+  render(<LeadCard chatId="5531@c.us" name="Ana" lead={null} onChanged={vi.fn()} funnel={funnel} />);
+  const sel = screen.getByLabelText('Etapa') as HTMLSelectElement;
+  expect(sel.value).toBe('k1');
+  expect([...sel.options].map((o) => o.textContent)).toEqual(['Entrada', 'Fechou']);
+  cleanup();
+  render(<LeadCard chatId="5531@c.us" name="Ana" lead={{ ...lead, ownerId: null, stage: 'velha', tags: [] } as any} onChanged={vi.fn()} funnel={funnel} />);
+  expect([...(screen.getByLabelText('Etapa') as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Etapa excluída', 'Entrada', 'Fechou']);
+});

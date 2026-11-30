@@ -1,14 +1,19 @@
 // Métricas do dashboard: funções puras sobre os leads locais.
+import { conversion, DEFAULT_FUNNEL, stageMark } from '../crm/funnel';
 import { todayLocal } from '../shared/ids';
-import type { Lead, Stage } from '../shared/types';
+import type { FunnelStage, Lead, Stage } from '../shared/types';
 
 export interface Metrics {
   total: number;
   avgFirstResponseMs: number | null;
   /** 0..1 */
   transferRate: number;
+  /** Conversas por etapa do funil (todas as etapas, mesmo com zero). */
   byStage: Record<Stage, number>;
+  /** `concluded`: leads em etapa marcada como ganho. */
   bySeller: Array<{ sellerId: string | null; total: number; concluded: number }>;
+  /** 0..1: ganho ÷ (ganho + perdido) pela marca da etapa atual; null sem nenhum dos dois. */
+  conversion: number | null;
   /** Follow-ups enviados no período (mensagens; comunicados não contam). */
   followupSent: number;
   /** Clientes que responderam a um follow-up no período. */
@@ -18,7 +23,6 @@ export interface Metrics {
 }
 
 export type Period = 'hoje' | '7d' | '30d';
-export const STAGES: Stage[] = ['novo', 'atendimento', 'aguardando', 'perdido', 'concluido'];
 const BOT_EVENTS = new Set(['bot_transferiu', 'bot_saiu']);
 
 /** Intervalo inclusivo de datas locais terminando hoje. */
@@ -35,7 +39,9 @@ export function formatFirstResponse(ms: number | null): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-export function computeMetrics(leads: Lead[], range: { from: string; to: string }, sellerId?: string): Metrics {
+export function computeMetrics(
+  leads: Lead[], range: { from: string; to: string }, sellerId?: string, funnel: readonly FunnelStage[] = DEFAULT_FUNNEL,
+): Metrics {
   const inRange = leads.filter((l) => {
     if (!l.lastInboundAt) return false;
     const t = Date.parse(l.lastInboundAt);
@@ -51,19 +57,19 @@ export function computeMetrics(leads: Lead[], range: { from: string; to: string 
   const transferred = botActed.filter((l) => l.history.some((e) => e.type === 'bot_transferiu'));
   const transferRate = botActed.length ? transferred.length / botActed.length : 0;
 
-  const byStage = Object.fromEntries(STAGES.map((s) => [s, 0])) as Record<Stage, number>;
+  const byStage: Record<Stage, number> = Object.fromEntries(funnel.map((s) => [s.id, 0]));
   const sellers = new Map<string | null, { sellerId: string | null; total: number; concluded: number }>();
   for (const l of inRange) {
-    if (l.stage in byStage) byStage[l.stage]++;
+    if (Object.hasOwn(byStage, l.stage)) byStage[l.stage]++;
     const k = l.ownerId ?? null;
     const row = sellers.get(k) ?? { sellerId: k, total: 0, concluded: 0 };
     row.total++;
-    if (l.stage === 'concluido') row.concluded++;
+    if (stageMark(funnel, l.stage) === 'ganho') row.concluded++;
     sellers.set(k, row);
   }
 
   return {
-    total: inRange.length, avgFirstResponseMs, transferRate, byStage, bySeller: [...sellers.values()],
+    total: inRange.length, avgFirstResponseMs, transferRate, byStage, bySeller: [...sellers.values()], conversion: conversion(inRange, funnel),
     ...followupMetrics(leads, range, sellerId),
   };
 }

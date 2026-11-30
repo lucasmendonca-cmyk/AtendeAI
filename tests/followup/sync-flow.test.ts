@@ -78,7 +78,7 @@ test('gerente sem WhatsApp: resposta vista no vendedor chega ao gerente; sem 2ª
     await vs.tick(); await gs.tick(); await g.tick(); await v.tick();
   }
   expect(sent).toEqual([L1]);
-  expect((await readGroup(f))!.leads[L1].stage).not.toBe('concluido');
+  expect((await readGroup(f))!.leads[L1].stage).not.toBe('sem_retorno');
   expect((await readGroup(f))!.leads[L1].history.some((e) => e.reason === 'Sem retorno após follow-up')).toBe(false);
 });
 
@@ -134,7 +134,7 @@ test('gerente concluiu "Sem retorno" antes de receber a resposta à última tent
   await w.reply(); // o vendedor vê a resposta e pede; o gerente ainda não leu o pedido
   expect((await vdb.leads.get(L1))!.stage).toBe('atendimento');
   await w.gs.tick(); // a manutenção do gerente roda primeiro e conclui
-  expect((await gdb.leads.get(L1))!.stage).toBe('concluido');
+  expect((await gdb.leads.get(L1))!.stage).toBe('sem_retorno');
   await w.g.tick(); await w.v.tick();
   const l = (await readGroup(f))!.leads[L1];
   expect(l).toMatchObject({ stage: 'atendimento', ownerId: 's2', followupAttempts: 0 });

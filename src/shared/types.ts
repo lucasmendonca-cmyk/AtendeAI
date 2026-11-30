@@ -1,5 +1,11 @@
 export type Role = 'gerente' | 'vendedor';
-export type Stage = 'novo' | 'atendimento' | 'aguardando' | 'perdido' | 'concluido';
+/** Id de uma etapa do funil (o funil é configurado pelo gerente; veja crm/funnel.ts). */
+export type Stage = string;
+
+/** Marca da etapa para o Dashboard: em aberto, ganho ou perdido. */
+export type StageMark = 'aberto' | 'ganho' | 'perdido';
+
+export interface FunnelStage { id: string; name: string; color: string; mark: StageMark }
 
 export interface Perms {
   transferir: boolean;

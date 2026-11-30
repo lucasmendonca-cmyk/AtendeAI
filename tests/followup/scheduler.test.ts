@@ -8,6 +8,7 @@ import { createRunner } from '../../src/flow/runner';
 import { EXAMPLE_FLOW } from '../../src/flow/schema';
 import type { InboundMsg, WaCommandInput, WaResult } from '../../src/shared/messages';
 import type { Lead, Settings, WeekHours } from '../../src/shared/types';
+import { DEFAULT_AUTOMATIONS, DEFAULT_FUNNEL, stageRules, type GroupFunnel } from '../../src/crm/funnel';
 
 const DAY = 86_400_000;
 const TUE_10 = new Date(2026, 11, 1, 10, 0); // terça
@@ -22,7 +23,7 @@ const cfg = (o: Partial<FollowupConfig> = {}): FollowupConfig => ({
   ...defaultCampaign('c1'), enabled: true, messages: [{ id: 'm1', text: 'Oi, ainda tem interesse?', attachments: [] }, { id: 'm2', text: 'Posso ajudar?', attachments: [] }], ...o,
 });
 
-function setup(o: { campaigns?: FollowupConfig[]; me?: Me; clock?: { now: Date }; cap?: number; send?: (cmd: WaCommandInput) => WaResult; delay?: (ms: number) => Promise<void> } = {}) {
+function setup(o: { campaigns?: FollowupConfig[]; me?: Me; clock?: { now: Date }; cap?: number; send?: (cmd: WaCommandInput) => WaResult; delay?: (ms: number) => Promise<void>; funnel?: GroupFunnel } = {}) {
   const sent: Array<{ chatId: string; text?: string; origin?: string; attachment?: unknown }> = [];
   const clock = o.clock ?? { now: TUE_10 };
   const bridge = {
@@ -38,7 +39,7 @@ function setup(o: { campaigns?: FollowupConfig[]; me?: Me; clock?: { now: Date }
   const changed = vi.fn();
   const delay = vi.fn(o.delay ?? (async (_ms: number) => {}));
   const sched = createFollowupScheduler({
-    bridge, db, getCampaigns: async () => o.campaigns ?? [cfg()], cap: async () => o.cap,
+    bridge, db, getCampaigns: async () => o.campaigns ?? [cfg()], cap: async () => o.cap, funnel: async () => o.funnel ?? null,
     me: () => o.me ?? { sellerId: null, role: 'gerente' }, now: () => clock.now, random: () => 0, delay, request, changed,
   });
   return { sched, sent, bridge, request, changed, clock, delay };
@@ -67,8 +68,8 @@ test('3 tentativas e depois concluído (sem retorno)', async () => {
   s.clock.now = new Date(TUE_10.getTime() + 14 * DAY + 3 * DAY);
   await s.sched.tick();
   l = (await db.leads.get('1@c.us'))!;
-  expect(l.stage).toBe('concluido');
-  expect(l.history.at(-1)).toMatchObject({ type: 'etapa', from: 'perdido', to: 'concluido', reason: 'Sem retorno após follow-up' });
+  expect(l.stage).toBe('sem_retorno');
+  expect(l.history.at(-1)).toMatchObject({ type: 'etapa', from: 'perdido', to: 'sem_retorno', reason: 'Sem retorno após follow-up' });
   expect(s.sent).toHaveLength(3);
   expect(s.changed).toHaveBeenCalled();
 });
@@ -204,7 +205,7 @@ test('gerente conclui o lead do vendedor quando a última tentativa venceu', asy
   await db.leads.put(lead('1@c.us', { ownerId: 's2', followupAttempts: 3, followupLastAt: ev.at, history: [ev] }));
   const g = setup({ campaigns: [] });
   await g.sched.tick();
-  expect((await db.leads.get('1@c.us'))!.stage).toBe('concluido');
+  expect((await db.leads.get('1@c.us'))!.stage).toBe('sem_retorno');
 });
 
 test('comunicado: uma vez por lead, sem mexer na contagem do follow-up', async () => {
@@ -348,6 +349,39 @@ describe('runner (gerente) e resposta do cliente', () => {
   });
 });
 
+describe('funil configurável', () => {
+  test('campanha na etapa escolhida: só os leads dela recebem', async () => {
+    await db.leads.bulkPut([lead('1@c.us', { stage: 'aguardando' }), lead('2@c.us', { stage: 'perdido' })]);
+    const s = setup({ campaigns: [cfg({ stageId: 'aguardando', lostAfterDays: 365 })] });
+    await s.sched.tick();
+    expect(s.sent.map((x) => x.chatId)).toEqual(['1@c.us']);
+    expect((await db.leads.get('1@c.us'))!).toMatchObject({ stage: 'aguardando', followupAttempts: 1 });
+  });
+
+  test('etapa excluída: a campanha para e as automações ficam desligadas', async () => {
+    const funnel = DEFAULT_FUNNEL.filter((x) => x.id !== 'perdido' && x.id !== 'sem_retorno');
+    const ev = { at: ago(TUE_10, 4), type: 'followup_enviado' as const, campaignId: 'cx', concludeAt: ago(TUE_10, 1) };
+    await db.leads.bulkPut([
+      lead('1@c.us', { stage: 'aguardando', lastInboundAt: ago(TUE_10, 10), lastOutboundAt: ago(TUE_10, 5) }),
+      lead('2@c.us', { stage: 'atendimento', ownerId: 's2', followupAttempts: 3, history: [ev] }),
+    ]);
+    const s = setup({ campaigns: [cfg()], funnel: { funnel, automations: { ...DEFAULT_AUTOMATIONS } } });
+    await s.sched.tick();
+    expect(s.sent).toEqual([]);
+    expect((await db.leads.get('1@c.us'))!.stage).toBe('aguardando');
+    expect((await db.leads.get('2@c.us'))!.stage).toBe('atendimento');
+    expect(s.changed).not.toHaveBeenCalled();
+  });
+
+  test('automações apontam para as etapas escolhidas pelo gerente', async () => {
+    const funnel = [...DEFAULT_FUNNEL, { id: 'frio', name: 'Esfriou', color: '#000000', mark: 'perdido' as const }];
+    await db.leads.put(lead('1@c.us', { ownerId: 's2', stage: 'aguardando', lastInboundAt: ago(TUE_10, 10), lastOutboundAt: ago(TUE_10, 5) }));
+    const g = setup({ me: { sellerId: 's1', role: 'gerente' }, funnel: { funnel, automations: { lostStageId: 'frio', exhaustedStageId: 'concluido', replyStageId: 'novo' } } });
+    await g.sched.tick();
+    expect((await db.leads.get('1@c.us'))!).toMatchObject({ stage: 'frio', followupAttempts: 0 });
+  });
+});
+
 describe('followupInbound (vendedor)', () => {
   const msg = (body: string, o: Partial<InboundMsg> = {}): InboundMsg => ({ id: 'i', chatId: '1@c.us', isGroup: false, isStatus: false, fromMe: false, body, at: '', senderName: '', ...o });
 
@@ -383,6 +417,15 @@ describe('followupInbound (vendedor)', () => {
     expect(request.mock.calls).toEqual([[{ kind: 'respondeu', leadId: '1@c.us', inboundAt: iso(TUE_10) }]]);
     expect((await db.leads.get('1@c.us'))).toMatchObject({ stage: 'aguardando', lastInboundAt: iso(TUE_10) });
     expect((await db.leads.get('2@c.us'))).toMatchObject({ stage: 'concluido', lastInboundAt: iso(TUE_10) });
+  });
+
+  test('resposta em etapa-alvo de campanha deste PC: volta para a etapa configurada e avisa o gerente qual era a etapa', async () => {
+    await db.leads.put(lead('1@c.us', { ownerId: 's2', stage: 'aguardando' }));
+    const request = vi.fn(async (_r: unknown) => 'r');
+    const rules = async () => stageRules({ automations: { ...DEFAULT_AUTOMATIONS, replyStageId: 'novo' } }, ['aguardando']);
+    await followupInbound(msg('oi'), { db, now: () => TUE_10, request, rules });
+    expect(request).toHaveBeenCalledWith({ kind: 'respondeu', leadId: '1@c.us', inboundAt: iso(TUE_10), followupStage: 'aguardando' });
+    expect((await db.leads.get('1@c.us'))!.stage).toBe('novo');
   });
 
   test('grupo, status e mensagem nossa são ignorados', async () => {

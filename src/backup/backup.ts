@@ -1,7 +1,8 @@
-// Backup e restauração dos dados deste PC (configurações, respostas rápidas e campanhas de follow-up com anexos, anotações, etiquetas, fluxos e, no gerente, o grupo).
+// Backup e restauração dos dados deste PC (configurações, respostas rápidas e campanhas de follow-up com anexos, anotações, etiquetas, fluxos e, no gerente, o grupo com o funil).
 // Nunca entram: chaves de licença (chrome.storage.local) e texto de conversas. A chave de IA vai cifrada, como já está guardada.
 import { dispatchGroupOp, type OpReply } from '../app/groupOp';
 import { db as appDb, type AtendeAIDb } from '../crm/db';
+import { parseFunnel } from '../crm/funnel';
 import type { Flow } from '../flow/schema';
 import type { FollowupConfig, FollowupMsg } from '../followup/rules';
 import { loadCampaigns, saveCampaigns } from '../followup/store';
@@ -115,6 +116,9 @@ function validate(b: unknown): BackupFile {
   const g = x.group as Partial<GroupState> | undefined;
   if (g !== undefined && (!g || typeof g !== 'object' || !Array.isArray(g.sellers) || !g.leads || typeof g.leads !== 'object' || Array.isArray(g.leads)
     || typeof g.rev !== 'number' || !g.pcs || typeof g.pcs !== 'object')) throw new Error(INVALID_BACKUP);
+  // Funil (ausente em arquivos antigos: vale o padrão) precisa ter ao menos uma etapa válida.
+  if (g?.funnel !== undefined && !parseFunnel(g.funnel)) throw new Error(INVALID_BACKUP);
+  if (g?.automations !== undefined && (!g.automations || typeof g.automations !== 'object')) throw new Error(INVALID_BACKUP);
   if (x.campaigns !== undefined) {
     if (!Array.isArray(x.campaigns)) throw new Error(INVALID_BACKUP);
     for (const c of x.campaigns) {

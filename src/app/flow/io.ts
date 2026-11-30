@@ -67,12 +67,13 @@ export function exportFlow(f: Flow): Blob {
   return new Blob([JSON.stringify(f, null, 2)], { type: 'application/json' });
 }
 
-export function importFlow(text: string): FlowResult {
+/** `stageIds`: etapas do funil atual (padrão: o funil padrão). */
+export function importFlow(text: string, stageIds?: readonly string[]): FlowResult {
   let data: unknown;
   try { data = JSON.parse(text); } catch {
     return { ok: false, errors: [{ code: 'formato', message: 'O arquivo não é um JSON válido.' }] };
   }
-  return validateFlow(data);
+  return validateFlow(data, stageIds);
 }
 
 export const BLOCK_LABELS: Record<Block['type'], string> = {

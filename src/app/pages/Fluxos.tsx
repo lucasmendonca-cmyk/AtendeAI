@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { db } from '../../crm/db';
+import { funnelOf } from '../../crm/funnel';
 import { getSettings, saveSettings } from '../../shared/settings';
 import { EXAMPLE_FLOW, validateFlow, type Block, type Flow } from '../../flow/schema';
 import { Button } from '../../ui/components/Button';
 import { Canvas } from '../flow/Canvas';
 import { Inspector } from '../flow/Inspector';
+import type { FunnelStage } from '../../shared/types';
 import { exportFileName, exportFlow, friendlyError, importFlow, spreadIfStacked } from '../flow/io';
 
 const BLANK: Flow = {
@@ -22,6 +24,7 @@ export function Fluxos() {
   const [botEnabled, setBotEnabled] = useState(false);
   const [hasActive, setHasActive] = useState(false);
   const [notice, setNotice] = useState<{ kind: 'ok' | 'erro'; lines: string[] } | null>(null);
+  const [funnel, setFunnel] = useState<FunnelStage[]>(() => funnelOf(null));
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -31,7 +34,8 @@ export function Fluxos() {
   useEffect(() => {
     if (role !== 'gerente') return;
     (async () => {
-      const [draft, active, settings] = await Promise.all([db.kv.get('flow:draft'), db.kv.get('flow:active'), getSettings()]);
+      const [draft, active, settings, group] = await Promise.all([db.kv.get('flow:draft'), db.kv.get('flow:active'), getSettings(), db.kv.get('group')]);
+      setFunnel(funnelOf(group?.value as { funnel?: unknown } | undefined));
       const start = [draft, active].map((r) => (r ? validateShape(r.value) : null)).find(Boolean);
       if (start) setFlow(start);
       setHasActive(!!active);
@@ -51,7 +55,8 @@ export function Fluxos() {
     db.kv.put({ key: 'flow:draft', value: next }).catch(() => {});
   }
 
-  const result = useMemo(() => validateFlow(flow), [flow]);
+  const stageIds = useMemo(() => funnel.map((s) => s.id), [funnel]);
+  const result = useMemo(() => validateFlow(flow, stageIds), [flow, stageIds]);
   const errors = result.ok ? [] : result.errors;
   const orphans = errors.filter((e) => e.code === 'orfao').length;
   const others = errors.filter((e) => e.code !== 'orfao');
@@ -87,7 +92,7 @@ export function Fluxos() {
 
   async function doImport(file: File | undefined) {
     if (!file) return;
-    const r = importFlow(await file.text());
+    const r = importFlow(await file.text(), stageIds);
     if (r.ok) { update(spreadIfStacked(r.flow)); setSelectedId(null); setNotice({ kind: 'ok', lines: ['Fluxo importado.'] }); }
     else setNotice({ kind: 'erro', lines: ['Não foi possível importar este arquivo:', ...r.errors.map((e) => friendlyError(e.message))] });
     if (fileRef.current) fileRef.current.value = '';
@@ -132,7 +137,7 @@ export function Fluxos() {
             <Canvas flow={flow} onChange={update} selectedId={selectedId} onSelect={setSelectedId} errorsByBlock={errorsByBlock} />
           </div>
           {selected && (
-            <Inspector block={selected} isStart={flow.startId === selected.id} onChange={setBlock}
+            <Inspector funnel={funnel} block={selected} isStart={flow.startId === selected.id} onChange={setBlock}
               onSetStart={() => update({ ...flow, startId: selected.id })} onDelete={() => remove(selected.id)} />
           )}
         </div>

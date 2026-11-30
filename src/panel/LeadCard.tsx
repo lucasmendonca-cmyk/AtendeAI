@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { addTag, ensureLead, removeTag, setStage } from '../crm/repo';
+import { DEFAULT_FUNNEL, MISSING_STAGE, entryStage, hasStage } from '../crm/funnel';
 import type { LeadAccess } from '../crm/ownership';
-import type { Lead, Stage } from '../shared/types';
+import type { FunnelStage, Lead, Stage } from '../shared/types';
 import { Badge } from '../ui/components/Badge';
 import { Button } from '../ui/components/Button';
-import { STAGES, STAGE_LABELS } from '../ui/theme';
 import { Notes } from './Notes';
 
 interface Props {
@@ -19,6 +19,8 @@ interface Props {
   /** Etapa e etiquetas; no vendedor passam pela sincronização. Padrão: só o banco local. */
   actions?: LeadActions;
   onTake?: () => void;
+  /** Etapas do funil do grupo, em ordem (padrão: o funil padrão). */
+  funnel?: readonly FunnelStage[];
 }
 
 export interface LeadActions {
@@ -28,12 +30,13 @@ export interface LeadActions {
 }
 const LOCAL_ACTIONS: LeadActions = { setStage, addTag, removeTag };
 
-export function LeadCard({ chatId, name, lead, onChanged, access = 'editar', actions = LOCAL_ACTIONS, onTake }: Props) {
+export function LeadCard({ chatId, name, lead, onChanged, access = 'editar', actions = LOCAL_ACTIONS, onTake, funnel = DEFAULT_FUNNEL }: Props) {
   const [tag, setTag] = useState('');
   const ensure = () => ensureLead(chatId, name);
   const run = async (fn: (l: Lead) => Promise<void>) => { await fn(await ensure()); onChanged(); };
   const shownName = lead?.name || name || lead?.phone || chatId.split('@')[0];
   const canEdit = access === 'editar';
+  const stage = lead?.stage ?? entryStage(funnel);
 
   if (access === null) {
     return <p className="p-6 text-center text-sm text-gray-500">Este contato é atendido por outro vendedor.</p>;
@@ -53,9 +56,11 @@ export function LeadCard({ chatId, name, lead, onChanged, access = 'editar', act
       )}
       {access === 'ler' && <p className="text-xs text-gray-500">Somente leitura: este contato é de outro vendedor.</p>}
       <label className="block text-xs font-medium">Etapa
-        <select aria-label="Etapa" disabled={!canEdit} className="w-full rounded-md border border-gray-300 bg-white px-2 py-1 text-sm" value={lead?.stage ?? 'novo'}
+        <select aria-label="Etapa" disabled={!canEdit} className="w-full rounded-md border border-gray-300 bg-white px-2 py-1 text-sm" value={stage}
           onChange={(e) => { const s = e.target.value as Stage; void run((l) => actions.setStage(l.id, s)); }}>
-          {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
+          {/* Etapa excluída do funil (o gerente ainda não moveu este lead): aparece até o vendedor escolher outra. */}
+          {!hasStage(funnel, stage) && <option value={stage} disabled>{MISSING_STAGE}</option>}
+          {funnel.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </label>
       <div className="space-y-1">

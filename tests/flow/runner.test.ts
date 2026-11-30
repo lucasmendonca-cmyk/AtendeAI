@@ -479,3 +479,30 @@ describe('nunca duplicar (stepSeq)', () => {
     expect(out.filter(t => t === '1 Preços 2 Atendente')).toHaveLength(1);
   });
 });
+
+describe('funil configurável', () => {
+  const funnel = [
+    { id: 'entrada', name: 'Entrada', color: '#111111', mark: 'aberto' as const },
+    { id: 'humano', name: 'Com atendente', color: '#222222', mark: 'aberto' as const },
+    { id: 'fechado', name: 'Fechado', color: '#333333', mark: 'ganho' as const },
+  ];
+  const group = { funnel, automations: { lostStageId: null, exhaustedStageId: 'fechado', replyStageId: 'humano' } };
+
+  test('lead novo entra na primeira etapa; conclusão vai para a etapa de ganho', async () => {
+    await appDb.kv.put({ key: 'group', value: group });
+    const { runner } = setup(ex3);
+    await runner.onMessage(m({ id: 'a' }));
+    expect((await appDb.leads.get(CHAT))!.stage).toBe('entrada');
+    await runner.onMessage(m({ id: 'b', body: '1' }));
+    expect((await appDb.leads.get(CHAT))!.stage).toBe('fechado');
+  });
+
+  test('transferência sem a etapa "Em atendimento" vai para a etapa de "cliente respondeu"', async () => {
+    await appDb.kv.put({ key: 'group', value: group });
+    const { runner, distribute } = setup(ex3);
+    await runner.onMessage(m({ id: 'a' }));
+    await runner.onMessage(m({ id: 'b', body: '2' }));
+    expect(distribute).toHaveBeenCalled();
+    expect((await appDb.leads.get(CHAT))!.stage).toBe('humano');
+  });
+});

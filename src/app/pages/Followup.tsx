@@ -1,13 +1,14 @@
-// Página Follow-up (todos os PCs): campanhas deste PC, fila de hoje, teto por hora (gerente) e sugestão para os vendedores.
+// Página Follow-up (todos os PCs): campanhas deste PC, fila de hoje, teto por hora e automações do funil (gerente) e sugestão para os vendedores.
 import { useCallback, useEffect, useState } from 'react';
 import { db } from '../../crm/db';
+import { automationsOf, automationWarnings, funnelOf, hasStage, stageName, stageRules, type FunnelAutomations } from '../../crm/funnel';
 import {
   campaignProblem, defaultCampaign, dueFollowups, MAX_MESSAGES, normalizeCampaign, PER_HOUR_MAX, type FollowupConfig, type FollowupMsg,
 } from '../../followup/rules';
 import { groupFollowupCap, loadCampaigns, saveCampaigns } from '../../followup/store';
 import { newId } from '../../shared/ids';
 import { getSettings } from '../../shared/settings';
-import type { Attachment, Lead, Role, Seller } from '../../shared/types';
+import type { Attachment, FunnelStage, Lead, Role, Seller } from '../../shared/types';
 import { openSavedFolder, type FolderLike } from '../../sync/folder';
 import { sendFollowupSuggestion } from '../../sync/suggestions';
 import { Button } from '../../ui/components/Button';
@@ -19,7 +20,57 @@ const field = 'rounded-md border border-gray-300 bg-white px-2 py-1 text-sm';
 
 export interface FollowupPageOpts { folder?: () => Promise<FolderLike | null>; now?: () => Date }
 
-interface Loaded { role: Role | null; sellerId: string | null; tags: string[]; sellers: Seller[]; leads: Lead[]; cap: number | undefined }
+interface Loaded {
+  role: Role | null; sellerId: string | null; tags: string[]; sellers: Seller[]; leads: Lead[]; cap: number | undefined;
+  funnel: FunnelStage[]; automations: FunnelAutomations; warnings: string[];
+}
+
+const MISSING_OPTION = 'Etapa excluída do funil';
+
+/** Seletor de etapa do funil; etapa que não existe mais aparece marcada até ser trocada. */
+function StageSelect({ label, value, funnel, onChange, off }: {
+  label: string; value: string | null; funnel: FunnelStage[]; onChange: (id: string | null) => void; off?: string;
+}) {
+  const missing = value !== null && !hasStage(funnel, value);
+  return (
+    <select aria-label={label} className={`${field} ml-2`} value={value ?? ''} onChange={(e) => onChange(e.target.value || null)}>
+      {off !== undefined && <option value="">{off}</option>}
+      {missing && <option value={value!} disabled>{MISSING_OPTION}</option>}
+      {funnel.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+    </select>
+  );
+}
+
+/** Gerente: para qual etapa cada automação do follow-up leva o contato. Vale para todos os PCs (estado do grupo). */
+function Automations({ data, folder, onSaved }: { data: Loaded; folder: () => Promise<FolderLike | null>; onSaved: () => void }) {
+  const [a, setA] = useState<FunnelAutomations>(data.automations);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  useEffect(() => setA(data.automations), [data.automations]);
+  const set = (p: Partial<FunnelAutomations>) => { setA((x) => ({ ...x, ...p })); setMsg(null); };
+  async function save() {
+    if (!(await folder().catch(() => null))) { setMsg({ ok: false, text: 'Conecte a pasta de trabalho para mudar as automações.' }); return; }
+    const r = await dispatchGroupOp({ t: 'setAutomations', automations: a }, { folder });
+    setMsg(r.ok ? { ok: true, text: 'Automações salvas.' } : { ok: false, text: r.error ?? 'Não foi possível salvar.' });
+    if (r.ok) onSaved();
+  }
+  return (
+    <section aria-label="Automações do funil" className="space-y-2 rounded-lg border border-gray-200 bg-white p-4 text-sm">
+      <h2 className="font-medium">Automações do funil (valem para todos os computadores)</h2>
+      {data.warnings.map((w) => <p key={w} role="alert" className="text-red-700">{w}</p>)}
+      <label className="block">Cliente sem responder (dias abaixo, na campanha) → mover para
+        <StageSelect label="Etapa quando o cliente não responde" value={a.lostStageId} funnel={data.funnel} off="Desligada" onChange={(id) => set({ lostStageId: id })} />
+      </label>
+      <label className="block">Acabaram as tentativas sem resposta → mover para
+        <StageSelect label="Etapa quando acabam as tentativas" value={a.exhaustedStageId} funnel={data.funnel} onChange={(id) => id && set({ exhaustedStageId: id })} />
+      </label>
+      <label className="block">Cliente respondeu → voltar para
+        <StageSelect label="Etapa quando o cliente responde" value={a.replyStageId} funnel={data.funnel} onChange={(id) => id && set({ replyStageId: id })} />
+      </label>
+      {msg && <p role={msg.ok ? 'status' : 'alert'} className={msg.ok ? 'text-gray-600' : 'text-red-700'}>{msg.text}</p>}
+      <Button variant="ghost" onClick={() => void save()}>Salvar automações</Button>
+    </section>
+  );
+}
 
 /** Hora do fim da janela de hoje (para a fila "quem recebe hoje"). */
 function endOfWindow(cfg: FollowupConfig, now: Date): Date {
@@ -103,9 +154,12 @@ export function Followup({ opts = {} }: { opts?: FollowupPageOpts }) {
       chrome.storage.local.get('role') as Promise<{ role?: Role }>, getSettings(), db.kv.get('group'), db.tags.toArray(),
       db.leads.toArray(), loadCampaigns(), groupFollowupCap(),
     ]);
-    const g = (group?.value ?? {}) as { sellers?: Seller[]; tags?: string[]; pcs?: Record<string, { sellerId: string | null; role: Role }> };
+    const g = (group?.value ?? {}) as { sellers?: Seller[]; tags?: string[]; pcs?: Record<string, { sellerId: string | null; role: Role }>; funnel?: unknown; automations?: unknown };
     const tags = [...new Set([...(g.tags ?? []), ...tagRows.map((t) => t.name), ...leads.flatMap((l) => l.tags)])].sort();
-    setData({ role: role ?? null, sellerId: settings.sellerId, tags, sellers: g.sellers ?? [], leads, cap });
+    setData({
+      role: role ?? null, sellerId: settings.sellerId, tags, sellers: g.sellers ?? [], leads, cap,
+      funnel: funnelOf(g), automations: automationsOf(g), warnings: automationWarnings(g),
+    });
     setList(campaigns);
     return campaigns;
   }, []);
@@ -129,7 +183,7 @@ export function Followup({ opts = {} }: { opts?: FollowupPageOpts }) {
   async function save() {
     if (!draft) return;
     const c = normalizeCampaign({ ...draft, perHour: gerente ? perHour : draft.perHour });
-    const problem = campaignProblem(c);
+    const problem = campaignProblem(c, data!.funnel);
     if (c.enabled && problem) { setMsg({ ok: false, text: problem }); return; }
     const next = list.some((x) => x.id === c.id) ? list.map((x) => (x.id === c.id ? c : x)) : [...list, c];
     await saveCampaigns(next);
@@ -152,6 +206,7 @@ export function Followup({ opts = {} }: { opts?: FollowupPageOpts }) {
   }
 
   const d = draft;
+  const rules = stageRules({ funnel: data.funnel, automations: data.automations });
   const queue = d ? dueFollowups(data.leads, normalizeCampaign(d), me, endOfWindow(d, now())) : [];
   const today = now().getDay() as FollowupConfig['days'][number];
   const capShown = data.cap ?? d?.perHour ?? 10;
@@ -181,13 +236,22 @@ export function Followup({ opts = {} }: { opts?: FollowupPageOpts }) {
         <section className="space-y-4 rounded-lg border border-gray-200 bg-white p-4" aria-label="Campanha">
           <p className="text-xs text-gray-500">{d.kind === 'comunicado'
             ? 'Comunicado: uma mensagem, uma vez, para quem tem as etiquetas escolhidas (em qualquer etapa).'
-            : 'Follow-up: até 3 tentativas para contatos em “Perdido”. Se o cliente responder, ele volta para “Em atendimento”.'}</p>
+            : `Follow-up: até 3 tentativas para contatos em “${stageName(data.funnel, d.stageId)}”. ${rules.reply
+              ? `Se o cliente responder, ele volta para “${stageName(data.funnel, rules.reply)}”.` : 'A volta quando o cliente responde está desligada.'}`}</p>
           <label className="block text-sm">Nome
             <input aria-label="Nome" className={`${field} ml-2`} value={d.name} onChange={(e) => set({ name: e.target.value })} />
           </label>
           <label className="flex items-center gap-2 text-sm font-medium">
             <input type="checkbox" checked={d.enabled} onChange={(e) => set({ enabled: e.target.checked })} /> Ligado
           </label>
+          {d.kind === 'followup' && (
+            <div className="space-y-1">
+              <label className="block text-sm">Quem recebe: contatos na etapa
+                <StageSelect label="Etapa do follow-up" value={d.stageId} funnel={data.funnel} onChange={(id) => id && set({ stageId: id })} />
+              </label>
+              {!hasStage(data.funnel, d.stageId) && <p role="alert" className="text-xs text-red-700">A etapa deste follow-up foi excluída do funil. Escolha outra etapa.</p>}
+            </div>
+          )}
 
           <fieldset className="space-y-1">
             <legend className="text-sm font-medium">Etiquetas {d.kind === 'comunicado' ? '(escolha pelo menos uma)' : '(opcional: só quem tiver alguma delas)'}</legend>
@@ -247,11 +311,11 @@ export function Followup({ opts = {} }: { opts?: FollowupPageOpts }) {
           {d.kind === 'followup' && (
             <div className="space-y-2 text-sm">
               {gerente ? (
-                <label className="block">Dias sem resposta do cliente para o contato virar “Perdido”
+                <label className="block">Dias sem resposta do cliente para o contato ir para “{rules.lost ? stageName(data.funnel, rules.lost) : 'outra etapa'}”{rules.lost ? '' : ' (automação desligada)'}
                   <input aria-label="Dias para virar perdido" type="number" min={1} className={`${field} ml-2 w-20`} value={d.lostAfterDays}
                     onChange={(e) => set({ lostAfterDays: Number(e.target.value) })} />
                 </label>
-              ) : <p className="text-xs text-gray-500">Quem decide quando um contato vira “Perdido” é o gerente.</p>}
+              ) : <p className="text-xs text-gray-500">Quem decide quando um contato muda de etapa por falta de resposta é o gerente.</p>}
               <label className="block">Dias entre uma tentativa e outra
                 <input aria-label="Dias entre tentativas" type="number" min={1} className={`${field} ml-2 w-20`} value={d.attemptEveryDays}
                   onChange={(e) => set({ attemptEveryDays: Number(e.target.value) })} />
@@ -289,6 +353,8 @@ export function Followup({ opts = {} }: { opts?: FollowupPageOpts }) {
             : <ul className="space-y-1 text-sm">{queue.map((l) => <li key={l.id}>{l.name || l.phone}</li>)}</ul>}
         </section>
       )}
+
+      {gerente && <Automations data={data} folder={folder} onSaved={() => void load()} />}
 
       {suggesting && d && (
         <SuggestFollowup cfg={d} sellers={data.sellers.filter((x) => x.id !== data.sellerId)} folder={folder} onClose={() => setSuggesting(false)} />

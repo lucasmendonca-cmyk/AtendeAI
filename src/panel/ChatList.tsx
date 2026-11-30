@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
 import type { ChatSummary } from '../shared/messages';
-import type { Lead, Seller, Stage } from '../shared/types';
+import { DEFAULT_FUNNEL, findStage, MISSING_STAGE } from '../crm/funnel';
+import type { FunnelStage, Lead, Seller, Stage } from '../shared/types';
 import { Badge } from '../ui/components/Badge';
 import { ColorDot } from '../ui/components/ColorDot';
 import { Empty } from '../ui/components/Empty';
-import { STAGES, STAGE_LABELS } from '../ui/theme';
 
 interface Props {
   chats: ChatSummary[];
@@ -13,9 +13,11 @@ interface Props {
   activeChatId: string | null;
   /** Chamado direto do clique: o WhatsApp Web só deixa abrir conversa a partir de um gesto do usuário. */
   onOpen: (chatId: string) => void;
+  /** Etapas do funil do grupo, em ordem (padrão: o funil padrão). */
+  funnel?: readonly FunnelStage[];
 }
 
-export function ChatList({ chats, leads, sellers, activeChatId, onOpen }: Props) {
+export function ChatList({ chats, leads, sellers, activeChatId, onOpen, funnel = DEFAULT_FUNNEL }: Props) {
   const [tag, setTag] = useState('');
   const [stage, setStage] = useState<Stage | ''>('');
   const byId = useMemo(() => new Map(leads.map((l) => [l.id, l])), [leads]);
@@ -37,7 +39,7 @@ export function ChatList({ chats, leads, sellers, activeChatId, onOpen }: Props)
         </select>
         <select aria-label="Filtrar por etapa" className={sel} value={stage} onChange={(e) => setStage(e.target.value as Stage | '')}>
           <option value="">Todas as etapas</option>
-          {STAGES.map((s) => <option key={s} value={s}>{STAGE_LABELS[s]}</option>)}
+          {funnel.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </div>
       {rows.length === 0 ? <Empty>Nenhuma conversa para mostrar.</Empty> : (
@@ -45,6 +47,7 @@ export function ChatList({ chats, leads, sellers, activeChatId, onOpen }: Props)
           {rows.map((c) => {
             const l = byId.get(c.chatId);
             const owner = l?.ownerId ? sellers.find((s) => s.id === l.ownerId) : undefined;
+            const st = l ? findStage(funnel, l.stage) : undefined;
             return (
               <li key={c.chatId}>
                 <button type="button" onClick={() => onOpen(c.chatId)}
@@ -53,7 +56,7 @@ export function ChatList({ chats, leads, sellers, activeChatId, onOpen }: Props)
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium">{c.name || c.chatId}</span>
                     <span className="flex flex-wrap gap-1">
-                      {l && <Badge>{STAGE_LABELS[l.stage]}</Badge>}
+                      {l && <Badge color={st?.color}>{st?.name ?? MISSING_STAGE}</Badge>}
                       {l?.tags.map((t) => <Badge key={t}>{t}</Badge>)}
                     </span>
                   </span>

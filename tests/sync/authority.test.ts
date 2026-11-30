@@ -207,13 +207,24 @@ describe('follow-up', () => {
     expect(l.history).toEqual([{ at: SENT, type: 'followup_enviado', campaignId: 'c1', concludeAt: '2026-12-04T09:00:00.000Z' }]);
   });
   test('followup de lead que já voltou ao atendimento só registra o evento; comunicado não conta tentativa', () => {
-    const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'atendimento' })]);
+    // A resposta do cliente (depois do envio) já tirou o lead da etapa do follow-up: o envio é de um ciclo que acabou.
+    const back = { at: '2026-12-01T10:00:00.000Z', type: 'etapa' as const, from: 'perdido', to: 'atendimento' };
+    const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'atendimento', history: [back] })]);
     const s = applyRequests(st, [batch('pc2',
       req('followup', 1, { leadId: '1001@c.us', campaignId: 'c1', attempt: 1, sentAt: SENT }),
       req('followup', 2, { leadId: '1001@c.us', campaignId: 'com', attempt: 1, sentAt: SENT, comunicado: true }))], ctxFor(st));
     const l = s.leads['1001@c.us'];
     expect(l.followupAttempts).toBe(0);
-    expect(l.history.map((e) => e.type)).toEqual(['followup_enviado', 'comunicado_enviado']);
+    expect(l.history.map((e) => e.type)).toEqual(['etapa', 'followup_enviado', 'comunicado_enviado']);
+  });
+  test('respondeu com a etapa-alvo da campanha do vendedor: só vale para o lead dele', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's2', stage: 'aguardando' }), lead('1002@c.us', { ownerId: 's3', stage: 'aguardando' })],
+      [seller('s2', 'pc2', { moverFunil: false }), seller('s3', 'pc3')]);
+    const s = applyRequests(st, [batch('pc2',
+      req('respondeu', 1, { leadId: '1001@c.us', inboundAt: SENT, followupStage: 'aguardando' }),
+      req('respondeu', 2, { leadId: '1002@c.us', inboundAt: SENT, followupStage: 'aguardando' }))], ctxFor(st));
+    expect(s.leads['1001@c.us']).toMatchObject({ stage: 'atendimento', lastInboundAt: SENT });
+    expect(s.leads['1002@c.us']).toMatchObject({ stage: 'aguardando', lastInboundAt: SENT });
   });
   test('respondeu: sempre aceito; lead perdido volta ao atendimento com o mesmo dono', () => {
     const st = base([lead('1001@c.us', { ownerId: 's3', stage: 'perdido', followupAttempts: 2, lastInboundAt: '2026-11-20T10:00:00.000Z' })],

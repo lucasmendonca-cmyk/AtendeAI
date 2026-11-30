@@ -2,6 +2,12 @@ export function newId(): string {
   return crypto.randomUUID();
 }
 
+/** Id curto e aleatório (8 caracteres, letras minúsculas e números), para etapas do funil. */
+export function shortId(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return Array.from(bytes, (b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('');
+}
+
 export function nowIso(): string {
   return new Date().toISOString();
 }

@@ -114,3 +114,66 @@ describe('página Follow-up', () => {
     expect((await loadCampaigns())[0].perHour).toBe(12);
   });
 });
+
+describe('funil na página Follow-up', () => {
+  const funnel = [
+    { id: 'novo', name: 'Novo', color: '#000000', mark: 'aberto' as const },
+    { id: 'frio', name: 'Esfriou', color: '#111111', mark: 'perdido' as const },
+    { id: 'atendimento', name: 'Em atendimento', color: '#222222', mark: 'aberto' as const },
+    { id: 'sem_retorno', name: 'Sem retorno', color: '#333333', mark: 'perdido' as const },
+  ];
+
+  test('vendedor vê e escolhe a etapa da campanha entre as etapas do funil; salva com a etapa escolhida', async () => {
+    store.role = 'vendedor';
+    await db.kv.put({ key: 'settings', value: { sellerId: 's2' } });
+    await db.kv.put({ key: 'group', value: { funnel, automations: { lostStageId: 'frio', exhaustedStageId: 'sem_retorno', replyStageId: 'atendimento' } } });
+    await db.leads.bulkPut([lead('a@c.us', { stage: 'frio' }), lead('b@c.us', { stage: 'perdido' })]);
+    await saveCampaigns([{ ...defaultCampaign('c1'), stageId: 'frio', enabled: true, messages: [{ id: 'm', text: 'oi', attachments: [] }] }]);
+    const user = userEvent.setup();
+    render(<Followup opts={opts()} />);
+    const sel = await screen.findByLabelText('Etapa do follow-up') as HTMLSelectElement;
+    expect(sel.value).toBe('frio');
+    expect([...sel.options].map((o) => o.textContent)).toEqual(['Novo', 'Esfriou', 'Em atendimento', 'Sem retorno']);
+    expect(screen.getByText(/contatos em “Esfriou”\. Se o cliente responder, ele volta para “Em atendimento”/)).toBeTruthy();
+    const q = await screen.findByRole('region', { name: 'Quem recebe hoje' });
+    await waitFor(() => expect(within(q).getAllByRole('listitem').map((x) => x.textContent)).toEqual(['Cliente a']));
+    // Vendedor não mexe nas automações do gerente.
+    expect(screen.queryByRole('region', { name: 'Automações do funil' })).toBeNull();
+    await user.selectOptions(sel, 'novo');
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    expect(await screen.findByText('Salvo.')).toBeTruthy();
+    expect((await loadCampaigns())[0].stageId).toBe('novo');
+  });
+
+  test('campanha com etapa excluída: aviso e não liga', async () => {
+    store.role = 'vendedor';
+    await db.kv.put({ key: 'group', value: { funnel } });
+    await saveCampaigns([{ ...defaultCampaign('c1'), messages: [{ id: 'm', text: 'oi', attachments: [] }] }]); // etapa "perdido"
+    const user = userEvent.setup();
+    render(<Followup opts={opts()} />);
+    expect((await screen.findAllByText('A etapa deste follow-up foi excluída do funil. Escolha outra etapa.')).length).toBeGreaterThan(0);
+    await user.click(screen.getByLabelText('Ligado'));
+    await user.click(screen.getByRole('button', { name: 'Salvar' }));
+    await waitFor(() => expect(screen.getAllByRole('alert').length).toBe(2)); // aviso da etapa + recusa ao salvar ligado
+    expect((await loadCampaigns())[0].enabled).toBe(false);
+  });
+
+  test('gerente: automações do funil com aviso de etapa excluída e salvar pelo grupo', async () => {
+    store.role = 'gerente';
+    await db.kv.put({ key: 'group', value: { funnel, automations: { lostStageId: 'perdido', exhaustedStageId: 'sem_retorno', replyStageId: 'atendimento' } } });
+    const user = userEvent.setup();
+    render(<Followup opts={opts()} />);
+    const box = await screen.findByRole('region', { name: 'Automações do funil' });
+    expect(within(box).getByText(/“sem resposta do cliente” foi excluída/)).toBeTruthy();
+    const lost = within(box).getByLabelText('Etapa quando o cliente não responde') as HTMLSelectElement;
+    expect(lost.value).toBe('perdido');
+    expect([...lost.options].map((o) => o.textContent)).toEqual(['Desligada', 'Etapa excluída do funil', 'Novo', 'Esfriou', 'Em atendimento', 'Sem retorno']);
+    await user.selectOptions(lost, 'frio');
+    await user.selectOptions(within(box).getByLabelText('Etapa quando o cliente responde'), 'novo');
+    await user.click(within(box).getByRole('button', { name: 'Salvar automações' }));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith({
+      t: 'group:op', op: { t: 'setAutomations', automations: { lostStageId: 'frio', exhaustedStageId: 'sem_retorno', replyStageId: 'novo' } },
+    }));
+    expect(await within(box).findByText('Automações salvas.')).toBeTruthy();
+  });
+});

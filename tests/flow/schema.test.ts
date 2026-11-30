@@ -65,7 +65,7 @@ describe('validateFlow', () => {
   test('ação etapa exige etapa válida', () => {
     const f: any = structuredClone(ex3);
     f.blocks[0] = { id: 'b1', position: pos, type: 'acao', action: 'etapa', value: 'xyz', next: 'b2' };
-    expect(codes(validateFlow(f))).toContain('formato');
+    expect(codes(validateFlow(f))).toContain('etapa_inexistente');
     f.blocks[0].value = 'perdido';
     expect(validateFlow(f).ok).toBe(true);
   });

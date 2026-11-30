@@ -1,4 +1,4 @@
-import type { Stage } from '../shared/types';
+import { DEFAULT_FUNNEL } from '../crm/funnel';
 
 export interface Flow {
   version: 1;
@@ -21,7 +21,8 @@ export type Block = { id: string; position: { x: number; y: number } } & (
 );
 
 export interface FlowError {
-  code: 'sem_inicio' | 'destino_inexistente' | 'orfao' | 'sem_final' | 'caminho_sem_final' | 'menu_profundo' | 'ciclo_sem_saida' | 'formato';
+  code: 'sem_inicio' | 'destino_inexistente' | 'orfao' | 'sem_final' | 'caminho_sem_final' | 'menu_profundo' | 'ciclo_sem_saida' | 'formato'
+    | 'etapa_inexistente';
   blockId?: string;
   message: string;
 }
@@ -30,7 +31,8 @@ export type FlowResult = { ok: true; flow: Flow } | { ok: false; errors: FlowErr
 
 export const MAX_MENU_DEPTH = 3;
 
-const STAGES: readonly Stage[] = ['novo', 'atendimento', 'aguardando', 'perdido', 'concluido'];
+/** Etapas do funil padrão (sem funil do grupo, valem estas). */
+const DEFAULT_STAGE_IDS: readonly string[] = DEFAULT_FUNNEL.map((s) => s.id);
 
 export const EXAMPLE_FLOW: Flow = {
   version: 1,
@@ -98,9 +100,6 @@ function checkShape(f: unknown): FlowError[] {
       case 'acao':
         need(b.action === 'etiqueta' || b.action === 'etapa' || b.action === 'campo', '"action" ("etiqueta", "etapa" ou "campo")');
         need(isStr(b.value), '"value"'); need(isStr(b.next), '"next"');
-        if (b.action === 'etapa' && isStr(b.value) && !STAGES.includes(b.value as Stage)) {
-          errs.push(fmt(`O bloco "${id}" usa a etapa "${b.value}", que não existe. Use: ${STAGES.join(', ')}.`, id));
-        }
         if (b.action === 'campo') need(isStr(b.field) && !!b.field, '"field" (nome do campo)');
         break;
       case 'menu': {
@@ -168,7 +167,11 @@ function findDeepMenu(startId: string, byId: Map<string, Block>): string | null 
 
 export const MAX_BLOCKS = 300;
 
-export function validateFlow(input: unknown): FlowResult {
+/**
+ * Valida o fluxo. `stageIds`: etapas do funil atual (padrão: o funil padrão); a ação "mudar a etapa" para uma etapa que
+ * não está nele deixa o fluxo inválido (o bot não ativa nem roda fluxo inválido).
+ */
+export function validateFlow(input: unknown, stageIds: readonly string[] = DEFAULT_STAGE_IDS): FlowResult {
   let shape: FlowError[];
   try { shape = checkShape(input); } catch { shape = [fmt('Não foi possível ler o fluxo.')]; }
   if (shape.length) return { ok: false, errors: shape };
@@ -177,6 +180,16 @@ export function validateFlow(input: unknown): FlowResult {
   if (flow.blocks.length > MAX_BLOCKS) return { ok: false, errors: [fmt(`Fluxo grande demais (máximo ${MAX_BLOCKS} blocos).`)] };
   const byId = new Map(flow.blocks.map((b) => [b.id, b]));
   const errors: FlowError[] = [];
+
+  // etapas existem no funil
+  for (const b of flow.blocks) {
+    if (b.type === 'acao' && b.action === 'etapa' && !stageIds.includes(b.value)) {
+      errors.push({
+        code: 'etapa_inexistente', blockId: b.id,
+        message: b.value ? `O bloco "${b.id}" muda para uma etapa que não existe no funil. Escolha outra etapa.` : `O bloco "${b.id}" precisa de uma etapa.`,
+      });
+    }
+  }
 
   // destinos existem
   for (const b of flow.blocks) {

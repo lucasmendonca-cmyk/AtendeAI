@@ -1,4 +1,6 @@
 import { db } from '../crm/db';
+import { funnelOf } from '../crm/funnel';
+import { groupFunnel } from '../followup/store';
 import { createRunner, type RunnerDeps } from '../flow/runner';
 import { validateFlow, type Flow } from '../flow/schema';
 import type { WaClient } from './useWa';
@@ -7,10 +9,11 @@ import { getSettings } from '../shared/settings';
 import { askAi } from './aiKey';
 import { distributeWithoutFolder } from '../sync/client';
 
-async function readActiveFlow(): Promise<Flow | null> {
+/** Fluxo ativo, validado contra o funil atual: etapa excluída deixa o fluxo inválido e o bot não o usa. */
+export async function readActiveFlow(): Promise<Flow | null> {
   const row = await db.kv.get('flow:active');
   if (!row) return null;
-  const r = validateFlow(row.value);
+  const r = validateFlow(row.value, funnelOf(await groupFunnel()).map((s) => s.id));
   return r.ok ? r.flow : null;
 }
 

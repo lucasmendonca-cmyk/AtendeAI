@@ -1,19 +1,19 @@
 import type { ReactNode } from 'react';
 import { Button } from '../../ui/components/Button';
+import { DEFAULT_FUNNEL, hasStage } from '../../crm/funnel';
 import type { Block } from '../../flow/schema';
+import type { FunnelStage } from '../../shared/types';
 import { BLOCK_LABELS } from './io';
 
-const STAGE_OPTIONS: Array<[string, string]> = [
-  ['novo', 'Novo'], ['atendimento', 'Em atendimento'], ['aguardando', 'Aguardando'], ['perdido', 'Perdido'], ['concluido', 'Concluído'],
-];
 const INPUT = 'w-full rounded-md border border-gray-300 bg-white p-1.5 text-sm';
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="block space-y-1"><span className="text-xs font-medium">{label}</span>{children}</label>;
 }
 
-export function Inspector({ block, isStart, onChange, onSetStart, onDelete }: {
-  block: Block; isStart: boolean; onChange: (b: Block) => void; onSetStart: () => void; onDelete: () => void;
+/** `funnel`: etapas do funil atual (a ação "mudar a etapa" lista estas). */
+export function Inspector({ block, isStart, onChange, onSetStart, onDelete, funnel = DEFAULT_FUNNEL }: {
+  block: Block; isStart: boolean; onChange: (b: Block) => void; onSetStart: () => void; onDelete: () => void; funnel?: readonly FunnelStage[];
 }) {
   const set = (patch: Record<string, unknown>) => onChange({ ...block, ...patch } as Block);
   return (
@@ -83,12 +83,18 @@ export function Inspector({ block, isStart, onChange, onSetStart, onDelete }: {
             <Field label="Nome do campo"><input className={INPUT} value={block.field ?? ''} onChange={(e) => set({ field: e.target.value })} /></Field>
           )}
           {block.action === 'etapa' ? (
-            <Field label="Etapa">
-              <select className={INPUT} value={block.value} onChange={(e) => set({ value: e.target.value })}>
-                <option value="">Escolha...</option>
-                {STAGE_OPTIONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-              </select>
-            </Field>
+            <>
+              <Field label="Etapa">
+                <select className={INPUT} value={block.value} onChange={(e) => set({ value: e.target.value })}>
+                  <option value="">Escolha...</option>
+                  {block.value && !hasStage(funnel, block.value) && <option value={block.value} disabled>Etapa excluída do funil</option>}
+                  {funnel.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                </select>
+              </Field>
+              {block.value && !hasStage(funnel, block.value) && (
+                <p role="alert" className="text-xs text-red-700">Esta etapa foi excluída do funil. Escolha outra.</p>
+              )}
+            </>
           ) : (
             <Field label={block.action === 'etiqueta' ? 'Etiqueta' : 'Valor'}>
               <input className={INPUT} value={block.value} onChange={(e) => set({ value: e.target.value })} />

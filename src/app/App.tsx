@@ -6,11 +6,12 @@ import { Dashboard } from './pages/Dashboard';
 import { Distribuicao } from './pages/Distribuicao';
 import { Fluxos } from './pages/Fluxos';
 import { Followup } from './pages/Followup';
+import { Funil } from './pages/Funil';
 import { Licenca } from './pages/Licenca';
 import { Onboarding } from './pages/Onboarding';
 import { Vendedores } from './pages/Vendedores';
 
-export const APP_PAGES: AppPage[] = ['inicio', 'licenca', 'fluxos', 'dashboard', 'vendedores', 'distribuicao', 'config', 'backup', 'followup'];
+export const APP_PAGES: AppPage[] = ['inicio', 'licenca', 'fluxos', 'funil', 'dashboard', 'vendedores', 'distribuicao', 'config', 'backup', 'followup'];
 
 export function pageFromHash(hash: string): AppPage {
   const p = hash.replace(/^#\/?/, '') as AppPage;
@@ -27,7 +28,7 @@ function GerenteOnly({ children }: { children: ReactNode }) {
 }
 
 const MENU: Record<'gerente' | 'vendedor', Array<[AppPage, string]>> = {
-  gerente: [['inicio', 'Início'], ['licenca', 'Licença'], ['fluxos', 'Fluxos'], ['followup', 'Follow-up'], ['vendedores', 'Vendedores'], ['distribuicao', 'Distribuição'], ['dashboard', 'Dashboard'], ['config', 'Configurações'], ['backup', 'Backup']],
+  gerente: [['inicio', 'Início'], ['licenca', 'Licença'], ['fluxos', 'Fluxos'], ['funil', 'Funil'], ['followup', 'Follow-up'], ['vendedores', 'Vendedores'], ['distribuicao', 'Distribuição'], ['dashboard', 'Dashboard'], ['config', 'Configurações'], ['backup', 'Backup']],
   vendedor: [['licenca', 'Licença'], ['followup', 'Follow-up'], ['dashboard', 'Dashboard'], ['config', 'Configurações'], ['backup', 'Backup']],
 };
 
@@ -58,6 +59,7 @@ function Body({ page }: { page: AppPage }) {
   if (page === 'followup') return <Followup />;
   if (page === 'vendedores') return <GerenteOnly><Vendedores /></GerenteOnly>;
   if (page === 'distribuicao') return <GerenteOnly><Distribuicao /></GerenteOnly>;
+  if (page === 'funil') return <GerenteOnly><Funil /></GerenteOnly>;
   return <main className="p-6 text-center text-sm text-gray-500">Em breve</main>;
 }
 

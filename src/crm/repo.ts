@@ -1,20 +1,27 @@
 import { db } from './db';
+import { enterStage, entryStage, funnelOf } from './funnel';
 import { newId, nowIso } from '../shared/ids';
 import type { Lead, Note, QuickReply, Stage } from '../shared/types';
 
-function leadDefaults(id: string): Lead {
+/** Primeira etapa do funil do grupo (espelhado em kv('group')); sem grupo, a do funil padrão. */
+async function entry(): Promise<Stage> {
+  return entryStage(funnelOf((await db.kv.get('group'))?.value as { funnel?: unknown } | undefined));
+}
+
+function leadDefaults(id: string, stage: Stage): Lead {
   return {
-    id, phone: '', name: '', ownerId: null, provisional: false, stage: 'novo', tags: [],
+    id, phone: '', name: '', ownerId: null, provisional: false, stage, tags: [],
     botActive: false, lastInboundAt: null, lastOutboundAt: null, firstResponseMs: null,
     history: [], noAutomation: false, followupAttempts: 0, followupLastAt: null,
   };
 }
 
 export async function upsertLead(p: Partial<Lead> & { id: string }): Promise<Lead> {
+  const stage = p.stage ?? await entry();
   return db.transaction('rw', db.leads, async () => {
     const cur = await db.leads.get(p.id);
     const defined = Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined));
-    const next = { ...(cur ?? leadDefaults(p.id)), ...defined } as Lead;
+    const next = { ...(cur ?? leadDefaults(p.id, stage)), ...defined } as Lead;
     await db.leads.put(next);
     return next;
   });
@@ -24,11 +31,8 @@ export async function setStage(leadId: string, stage: Stage): Promise<void> {
   await db.transaction('rw', db.leads, async () => {
     const l = await db.leads.get(leadId);
     if (!l || l.stage === stage) return;
-    l.history = [...l.history, { at: nowIso(), type: 'etapa', from: l.stage, to: stage }];
-    l.stage = stage;
-    // Entrar em "perdido" começa um ciclo novo de follow-up.
-    if (stage === 'perdido') { l.followupAttempts = 0; l.followupLastAt = null; }
-    await db.leads.put(l);
+    // Entrar numa etapa começa um ciclo novo de follow-up.
+    await db.leads.put(enterStage(l, stage, nowIso()));
   });
 }
 

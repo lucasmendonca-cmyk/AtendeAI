@@ -3,7 +3,10 @@ import {
   applyReply, campaignProblem, defaultCampaign, dueFollowups, exhaustedLeads, inSchedule, isOptOut, limitPerHour, markLostLeads, normalizeCampaign,
   pickMessage, type FollowupConfig,
 } from '../../src/followup/rules';
+import { stageRules } from '../../src/crm/funnel';
 import type { Lead } from '../../src/shared/types';
+
+const R = stageRules(null);
 
 const now = new Date(2026, 11, 1, 10, 0); // terça, 10:00
 const daysAgo = (n: number) => new Date(now.getTime() - n * 86_400_000).toISOString();
@@ -16,11 +19,11 @@ const cfg = (o: Partial<FollowupConfig> = {}): FollowupConfig => ({ ...defaultCa
 
 test('lead vira perdido após X dias sem resposta do cliente', () => {
   const l = lead({ stage: 'aguardando', lastInboundAt: daysAgo(5), lastOutboundAt: daysAgo(3) });
-  expect(markLostLeads([l], cfg({ lostAfterDays: 3 }), now)).toEqual([{ leadId: l.id, to: 'perdido' }]);
-  expect(markLostLeads([{ ...l, lastOutboundAt: daysAgo(2) }], cfg({ lostAfterDays: 3 }), now)).toEqual([]);
-  expect(markLostLeads([{ ...l, lastInboundAt: null }], cfg(), now)).toEqual([]); // nunca conversou
-  expect(markLostLeads([{ ...l, lastInboundAt: daysAgo(1) }], cfg(), now)).toEqual([]); // cliente falou por último
-  expect(markLostLeads([{ ...l, stage: 'concluido' }], cfg(), now)).toEqual([]);
+  expect(markLostLeads([l], cfg({ lostAfterDays: 3 }), now, R)).toEqual([{ leadId: l.id, to: 'perdido' }]);
+  expect(markLostLeads([{ ...l, lastOutboundAt: daysAgo(2) }], cfg({ lostAfterDays: 3 }), now, R)).toEqual([]);
+  expect(markLostLeads([{ ...l, lastInboundAt: null }], cfg(), now, R)).toEqual([]); // nunca conversou
+  expect(markLostLeads([{ ...l, lastInboundAt: daysAgo(1) }], cfg(), now, R)).toEqual([]); // cliente falou por último
+  expect(markLostLeads([{ ...l, stage: 'concluido' }], cfg(), now, R)).toEqual([]);
 });
 
 test('só o dono envia; sem dono só o gerente', () => {
@@ -100,21 +103,23 @@ test('janela e dias', () => {
 test('applyReply: só o lead perdido muda de etapa', () => {
   const at = now.toISOString();
   const l = lead({ stage: 'perdido', followupAttempts: 2, lastInboundAt: daysAgo(9), ownerId: 's2' });
-  expect(applyReply(l, at)).toMatchObject({ stage: 'atendimento', ownerId: 's2', followupAttempts: 0, lastInboundAt: at });
-  expect(applyReply({ ...l, followupAttempts: 0 }, at).history).toEqual([{ at, type: 'etapa', from: 'perdido', to: 'atendimento', reason: 'Cliente voltou a falar' }]);
-  expect(applyReply({ ...l, stage: 'novo' }, at)).toMatchObject({ stage: 'novo', followupAttempts: 2, history: [], lastInboundAt: at });
+  expect(applyReply(l, at, R)).toMatchObject({ stage: 'atendimento', ownerId: 's2', followupAttempts: 0, lastInboundAt: at });
+  expect(applyReply({ ...l, followupAttempts: 0 }, at, R).history).toEqual([{ at, type: 'etapa', from: 'perdido', to: 'atendimento', reason: 'Cliente voltou a falar' }]);
+  expect(applyReply({ ...l, stage: 'novo' }, at, R)).toMatchObject({ stage: 'novo', followupAttempts: 2, history: [], lastInboundAt: at });
 });
 
 test('concluído "Sem retorno" que o cliente respondeu reabre; conclusão comum ou resposta antiga não', () => {
   const fu = { at: daysAgo(4), type: 'followup_enviado' as const, campaignId: 'c1' };
-  const done = { at: daysAgo(1), type: 'etapa' as const, from: 'perdido', to: 'concluido', reason: 'Sem retorno após follow-up' };
-  const l = lead({ stage: 'concluido', ownerId: 's2', followupAttempts: 3, history: [fu, done] });
-  const r = applyReply(l, daysAgo(2));
+  const done = { at: daysAgo(1), type: 'etapa' as const, from: 'perdido', to: 'sem_retorno', reason: 'Sem retorno após follow-up' };
+  const l = lead({ stage: 'sem_retorno', ownerId: 's2', followupAttempts: 3, history: [fu, done] });
+  const r = applyReply(l, daysAgo(2), R);
   expect(r).toMatchObject({ stage: 'atendimento', ownerId: 's2', followupAttempts: 0 });
-  expect(r.history.slice(-2)).toMatchObject([{ type: 'etapa', from: 'concluido', to: 'atendimento', reason: 'Respondeu ao follow-up' }, { type: 'followup_respondido' }]);
-  expect(applyReply(l, daysAgo(5)).stage).toBe('concluido'); // resposta anterior à última tentativa
-  expect(applyReply({ ...l, history: [fu, { ...done, reason: undefined }] }, daysAgo(2)).stage).toBe('concluido');
-  expect(applyReply({ ...l, history: [fu, done, { at: daysAgo(0.5), type: 'transferido' as const }] }, daysAgo(2)).stage).toBe('concluido');
+  expect(r.history.slice(-2)).toMatchObject([{ type: 'etapa', from: 'sem_retorno', to: 'atendimento', reason: 'Respondeu ao follow-up' }, { type: 'followup_respondido' }]);
+  expect(applyReply(l, daysAgo(5), R).stage).toBe('sem_retorno'); // resposta anterior à última tentativa
+  expect(applyReply({ ...l, history: [fu, { ...done, reason: undefined }] }, daysAgo(2), R).stage).toBe('sem_retorno');
+  expect(applyReply({ ...l, history: [fu, done, { at: daysAgo(0.5), type: 'transferido' as const }] }, daysAgo(2), R).stage).toBe('sem_retorno');
+  // Concluído por outro motivo (etapa de ganho) não reabre.
+  expect(applyReply({ ...l, stage: 'concluido', history: [fu, { ...done, to: 'concluido' }] }, daysAgo(2), R).stage).toBe('concluido');
 });
 
 test('limite por hora: teto do grupo prevalece, entre 1 e 30', () => {
@@ -126,11 +131,11 @@ test('limite por hora: teto do grupo prevalece, entre 1 e 30', () => {
 test('tentativas esgotadas: conclui só depois do prazo e sem resposta', () => {
   const ev = { at: daysAgo(4), type: 'followup_enviado' as const, campaignId: 'c1', concludeAt: daysAgo(1) };
   const l = lead({ stage: 'perdido', followupAttempts: 3, lastInboundAt: daysAgo(20), history: [ev] });
-  expect(exhaustedLeads([l], now)).toEqual([l.id]);
-  expect(exhaustedLeads([{ ...l, history: [{ ...ev, concludeAt: daysAgo(-1) }] }], now)).toEqual([]);
-  expect(exhaustedLeads([{ ...l, lastInboundAt: daysAgo(2) }], now)).toEqual([]);
-  expect(exhaustedLeads([{ ...l, history: [{ ...ev, concludeAt: undefined }] }], now)).toEqual([]);
+  expect(exhaustedLeads([l], now, R)).toEqual([l.id]);
+  expect(exhaustedLeads([{ ...l, history: [{ ...ev, concludeAt: daysAgo(-1) }] }], now, R)).toEqual([]);
+  expect(exhaustedLeads([{ ...l, lastInboundAt: daysAgo(2) }], now, R)).toEqual([]);
+  expect(exhaustedLeads([{ ...l, history: [{ ...ev, concludeAt: undefined }] }], now, R)).toEqual([]);
   // Evento de um ciclo anterior em "perdido" não conta.
   const again = { ...l, history: [ev, { at: daysAgo(2), type: 'etapa' as const, from: 'atendimento', to: 'perdido' }] };
-  expect(exhaustedLeads([again], now)).toEqual([]);
+  expect(exhaustedLeads([again], now, R)).toEqual([]);
 });

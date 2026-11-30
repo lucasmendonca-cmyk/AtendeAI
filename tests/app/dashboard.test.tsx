@@ -74,3 +74,22 @@ test('cartões de follow-up', async () => {
   expect(within(box).getByText('Clientes que responderam').nextSibling!.textContent).toBe('1');
   expect(within(box).getByText('Recuperados').nextSibling!.textContent).toBe('100%');
 });
+
+test('conversas por etapa na ordem e na cor do funil; conversão pelas marcas', async () => {
+  setRole('gerente');
+  const funnel = [
+    { id: 'atendimento', name: 'Atendendo', color: '#123456', mark: 'aberto' as const },
+    { id: 'ganhou', name: 'Ganhou', color: '#00AA00', mark: 'ganho' as const },
+    { id: 'desistiu', name: 'Desistiu', color: '#AA0000', mark: 'perdido' as const },
+  ];
+  await db.kv.put({ key: 'group', value: { sellers, funnel } });
+  await db.kv.put({ key: 'settings', value: { sellerId: null } });
+  const now = new Date();
+  await db.leads.bulkPut([{ ...lead('g1', 's2', now), stage: 'ganhou' }, { ...lead('p1', 's2', now), stage: 'desistiu' }, { ...lead('g2', 's3', now), stage: 'ganhou' }]);
+  render(<Dashboard />);
+  const chart = await screen.findByRole('img', { name: 'Conversas por etapa' });
+  expect([...chart.querySelectorAll('rect')].map((r) => r.getAttribute('data-testid'))).toEqual(['bar-Atendendo', 'bar-Ganhou', 'bar-Desistiu']);
+  expect(screen.getByTestId('bar-Ganhou').getAttribute('fill')).toBe('#00AA00');
+  // a, b, c (atendimento) + 2 ganhos + 1 perdido: 2 ÷ 3.
+  expect(screen.getByText('Conversão (ganhos ÷ ganhos + perdidos)').nextElementSibling?.textContent).toBe('67%');
+});

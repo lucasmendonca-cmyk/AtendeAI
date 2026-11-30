@@ -3,7 +3,9 @@ import { addTag, ensureLead, setStage } from '../crm/repo';
 import { isWithinHours, nextOpeningDate, shouldBotStart } from '../crm/ownership';
 import { isIndividualChat } from '../shared/ids';
 import { logger } from '../shared/logger';
+import { findStage, hasStage, type StageRules } from '../crm/funnel';
 import { applyReply, isOptOut, replyMovesStage } from '../followup/rules';
+import { loadStageRules } from '../followup/store';
 import { botTyping, errCode, sendAsBot } from './botSend';
 import type { InboundMsg, WaCommandInput, WaResult } from '../shared/messages';
 import type { LeadEvent, Settings } from '../shared/types';
@@ -24,7 +26,15 @@ export interface RunnerDeps {
   delay(ms: number): Promise<void>;
   random(): number;
   ai(prompt: string, input: string): Promise<string>;
+  /** Funil, automações e etapas das campanhas deste PC (padrão: lidos do banco `db`). */
+  getStageRules?(): Promise<StageRules>;
 }
+
+/** Transferência para humano: "Em atendimento" se a etapa existe; senão a etapa de "cliente respondeu". */
+export const transferStage = (r: StageRules): string | null => (hasStage(r.funnel, 'atendimento') ? 'atendimento' : r.reply);
+/** Conclusão do bot: "Concluído" se a etapa existe; senão a primeira etapa marcada como ganho. */
+export const concludeStage = (r: StageRules): string | null =>
+  hasStage(r.funnel, 'concluido') ? 'concluido' : (r.funnel.find((x) => x.mark === 'ganho')?.id ?? null);
 
 export interface Runner {
   onMessage(m: InboundMsg): Promise<void>;
@@ -55,6 +65,7 @@ const uniq = (a: string[]) => [...new Set(a)];
 
 export function createRunner(deps: RunnerDeps): Runner {
   const { db } = deps;
+  const rules = () => (deps.getStageRules ? deps.getStageRules() : loadStageRules(db));
   const queues = new Map<string, Promise<void>>();
   /** Conversa em processamento: mensagens que chegam agora não avançam o fluxo. */
   const busy = new Set<string>();
@@ -141,13 +152,15 @@ export function createRunner(deps: RunnerDeps): Runner {
 
   async function transfer(chatId: string, reason: string, blockId: string): Promise<void> {
     await addEvent(chatId, { type: 'bot_transferiu', reason, blockId });
-    await setStage(chatId, 'atendimento');
+    const to = transferStage(await rules());
+    if (to) await setStage(chatId, to);
     await deps.distribute(chatId, reason);
   }
 
   async function conclude(chatId: string): Promise<void> {
     await db.leads.update(chatId, { botActive: false });
-    await setStage(chatId, 'concluido');
+    const to = concludeStage(await rules());
+    if (to) await setStage(chatId, to);
   }
 
   /**
@@ -171,7 +184,8 @@ export function createRunner(deps: RunnerDeps): Runner {
           if (!(await sendOnce(chatId, keyFor(e.blockId), e.text))) return { session, ok: false };
           break;
         case 'tag': await addTag(chatId, e.value); break;
-        case 'stage': await setStage(chatId, e.value); break;
+        // Etapa que saiu do funil depois que o fluxo foi ativado: ignora (o fluxo fica inválido até ser corrigido).
+        case 'stage': if (findStage((await rules()).funnel, e.value)) await setStage(chatId, e.value); break;
         case 'field': session = { ...session, vars: { ...session.vars, [e.field]: e.value } }; break;
         case 'transfer': await transfer(chatId, e.reason, e.blockId); break;
         case 'conclude': await conclude(chatId); break;
@@ -232,8 +246,8 @@ export function createRunner(deps: RunnerDeps): Runner {
     await touchInbound(chatId, msg.senderName);
     // Palavra de saída: nunca mais automação para este contato, e nada é enviado.
     if (isOptOut(msg.body)) return optOut(chatId);
-    // Lead perdido (ou concluído sem retorno, respondendo à última tentativa) voltou a falar: volta ao atendimento com o mesmo dono (sem bot).
-    if (lead && replyMovesStage(lead, iso())) return recovered(chatId);
+    // Lead numa etapa de follow-up (ou "sem retorno", respondendo à última tentativa) voltou a falar: volta para a etapa configurada com o mesmo dono (sem bot).
+    if (lead && replyMovesStage(lead, iso(), await rules())) return recovered(chatId);
     if (!settings.botEnabled || lead?.noAutomation || (!start && !active)) return;
     const flow = await deps.getFlow();
     if (!flow) return;
@@ -260,10 +274,11 @@ export function createRunner(deps: RunnerDeps): Runner {
   }
 
   async function recovered(chatId: string): Promise<void> {
+    const r = await rules();
     await db.transaction('rw', db.leads, async () => {
       const l = await db.leads.get(chatId);
       const at = iso();
-      if (l && replyMovesStage(l, at)) await db.leads.put(applyReply(l, at));
+      if (l && replyMovesStage(l, at, r)) await db.leads.put(applyReply(l, at, r));
     });
   }
 

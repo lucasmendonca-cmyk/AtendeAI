@@ -1,14 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import { db } from '../../crm/db';
-import { computeMetrics, formatFirstResponse, periodRange, STAGES, type Period } from '../../metrics/compute';
+import { funnelOf } from '../../crm/funnel';
+import { computeMetrics, formatFirstResponse, periodRange, type Period } from '../../metrics/compute';
 import { getSettings } from '../../shared/settings';
-import type { Lead, Seller, Stage } from '../../shared/types';
+import type { FunnelStage, Lead, Seller } from '../../shared/types';
 
 const PERIODS: { id: Period; label: string }[] = [{ id: 'hoje', label: 'Hoje' }, { id: '7d', label: '7 dias' }, { id: '30d', label: '30 dias' }];
-const STAGE_LABEL: Record<Stage, string> = { novo: 'Novo', atendimento: 'Em atendimento', aguardando: 'Aguardando', perdido: 'Perdido', concluido: 'Concluído' };
 export const NO_OWNER_LABEL = 'Sem dono';
 export const NO_OWNER_COLOR = '#9CA3AF';
-const STAGE_COLOR = '#5B8DEF';
 export const NO_ACCESS = 'Você não tem acesso ao dashboard.';
 
 interface Bar { label: string; value: number; color: string }
@@ -48,6 +47,7 @@ export function Dashboard() {
   const [period, setPeriod] = useState<Period>('7d');
   const [leads, setLeads] = useState<Lead[]>([]);
   const [sellers, setSellers] = useState<Seller[]>([]);
+  const [funnel, setFunnel] = useState<FunnelStage[]>(() => funnelOf(null));
   const [access, setAccess] = useState<Access>({ kind: 'loading' });
 
   useEffect(() => {
@@ -57,10 +57,12 @@ export function Dashboard() {
         chrome.storage.local.get('role') as Promise<{ role?: string }>, getSettings(), db.kv.get('group'), db.leads.toArray(),
       ]);
       if (!alive) return;
-      const sl = ((group?.value as { sellers?: Seller[] } | undefined)?.sellers ?? []);
+      const g = group?.value as { sellers?: Seller[]; funnel?: unknown } | undefined;
+      const sl = g?.sellers ?? [];
       const mine = settings.sellerId;
       const me = sl.find((s) => s.id === mine);
       setSellers(sl);
+      setFunnel(funnelOf(g));
       setLeads(all);
       if (role === 'gerente') setAccess({ kind: 'all' });
       else if (me?.perms.dashGeral) setAccess({ kind: 'all' });
@@ -73,14 +75,15 @@ export function Dashboard() {
   }, []);
 
   const m = useMemo(
-    () => computeMetrics(leads, periodRange(period), access.kind === 'own' ? access.sellerId : undefined),
-    [leads, period, access],
+    () => computeMetrics(leads, periodRange(period), access.kind === 'own' ? access.sellerId : undefined, funnel),
+    [leads, period, access, funnel],
   );
 
   if (access.kind === 'loading') return <main className="p-6 text-sm text-gray-500">Carregando…</main>;
   if (access.kind === 'none') return <main role="alert" className="p-6 text-center text-sm text-gray-600">{NO_ACCESS}</main>;
 
-  const stageBars: Bar[] = STAGES.map((s) => ({ label: STAGE_LABEL[s], value: m.byStage[s], color: STAGE_COLOR }));
+  // Na ordem e na cor do funil.
+  const stageBars: Bar[] = funnel.map((s) => ({ label: s.name, value: m.byStage[s.id] ?? 0, color: s.color }));
   const sellerBars: Bar[] = m.bySeller.map((r) => {
     const s = sellers.find((x) => x.id === r.sellerId);
     return r.sellerId === null
@@ -99,10 +102,11 @@ export function Dashboard() {
           ))}
         </div>
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Card label="Conversas" value={String(m.total)} />
         <Card label="Tempo médio de 1ª resposta" value={formatFirstResponse(m.avgFirstResponseMs)} />
         <Card label="Passou para humano" value={`${Math.round(m.transferRate * 100)}%`} />
+        <Card label="Conversão (ganhos ÷ ganhos + perdidos)" value={m.conversion === null ? '—' : `${Math.round(m.conversion * 100)}%`} />
       </div>
       <section aria-label="Follow-up" className="space-y-2">
         <h2 className="text-sm font-medium">Follow-up</h2>

@@ -1,5 +1,7 @@
-// Follow-up de leads perdidos e comunicados por etiqueta: regras puras (quem entra, quando, qual mensagem).
-import type { Attachment, Lead, LeadEvent, Role } from '../shared/types';
+// Follow-up de leads numa etapa escolhida e comunicados por etiqueta: regras puras (quem entra, quando, qual mensagem).
+// As etapas vêm do funil do grupo (crm/funnel.ts): cada campanha escolhe uma; as automações do gerente, outras.
+import { hasStage, stageMark, stageSince, type StageRules } from '../crm/funnel';
+import type { Attachment, FunnelStage, Lead, LeadEvent, Role } from '../shared/types';
 
 export interface FollowupMsg { id: string; text: string; attachments: Attachment[] }
 
@@ -9,8 +11,10 @@ export interface FollowupConfig {
   kind: 'followup' | 'comunicado';
   /** Entra quem tiver qualquer uma. Comunicado: obrigatório (≥ 1). Follow-up: opcional, só restringe. */
   tags: string[];
+  /** Follow-up: etapa do funil cujos leads (do dono) entram (padrão "perdido"). Etapa excluída = campanha parada. */
+  stageId: string;
   enabled: boolean;
-  /** Dias sem resposta do cliente para o lead virar "perdido" (padrão 3). Vale a campanha do gerente. */
+  /** Dias sem resposta do cliente para a automação do gerente mover o lead (padrão 3). Vale a campanha do gerente. */
   lostAfterDays: number;
   /** Dias entre uma tentativa e a próxima (padrão 3). */
   attemptEveryDays: number;
@@ -29,11 +33,12 @@ export const PER_HOUR_DEFAULT = 10;
 export const PER_HOUR_MAX = 30;
 export const CONCLUDE_REASON = 'Sem retorno após follow-up';
 export const REPLIED_REASON = 'Respondeu ao follow-up';
+export const DEFAULT_FOLLOWUP_STAGE = 'perdido';
 const DAY_MS = 86_400_000;
 
 export function defaultCampaign(id: string, kind: FollowupConfig['kind'] = 'followup'): FollowupConfig {
   return {
-    id, name: kind === 'comunicado' ? 'Comunicado' : 'Follow-up', kind, tags: [], enabled: false,
+    id, name: kind === 'comunicado' ? 'Comunicado' : 'Follow-up', kind, tags: [], stageId: DEFAULT_FOLLOWUP_STAGE, enabled: false,
     lostAfterDays: 3, attemptEveryDays: 3, maxAttempts: kind === 'comunicado' ? 1 : 3,
     days: [1, 2, 3, 4, 5], window: { start: '09:00', end: '17:00' }, gapSec: { min: 90, max: 300 },
     perHour: PER_HOUR_DEFAULT, messages: [],
@@ -55,6 +60,7 @@ export function normalizeCampaign(c: FollowupConfig): FollowupConfig {
   return {
     ...c,
     tags: [...new Set((c.tags ?? []).map((t) => t.trim()).filter(Boolean))],
+    stageId: typeof c.stageId === 'string' && c.stageId ? c.stageId : DEFAULT_FOLLOWUP_STAGE,
     lostAfterDays: clampInt(c.lostAfterDays, 1, 365, 3),
     attemptEveryDays: clampInt(c.attemptEveryDays, 1, 365, 3),
     maxAttempts: c.kind === 'comunicado' ? 1 : c.maxAttempts === 1 ? 1 : 3,
@@ -64,9 +70,14 @@ export function normalizeCampaign(c: FollowupConfig): FollowupConfig {
   };
 }
 
-/** Problema que impede a campanha de enviar (texto para o usuário), ou null. */
-export function campaignProblem(c: FollowupConfig): string | null {
+/** Etapas-alvo das campanhas de follow-up ligadas. */
+export const followupStagesOf = (list: FollowupConfig[]): string[] =>
+  list.filter((c) => c.enabled && c.kind === 'followup').map((c) => c.stageId);
+
+/** Problema que impede a campanha de enviar (texto para o usuário), ou null. Com o funil, confere a etapa do follow-up. */
+export function campaignProblem(c: FollowupConfig, funnel?: readonly FunnelStage[]): string | null {
   if (c.kind === 'comunicado' && !c.tags.length) return 'Escolha pelo menos uma etiqueta para o comunicado.';
+  if (c.kind === 'followup' && funnel && !hasStage(funnel, c.stageId)) return 'A etapa deste follow-up foi excluída do funil. Escolha outra etapa.';
   if (!c.messages.some((m) => m.text.trim() || m.attachments.length)) return 'Escreva pelo menos uma mensagem.';
   if (!c.days.length) return 'Escolha pelo menos um dia da semana.';
   if (!(c.window.start < c.window.end)) return 'O horário de início precisa ser antes do fim.';
@@ -83,15 +94,19 @@ export function inSchedule(c: Pick<FollowupConfig, 'days' | 'window'>, now: Date
 }
 
 const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN);
-const OPEN: ReadonlySet<string> = new Set(['novo', 'atendimento', 'aguardando']);
 
-/** Leads abertos em que a última mensagem foi nossa há `lostAfterDays` dias ou mais. Quem nunca escreveu fica de fora. */
-export function markLostLeads(leads: Lead[], cfg: Pick<FollowupConfig, 'lostAfterDays'>, now: Date): Array<{ leadId: string; to: 'perdido' }> {
+/**
+ * Automação "sem resposta há X dias": leads em etapas "em aberto" (fora a própria etapa de destino) em que a última
+ * mensagem foi nossa há `lostAfterDays` dias ou mais. Quem nunca escreveu fica de fora. Desligada (ou etapa excluída): nada.
+ */
+export function markLostLeads(leads: Lead[], cfg: Pick<FollowupConfig, 'lostAfterDays'>, now: Date, r: StageRules): Array<{ leadId: string; to: string }> {
+  const to = r.lost;
+  if (to === null) return [];
   return leads.filter((l) => {
-    if (!OPEN.has(l.stage) || !l.lastInboundAt || !l.lastOutboundAt) return false;
+    if (l.stage === to || stageMark(r.funnel, l.stage) !== 'aberto' || !l.lastInboundAt || !l.lastOutboundAt) return false;
     const out = ms(l.lastOutboundAt);
     return out > ms(l.lastInboundAt) && now.getTime() - out >= cfg.lostAfterDays * DAY_MS;
-  }).map((l) => ({ leadId: l.id, to: 'perdido' as const }));
+  }).map((l) => ({ leadId: l.id, to }));
 }
 
 /** Quem cuida do lead neste PC: o dono; sem dono, o gerente. */
@@ -100,12 +115,12 @@ const mine = (l: Lead, me: { sellerId: string | null; role: Role }) =>
 
 /**
  * Nossa última mensagem ao lead: o último follow-up ou, antes dele, a última mensagem enviada.
- * Sem nenhuma das duas, vale a entrada em "perdido".
+ * Sem nenhuma das duas, vale a entrada na etapa atual.
  */
-export const lastOurs = (l: Pick<Lead, 'followupLastAt' | 'lastOutboundAt' | 'history'>): string | null => {
+export const lastOurs = (l: Pick<Lead, 'stage' | 'followupLastAt' | 'lastOutboundAt' | 'history'>): string | null => {
   const a = l.followupLastAt;
   const b = l.lastOutboundAt;
-  if (!a && !b) return perdidoSince(l);
+  if (!a && !b) return stageSince(l, l.stage);
   return !a ? b : !b ? a : a > b ? a : b;
 };
 
@@ -119,35 +134,32 @@ export function dueFollowups(leads: Lead[], cfg: FollowupConfig, me: { sellerId:
   return leads.filter((l) => {
     if (l.noAutomation || l.lastInboundAt === null || !mine(l, me)) return false;
     if (cfg.kind === 'comunicado') return cfg.tags.length > 0 && hasTag(l, cfg.tags) && !receivedCampaign(l, cfg.id);
-    if (l.stage !== 'perdido' || !hasTag(l, cfg.tags) || l.followupAttempts >= cfg.maxAttempts) return false;
-    // O cliente escreveu depois da nossa última mensagem (follow-up ou não): para (o gerente devolve o lead ao atendimento).
+    if (l.stage !== cfg.stageId || !hasTag(l, cfg.tags) || l.followupAttempts >= cfg.maxAttempts) return false;
+    // O cliente escreveu depois da nossa última mensagem (follow-up ou não): para (a resposta devolve o lead à etapa configurada).
     if (ms(l.lastInboundAt) > ms(lastOurs(l))) return false;
     if (!l.followupLastAt) return true;
     return now.getTime() - ms(l.followupLastAt) >= cfg.attemptEveryDays * DAY_MS;
   });
 }
 
-/** Último follow-up enviado ao lead no ciclo atual em "perdido" (o mais recente por data). */
-const lastFollowup = (l: Lead): LeadEvent | undefined => {
-  const since = perdidoSince(l) ?? '';
+/** Último follow-up enviado ao lead no ciclo atual na etapa em que ele está (o mais recente por data). */
+const lastFollowup = (l: Pick<Lead, 'stage' | 'history'>): LeadEvent | undefined => {
+  const since = stageSince(l, l.stage) ?? '';
   return l.history.filter((e) => e.type === 'followup_enviado' && e.at >= since).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
 };
 
-/** Gerente: leads em "perdido" cuja última tentativa venceu sem resposta do cliente. */
-export function exhaustedLeads(leads: Lead[], now: Date): string[] {
+/**
+ * Gerente, automação "esgotou as tentativas": leads cuja última tentativa do ciclo atual na etapa venceu sem resposta do
+ * cliente (a campanha pode ser de qualquer PC: vale o registro no histórico). Desligada (ou etapa excluída): nada.
+ */
+export function exhaustedLeads(leads: Lead[], now: Date, r: Pick<StageRules, 'exhausted'>): string[] {
+  if (r.exhausted === null) return [];
   return leads.filter((l) => {
-    if (l.stage !== 'perdido') return false;
+    if (l.stage === r.exhausted) return false;
     const e = lastFollowup(l);
     if (!e?.concludeAt || ms(e.concludeAt) > now.getTime()) return false;
     return !(ms(l.lastInboundAt) > ms(e.at));
   }).map((l) => l.id);
-}
-
-/** Início do ciclo atual em "perdido" (última vez que o lead entrou na etapa), para chaves de envio de ciclos antigos. */
-export function perdidoSince(l: Pick<Lead, 'history'>): string | null {
-  let at: string | null = null;
-  for (const e of l.history) if (e.type === 'etapa' && e.to === 'perdido' && (!at || e.at > at)) at = e.at;
-  return at;
 }
 
 const normalize = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
@@ -169,32 +181,42 @@ type ReplyFields = Pick<Lead, 'stage' | 'followupAttempts' | 'history' | 'lastIn
 const byAt = (h: LeadEvent[]) => [...h].sort((a, b) => a.at.localeCompare(b.at));
 
 /**
- * Lead concluído pelo gerente por "Sem retorno após follow-up" cuja última tentativa o cliente respondeu (a resposta chegou
- * ao gerente depois da conclusão): a conclusão é o evento mais recente, veio depois do último follow-up, e a resposta também.
+ * Lead movido pelo gerente por "Sem retorno após follow-up" cuja última tentativa o cliente respondeu (a resposta chegou
+ * ao gerente depois da mudança): a mudança é o evento mais recente, veio depois do último follow-up, e a resposta também.
  */
-export function concludedButAnswered(l: Pick<Lead, 'stage' | 'history'>, at: string): boolean {
-  if (l.stage !== 'concluido') return false;
+export function concludedButAnswered(l: Pick<Lead, 'stage' | 'history'>, at: string, r: Pick<StageRules, 'exhausted'>): boolean {
+  if (r.exhausted === null || l.stage !== r.exhausted) return false;
   const h = byAt(l.history);
   const last = h.at(-1);
-  if (!last || last.type !== 'etapa' || last.to !== 'concluido' || last.reason !== CONCLUDE_REASON) return false;
+  if (!last || last.type !== 'etapa' || last.to !== r.exhausted || last.reason !== CONCLUDE_REASON) return false;
   const fu = h.filter((e) => e.type === 'followup_enviado').at(-1);
   return !!fu && last.at >= fu.at && at > fu.at;
 }
 
-/** A resposta do cliente muda a etapa (perdido, ou concluído sem retorno que ele respondeu). */
-export const replyMovesStage = (l: Pick<Lead, 'stage' | 'history'>, at: string) => l.stage === 'perdido' || concludedButAnswered(l, at);
+/** O lead recebeu follow-up desde que entrou na etapa atual (a etapa é alvo de alguma campanha, de qualquer PC). */
+const followedUpHere = (l: Pick<Lead, 'stage' | 'history'>) => lastFollowup(l) !== undefined;
 
 /**
- * Cliente escreveu: atualiza a última mensagem dele e, se o lead estava em "perdido" (ou concluído sem retorno, mas a
- * resposta é à última tentativa), devolve ao atendimento: mesmo dono, contagem zerada, `followup_respondido` se recebeu
- * follow-up. Usado pelo runner, pelo vendedor e pela autoridade.
+ * A resposta do cliente muda a etapa: lead na etapa da automação "sem resposta", numa etapa-alvo de follow-up (campanha
+ * deste PC ou follow-up já recebido nesta etapa), ou "sem retorno" que ele respondeu. Volta desligada: nunca.
  */
-export function applyReply<T extends ReplyFields>(l: T, at: string): T {
+export function replyMovesStage(l: Pick<Lead, 'stage' | 'history'>, at: string, r: StageRules): boolean {
+  if (r.reply === null || l.stage === r.reply) return false;
+  if (l.stage === r.lost || r.followupStages.includes(l.stage) || followedUpHere(l)) return true;
+  return concludedButAnswered(l, at, r);
+}
+
+/**
+ * Cliente escreveu: atualiza a última mensagem dele e, se a resposta muda a etapa (veja replyMovesStage), devolve o lead
+ * à etapa configurada: mesmo dono, contagem zerada, `followup_respondido` se recebeu follow-up. Usado pelo runner, pelo
+ * vendedor e pela autoridade.
+ */
+export function applyReply<T extends ReplyFields>(l: T, at: string, r: StageRules): T {
   const lastInboundAt = !l.lastInboundAt || at > l.lastInboundAt ? at : l.lastInboundAt;
-  if (!replyMovesStage(l, at)) return { ...l, lastInboundAt };
-  const reopened = l.stage === 'concluido';
+  if (!replyMovesStage(l, at, r)) return { ...l, lastInboundAt };
+  const reopened = concludedButAnswered(l, at, r);
   const replied = reopened || l.followupAttempts > 0;
-  const history: LeadEvent[] = [...l.history, { at, type: 'etapa', from: l.stage, to: 'atendimento', reason: replied ? REPLIED_REASON : 'Cliente voltou a falar' }];
+  const history: LeadEvent[] = [...l.history, { at, type: 'etapa', from: l.stage, to: r.reply!, reason: replied ? REPLIED_REASON : 'Cliente voltou a falar' }];
   if (replied) history.push({ at, type: 'followup_respondido' });
-  return { ...l, lastInboundAt, stage: 'atendimento', followupAttempts: 0, history };
+  return { ...l, lastInboundAt, stage: r.reply!, followupAttempts: 0, history };
 }

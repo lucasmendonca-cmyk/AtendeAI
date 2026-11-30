@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { db } from '../crm/db';
+import { funnelOf } from '../crm/funnel';
 import { leadAccess } from '../crm/ownership';
 import { addTag, ensureLead, listLeads, listQuickReplies, removeTag, setStage, upsertLead } from '../crm/repo';
 import { collectHwRaw } from '../license/hwid';
@@ -24,7 +25,7 @@ import { Suggestions } from './Suggestions';
 import { isAiUnlocked, onAiLockChange, unlockAi } from './aiKey';
 import { distributeLocal, startBot } from './bot';
 import { createFollowupScheduler, followupInbound } from '../followup/scheduler';
-import { loadCampaigns } from '../followup/store';
+import { groupFunnel, loadCampaigns, loadStageRules } from '../followup/store';
 
 /** O agendador de follow-up confere a fila a cada minuto. */
 export const FOLLOWUP_TICK_MS = 60_000;
@@ -137,6 +138,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
   syncRef.current = view;
   const { role } = sync;
   const sellers = useMemo(() => view.state?.sellers ?? [], [view.state]);
+  const funnel = useMemo(() => funnelOf(view.state), [view.state]);
   const me = sellers.find((x) => x.id === sync.sellerId) ?? sellers.find((x) => x.pcId === sync.pcId) ?? null;
   const [tab, setTab] = useState<Tab>('conversas');
   const [palette, setPalette] = useState<PaletteName>('brisa');
@@ -209,7 +211,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
         // Vendedor: resposta do cliente para o follow-up deste PC; palavra de saída vira "não automatizar" (no gerente, o runner faz isso).
         if (role === 'vendedor' && accessRef.current.ok && sync.client) {
           const c = sync.client;
-          void followupInbound(m, { db, now: () => new Date(), request: (r) => c.request(r) })
+          void followupInbound(m, { db, now: () => new Date(), request: (r) => c.request(r), rules: () => loadStageRules() })
             .catch((err) => logger.error('Falha ao registrar resposta do follow-up', { error: String(err) }));
         }
         clearTimeout(timer);
@@ -237,6 +239,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
     const sched = createFollowupScheduler({
       bridge: wa, db, getCampaigns: () => loadCampaigns(),
       cap: async () => syncRef.current.state?.followupMaxPerHour,
+      funnel: async () => syncRef.current.state ?? await groupFunnel(),
       me: () => ({ sellerId: meRef.current?.id ?? sync.sellerId, role }),
       now: () => new Date(), random: Math.random, delay: (ms) => new Promise((r) => setTimeout(r, ms)),
       request: (r) => (sync.client ? sync.client.request(r) : Promise.resolve('')),
@@ -372,14 +375,14 @@ export function Panel({ sync }: { sync: PanelSync }) {
       </nav>
       <main className="flex-1 overflow-auto">
         {tab === 'conversas' && (
-          <ChatList chats={chats.filter((c) => isIndividualChat(c.chatId) && canSee(c.chatId))} leads={visibleLeads} sellers={sellers} activeChatId={activeChatId}
+          <ChatList chats={chats.filter((c) => isIndividualChat(c.chatId) && canSee(c.chatId))} leads={visibleLeads} sellers={sellers} activeChatId={activeChatId} funnel={funnel}
             onOpen={(chatId) => { void wa.send({ t: 'wa:openChat', chatId }); }} />
         )}
         {tab === 'contato' && shownNotice && <p role="alert" className="px-3 pt-3 text-xs text-red-700">{shownNotice}</p>}
         {tab === 'contato' && (activeChatId && isIndividualChat(activeChatId)
           ? <LeadCard key={activeChatId} chatId={activeChatId} name={chats.find((c) => c.chatId === activeChatId)?.name ?? ''}
               lead={activeLead} onChanged={() => { void loadActiveLead(); reloadLeads(); }}
-              access={leadAccess(activeLead, role, me)} actions={actions}
+              access={leadAccess(activeLead, role, me)} actions={actions} funnel={funnel}
               onTake={() => void take(activeChatId, chats.find((c) => c.chatId === activeChatId)?.name ?? '')} />
           : <p className="p-6 text-center text-sm text-gray-500">Abra uma conversa no WhatsApp para ver o contato.</p>)}
         {tab === 'respostas' && <QuickReplies wa={wa} chatId={activeChatId} list={replies} onChanged={reloadReplies}

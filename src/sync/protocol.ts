@@ -1,6 +1,7 @@
 // Protocolo de arquivos da pasta de trabalho. O gerente é o único que grava gerente/*; cada PC só grava em pcs/<seuPcId>/*.
 import { newId, nowIso } from '../shared/ids';
-import type { DistributionConfig, Lead, Role, Seller, Stage } from '../shared/types';
+import { DEFAULT_AUTOMATIONS, DEFAULT_FUNNEL, type FunnelAutomations } from '../crm/funnel';
+import type { DistributionConfig, FunnelStage, Lead, Role, Seller, Stage } from '../shared/types';
 import type { FolderLike } from './folder';
 
 export const FORMAT = 1;
@@ -44,6 +45,10 @@ export interface GroupState {
   removed?: Record<string, string>;
   /** Teto de envios de follow-up por hora em cada PC (gerente define; padrão 10, máximo 30). */
   followupMaxPerHour?: number;
+  /** Etapas do funil, em ordem (só o gerente edita). Ausente em pastas antigas: vale o funil padrão (crm/funnel.ts). */
+  funnel?: FunnelStage[];
+  /** Etapas usadas pelas automações do follow-up (gerente). Ausente: os padrões. */
+  automations?: FunnelAutomations;
 }
 
 export type SyncRequest = {
@@ -56,6 +61,8 @@ export type SyncRequest = {
   campaignId?: string; attempt?: number; sentAt?: string; comunicado?: boolean; concludeAt?: string;
   /** respondeu: quando o cliente escreveu (visto no PC do vendedor). */
   inboundAt?: string;
+  /** respondeu: o lead do vendedor está na etapa-alvo de uma campanha de follow-up daquele PC (volta para a etapa configurada). */
+  followupStage?: string;
 };
 
 /** `seq` = último número já emitido por este PC (não volta a zero quando pedidos confirmados são removidos). */
@@ -125,6 +132,7 @@ export const emptyGroup = (): GroupState => ({
   format: 1, rev: 0, updatedAt: nowIso(), sellers: [], leads: {}, tags: [],
   distribution: { mode: 'manual', members: [], weights: {}, cursor: 0, assigned: {} },
   managerServes: false, flowActiveId: null, acks: {}, pcs: {},
+  funnel: DEFAULT_FUNNEL.map((x) => ({ ...x })), automations: { ...DEFAULT_AUTOMATIONS },
 });
 
 /** O PC do gerente ocupa uma das vagas do grupo desde o início. */
