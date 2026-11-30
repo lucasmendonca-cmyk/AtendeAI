@@ -3,7 +3,7 @@ import { addTag, ensureLead, setStage } from '../crm/repo';
 import { isWithinHours, nextOpeningDate, shouldBotStart } from '../crm/ownership';
 import { isIndividualChat } from '../shared/ids';
 import { logger } from '../shared/logger';
-import { applyReply, isOptOut } from '../followup/rules';
+import { applyReply, isOptOut, replyMovesStage } from '../followup/rules';
 import { botTyping, errCode, sendAsBot } from './botSend';
 import type { InboundMsg, WaCommandInput, WaResult } from '../shared/messages';
 import type { LeadEvent, Settings } from '../shared/types';
@@ -232,8 +232,8 @@ export function createRunner(deps: RunnerDeps): Runner {
     await touchInbound(chatId, msg.senderName);
     // Palavra de saída: nunca mais automação para este contato, e nada é enviado.
     if (isOptOut(msg.body)) return optOut(chatId);
-    // Lead perdido que voltou a falar: volta ao atendimento com o mesmo dono (sem bot).
-    if (lead?.stage === 'perdido') return recovered(chatId);
+    // Lead perdido (ou concluído sem retorno, respondendo à última tentativa) voltou a falar: volta ao atendimento com o mesmo dono (sem bot).
+    if (lead && replyMovesStage(lead, iso())) return recovered(chatId);
     if (!settings.botEnabled || lead?.noAutomation || (!start && !active)) return;
     const flow = await deps.getFlow();
     if (!flow) return;
@@ -262,7 +262,8 @@ export function createRunner(deps: RunnerDeps): Runner {
   async function recovered(chatId: string): Promise<void> {
     await db.transaction('rw', db.leads, async () => {
       const l = await db.leads.get(chatId);
-      if (l?.stage === 'perdido') await db.leads.put(applyReply(l, iso()));
+      const at = iso();
+      if (l && replyMovesStage(l, at)) await db.leads.put(applyReply(l, at));
     });
   }
 

@@ -45,6 +45,11 @@ describe('dueFollowups (follow-up)', () => {
     const l = { ...base, followupAttempts: 0, followupLastAt: null, lastInboundAt: new Date(now.getTime() - 6 * 60_000).toISOString(), lastOutboundAt: daysAgo(4) };
     expect(dueFollowups([l], cfg(), me, now)).toEqual([]);
   });
+  test('sem nenhuma mensagem nossa registrada, a referência é a entrada em "perdido"', () => {
+    const h = [{ at: daysAgo(3), type: 'etapa' as const, from: 'atendimento', to: 'perdido' }];
+    expect(dueFollowups([{ ...base, lastOutboundAt: null, lastInboundAt: daysAgo(2), history: h }], cfg(), me, now)).toEqual([]);
+    expect(dueFollowups([{ ...base, lastOutboundAt: null, lastInboundAt: daysAgo(4), history: h }], cfg(), me, now)).toHaveLength(1);
+  });
   test('cliente respondeu depois do último follow-up: para', () => {
     expect(dueFollowups([{ ...base, followupAttempts: 1, followupLastAt: daysAgo(5), lastInboundAt: daysAgo(4) }], cfg(), me, now)).toEqual([]);
   });
@@ -98,6 +103,18 @@ test('applyReply: só o lead perdido muda de etapa', () => {
   expect(applyReply(l, at)).toMatchObject({ stage: 'atendimento', ownerId: 's2', followupAttempts: 0, lastInboundAt: at });
   expect(applyReply({ ...l, followupAttempts: 0 }, at).history).toEqual([{ at, type: 'etapa', from: 'perdido', to: 'atendimento', reason: 'Cliente voltou a falar' }]);
   expect(applyReply({ ...l, stage: 'novo' }, at)).toMatchObject({ stage: 'novo', followupAttempts: 2, history: [], lastInboundAt: at });
+});
+
+test('concluído "Sem retorno" que o cliente respondeu reabre; conclusão comum ou resposta antiga não', () => {
+  const fu = { at: daysAgo(4), type: 'followup_enviado' as const, campaignId: 'c1' };
+  const done = { at: daysAgo(1), type: 'etapa' as const, from: 'perdido', to: 'concluido', reason: 'Sem retorno após follow-up' };
+  const l = lead({ stage: 'concluido', ownerId: 's2', followupAttempts: 3, history: [fu, done] });
+  const r = applyReply(l, daysAgo(2));
+  expect(r).toMatchObject({ stage: 'atendimento', ownerId: 's2', followupAttempts: 0 });
+  expect(r.history.slice(-2)).toMatchObject([{ type: 'etapa', from: 'concluido', to: 'atendimento', reason: 'Respondeu ao follow-up' }, { type: 'followup_respondido' }]);
+  expect(applyReply(l, daysAgo(5)).stage).toBe('concluido'); // resposta anterior à última tentativa
+  expect(applyReply({ ...l, history: [fu, { ...done, reason: undefined }] }, daysAgo(2)).stage).toBe('concluido');
+  expect(applyReply({ ...l, history: [fu, done, { at: daysAgo(0.5), type: 'transferido' as const }] }, daysAgo(2)).stage).toBe('concluido');
 });
 
 test('limite por hora: teto do grupo prevalece, entre 1 e 30', () => {

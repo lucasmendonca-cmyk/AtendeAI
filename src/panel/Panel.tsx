@@ -162,6 +162,8 @@ export function Panel({ sync }: { sync: PanelSync }) {
   meRef.current = me;
   /** Conversas vistas pelo WhatsApp Web (wa:listChats): o follow-up confere a última atividade antes de enviar. */
   const chatsRef = useRef(new Map<string, ChatSummary>());
+  /** A primeira lista de conversas já chegou (a defesa por atividade da conversa vale desde o primeiro envio). */
+  const chatsSeen = useRef(false);
   /** O WhatsApp Web já respondeu (pronto para enviar). */
   const waReady = useRef(false);
 
@@ -195,7 +197,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
     const off = wa.onEvent((e) => {
       if (e.t === 'wa:ready' || e.t === 'wa:me' || e.t === 'wa:chats') waReady.current = true;
       if (e.t === 'wa:me') sync.client?.setWaNumber(e.number);
-      else if (e.t === 'wa:chats') { chatsRef.current = new Map(e.chats.map((c) => [c.chatId, c])); setChats(e.chats); }
+      else if (e.t === 'wa:chats') { chatsRef.current = new Map(e.chats.map((c) => [c.chatId, c])); chatsSeen.current = true; setChats(e.chats); }
       else if (e.t === 'wa:ready') void wa.send({ t: 'wa:listChats' });
       else if (e.t === 'wa:message') {
         // Contingência: gerente offline, contato sem dono fica visível para a fila como provisório.
@@ -229,7 +231,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
     return startBot(wa, () => !statusRef.current || statusRef.current.blocked || !accessRef.current.ok, { distribute });
   }, [wa, role, sync]);
 
-  // Follow-up: em todos os PCs (o envio sai do PC do dono), só com licença válida, acesso ao grupo e WhatsApp pronto.
+  // Follow-up: em todos os PCs (o envio sai do PC do dono), só com licença válida, acesso ao grupo, WhatsApp pronto e a lista de conversas já lida.
   useEffect(() => {
     if (!role) return;
     const sched = createFollowupScheduler({
@@ -243,7 +245,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
     });
     const run = () => {
       const lic = statusRef.current;
-      if (lic && !lic.blocked && accessRef.current.ok && waReady.current) void sched.tick();
+      if (lic && !lic.blocked && accessRef.current.ok && waReady.current && chatsSeen.current) void sched.tick();
     };
     const id = setInterval(run, FOLLOWUP_TICK_MS);
     return () => clearInterval(id);

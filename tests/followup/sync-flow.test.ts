@@ -81,3 +81,64 @@ test('gerente sem WhatsApp: resposta vista no vendedor chega ao gerente; sem 2ª
   expect((await readGroup(f))!.leads[L1].stage).not.toBe('concluido');
   expect((await readGroup(f))!.leads[L1].history.some((e) => e.reason === 'Sem retorno após follow-up')).toBe(false);
 });
+
+function world(f: FolderLike, clock: { now: Date }) {
+  const client = (role: 'gerente' | 'vendedor', pcId: string, sellerId: string, d: AtendeAIDb) =>
+    createSyncClient({ folder: async () => f, role, pcId, sellerId, intervalMs: 3000, now: () => clock.now, db: d, onState() {}, onStatus() {} });
+  const g = client('gerente', GPC, 'g1', gdb);
+  const v = client('vendedor', PC2, 's2', vdb);
+  const sent: string[] = [];
+  const bridge = { send: async (c: WaCommandInput): Promise<WaResult> => { if (c.t === 'wa:send') sent.push(c.chatId); return { t: 'wa:result', reqId: '', ok: true }; } };
+  const sched = (d: AtendeAIDb, me: Me, request: (r: never) => Promise<string>) => createFollowupScheduler({
+    bridge, db: d, getCampaigns: async () => [cfg], cap: async () => undefined, me: () => me, now: () => clock.now, random: () => 0,
+    delay: async () => {}, request,
+  });
+  const reply = () => followupInbound({ id: 'r', chatId: L1, isGroup: false, isStatus: false, fromMe: false, body: 'Oi!', at: '', senderName: '' },
+    { db: vdb, now: () => clock.now, request: (r) => v.request(r) });
+  return { g, v, sent, reply, vs: sched(vdb, { sellerId: 's2', role: 'vendedor' }, (r) => v.request(r)), gs: sched(gdb, { sellerId: 'g1', role: 'gerente' }, async () => '') };
+}
+
+test('etapa atrasada no vendedor (aguardando): a resposta chega ao gerente, que não marca perdido; nenhum follow-up', async () => {
+  const f = memoryFolder();
+  await setup(f);
+  const s = (await readGroup(f))!;
+  s.leads[L1] = { ...s.leads[L1], stage: 'aguardando', history: [], lastOutboundAt: new Date(T0.getTime() - 2 * DAY).toISOString() };
+  await writeGroup(f, s);
+  const clock = { now: T0 };
+  const w = world(f, clock);
+  await w.g.tick(); await w.v.tick();
+  await w.reply(); // só o vendedor vê
+  await w.g.tick(); await w.v.tick();
+  expect((await readGroup(f))!.leads[L1].lastInboundAt).toBe(T0.toISOString());
+  for (const d of [2, 4, 8]) {
+    clock.now = new Date(T0.getTime() + d * DAY);
+    await w.gs.tick(); await w.g.tick(); await w.v.tick(); await w.vs.tick();
+  }
+  expect(w.sent).toEqual([]);
+  expect((await readGroup(f))!.leads[L1].stage).toBe('aguardando');
+});
+
+test('gerente concluiu "Sem retorno" antes de receber a resposta à última tentativa: o lead volta ao atendimento', async () => {
+  const f = memoryFolder();
+  await setup(f);
+  const s = (await readGroup(f))!;
+  const fuAt = new Date(T0.getTime() - 3 * DAY).toISOString();
+  s.leads[L1] = {
+    ...s.leads[L1], followupAttempts: 3, followupLastAt: fuAt, lastOutboundAt: fuAt,
+    history: [...s.leads[L1].history, { at: fuAt, type: 'followup_enviado', campaignId: 'c1', concludeAt: T0.toISOString() }],
+  };
+  await writeGroup(f, s);
+  const clock = { now: T0 };
+  const w = world(f, clock);
+  await w.g.tick(); await w.v.tick();
+  await w.reply(); // o vendedor vê a resposta e pede; o gerente ainda não leu o pedido
+  expect((await vdb.leads.get(L1))!.stage).toBe('atendimento');
+  await w.gs.tick(); // a manutenção do gerente roda primeiro e conclui
+  expect((await gdb.leads.get(L1))!.stage).toBe('concluido');
+  await w.g.tick(); await w.v.tick();
+  const l = (await readGroup(f))!.leads[L1];
+  expect(l).toMatchObject({ stage: 'atendimento', ownerId: 's2', followupAttempts: 0 });
+  expect(l.history.at(-1)).toMatchObject({ type: 'followup_respondido' });
+  expect((await gdb.leads.get(L1))!.stage).toBe('atendimento');
+  expect((await vdb.leads.get(L1))!.stage).toBe('atendimento');
+});

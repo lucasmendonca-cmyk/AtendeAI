@@ -242,6 +242,21 @@ test('defesa extra: conversa com mensagem não lida ou atividade depois da nossa
   expect(s.sent.map((x) => x.chatId)).toEqual(['3@c.us']);
 });
 
+test('comunicado: cliente falou por último (sem não lida) ainda recebe; não lida bloqueia', async () => {
+  await db.leads.bulkPut([lead('1@c.us', { stage: 'atendimento', tags: ['vip'] }), lead('2@c.us', { stage: 'atendimento', tags: ['vip'] })]);
+  const chats: Record<string, { lastAt: string; unread: number }> = {
+    '1@c.us': { lastAt: ago(TUE_10, 0.5), unread: 0 },
+    '2@c.us': { lastAt: ago(TUE_10, 0.5), unread: 2 },
+  };
+  const s = setup();
+  const sched = createFollowupScheduler({
+    bridge: s.bridge, db, getCampaigns: async () => [cfg({ id: 'com', kind: 'comunicado', tags: ['vip'], maxAttempts: 1 })], cap: async () => undefined,
+    me: () => ({ sellerId: null, role: 'gerente' }), now: () => TUE_10, random: () => 0, delay: async () => {}, request: async () => '', chat: (id) => chats[id],
+  });
+  await sched.tick();
+  expect(s.sent.map((x) => x.chatId)).toEqual(['1@c.us']);
+});
+
 test('limite por hora conferido de novo na reserva: dois agendadores juntos não passam do limite', async () => {
   await db.leads.bulkPut([lead('1@c.us'), lead('2@c.us'), lead('3@c.us')]);
   const a = setup({ cap: 1 });
@@ -360,12 +375,14 @@ describe('followupInbound (vendedor)', () => {
     expect(s.sent).toEqual([]);
   });
 
-  test('resposta em lead que não está perdido: só atualiza a última mensagem, sem pedido', async () => {
-    await db.leads.put(lead('1@c.us', { ownerId: 's2', stage: 'atendimento' }));
+  test('resposta em lead aberto (etapa daqui pode estar atrasada): atualiza a data e pede "respondeu"; concluído comum não pede', async () => {
+    await db.leads.bulkPut([lead('1@c.us', { ownerId: 's2', stage: 'aguardando' }), lead('2@c.us', { ownerId: 's2', stage: 'concluido' })]);
     const request = vi.fn(async (_r: unknown) => 'r');
     await followupInbound(msg('oi'), { db, now: () => TUE_10, request });
-    expect(request).not.toHaveBeenCalled();
-    expect((await db.leads.get('1@c.us'))!.lastInboundAt).toBe(iso(TUE_10));
+    await followupInbound(msg('oi', { chatId: '2@c.us' }), { db, now: () => TUE_10, request });
+    expect(request.mock.calls).toEqual([[{ kind: 'respondeu', leadId: '1@c.us', inboundAt: iso(TUE_10) }]]);
+    expect((await db.leads.get('1@c.us'))).toMatchObject({ stage: 'aguardando', lastInboundAt: iso(TUE_10) });
+    expect((await db.leads.get('2@c.us'))).toMatchObject({ stage: 'concluido', lastInboundAt: iso(TUE_10) });
   });
 
   test('grupo, status e mensagem nossa são ignorados', async () => {

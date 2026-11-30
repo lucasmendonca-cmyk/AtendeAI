@@ -139,6 +139,7 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
     }
     case 'respondeu': {
       // Resposta do cliente vista num PC de vendedor (o WhatsApp do gerente pode não ter visto): sempre aceita.
+      // Lead perdido volta ao atendimento; concluído "Sem retorno" que o cliente respondeu também; os demais só ganham a data.
       if (!lead || !isIso(r.inboundAt)) return bad('invalido');
       Object.assign(lead, applyReply(lead, r.inboundAt));
       return OK;

@@ -98,10 +98,14 @@ export function markLostLeads(leads: Lead[], cfg: Pick<FollowupConfig, 'lostAfte
 const mine = (l: Lead, me: { sellerId: string | null; role: Role }) =>
   (l.ownerId !== null && l.ownerId === me.sellerId) || (l.ownerId === null && me.role === 'gerente');
 
-/** Nossa última mensagem ao lead: o último follow-up ou, antes dele, a última mensagem enviada. */
-export const lastOurs = (l: Pick<Lead, 'followupLastAt' | 'lastOutboundAt'>): string | null => {
+/**
+ * Nossa última mensagem ao lead: o último follow-up ou, antes dele, a última mensagem enviada.
+ * Sem nenhuma das duas, vale a entrada em "perdido".
+ */
+export const lastOurs = (l: Pick<Lead, 'followupLastAt' | 'lastOutboundAt' | 'history'>): string | null => {
   const a = l.followupLastAt;
   const b = l.lastOutboundAt;
+  if (!a && !b) return perdidoSince(l);
   return !a ? b : !b ? a : a > b ? a : b;
 };
 
@@ -162,15 +166,35 @@ export function pickMessage(msgs: FollowupMsg[], random: () => number, lastId: s
 
 type ReplyFields = Pick<Lead, 'stage' | 'followupAttempts' | 'history' | 'lastInboundAt'>;
 
+const byAt = (h: LeadEvent[]) => [...h].sort((a, b) => a.at.localeCompare(b.at));
+
 /**
- * Cliente escreveu: atualiza a última mensagem dele e, se o lead estava em "perdido", devolve ao atendimento
- * (mesmo dono, contagem zerada, `followup_respondido` se recebeu follow-up). Usado pelo runner, pelo vendedor e pela autoridade.
+ * Lead concluído pelo gerente por "Sem retorno após follow-up" cuja última tentativa o cliente respondeu (a resposta chegou
+ * ao gerente depois da conclusão): a conclusão é o evento mais recente, veio depois do último follow-up, e a resposta também.
+ */
+export function concludedButAnswered(l: Pick<Lead, 'stage' | 'history'>, at: string): boolean {
+  if (l.stage !== 'concluido') return false;
+  const h = byAt(l.history);
+  const last = h.at(-1);
+  if (!last || last.type !== 'etapa' || last.to !== 'concluido' || last.reason !== CONCLUDE_REASON) return false;
+  const fu = h.filter((e) => e.type === 'followup_enviado').at(-1);
+  return !!fu && last.at >= fu.at && at > fu.at;
+}
+
+/** A resposta do cliente muda a etapa (perdido, ou concluído sem retorno que ele respondeu). */
+export const replyMovesStage = (l: Pick<Lead, 'stage' | 'history'>, at: string) => l.stage === 'perdido' || concludedButAnswered(l, at);
+
+/**
+ * Cliente escreveu: atualiza a última mensagem dele e, se o lead estava em "perdido" (ou concluído sem retorno, mas a
+ * resposta é à última tentativa), devolve ao atendimento: mesmo dono, contagem zerada, `followup_respondido` se recebeu
+ * follow-up. Usado pelo runner, pelo vendedor e pela autoridade.
  */
 export function applyReply<T extends ReplyFields>(l: T, at: string): T {
   const lastInboundAt = !l.lastInboundAt || at > l.lastInboundAt ? at : l.lastInboundAt;
-  if (l.stage !== 'perdido') return { ...l, lastInboundAt };
-  const replied = l.followupAttempts > 0;
-  const history: LeadEvent[] = [...l.history, { at, type: 'etapa', from: 'perdido', to: 'atendimento', reason: replied ? REPLIED_REASON : 'Cliente voltou a falar' }];
+  if (!replyMovesStage(l, at)) return { ...l, lastInboundAt };
+  const reopened = l.stage === 'concluido';
+  const replied = reopened || l.followupAttempts > 0;
+  const history: LeadEvent[] = [...l.history, { at, type: 'etapa', from: l.stage, to: 'atendimento', reason: replied ? REPLIED_REASON : 'Cliente voltou a falar' }];
   if (replied) history.push({ at, type: 'followup_respondido' });
   return { ...l, lastInboundAt, stage: 'atendimento', followupAttempts: 0, history };
 }

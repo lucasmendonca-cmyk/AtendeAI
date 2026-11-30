@@ -7,7 +7,7 @@ import type { InboundMsg } from '../shared/messages';
 import type { Lead, LeadEvent, Role, Stage } from '../shared/types';
 import type { NewRequest } from '../sync/client';
 import {
-  applyReply, campaignProblem, CONCLUDE_REASON, dueFollowups, exhaustedLeads, inSchedule, isOptOut, limitPerHour, markLostLeads,
+  applyReply, campaignProblem, concludedButAnswered, CONCLUDE_REASON, dueFollowups, exhaustedLeads, inSchedule, isOptOut, limitPerHour, markLostLeads,
   lastOurs, perdidoSince, pickMessage, type FollowupConfig, type FollowupMsg,
 } from './rules';
 
@@ -87,11 +87,15 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
   };
   const roomInHour = async (limit: number) => (await sentInHour(deps.now())).length < limit;
 
-  /** Defesa extra: o WhatsApp deste PC mostra mensagem não lida ou atividade depois da nossa última mensagem. */
-  function chatMovedOn(l: Lead): boolean {
+  /**
+   * Defesa extra: o WhatsApp deste PC mostra mensagem não lida (qualquer campanha) ou, no follow-up, atividade depois da
+   * nossa última mensagem. O comunicado não exige que a última mensagem seja nossa (o cliente pode ter dito "obrigado").
+   */
+  function chatMovedOn(l: Lead, kind: FollowupConfig['kind']): boolean {
     const c = deps.chat?.(l.id);
     if (!c) return false;
     if (c.unread > 0) return true;
+    if (kind !== 'followup') return false;
     const ours = Date.parse(lastOurs(l) ?? '');
     const last = Date.parse(c.lastAt);
     return Number.isFinite(last) && (!Number.isFinite(ours) || last > ours + CHAT_SLACK_MS);
@@ -107,7 +111,7 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
   function claim(cfg: FollowupConfig, leadId: string, me: Me, now: Date, limit: number): Promise<Claim | null | 'cheio'> {
     return db.transaction('rw', [db.sentKeys, db.leads, db.kv], async () => {
       const l = await db.leads.get(leadId);
-      if (!l || !dueFollowups([l], cfg, me, now).length || chatMovedOn(l)) return null;
+      if (!l || !dueFollowups([l], cfg, me, now).length || chatMovedOn(l, cfg.kind)) return null;
       const attempt = cfg.kind === 'comunicado' ? 1 : l.followupAttempts + 1;
       const key = `fu:${cfg.id}:${leadId}:${attempt}`;
       const cur = await db.sentKeys.get(key);
@@ -228,10 +232,13 @@ export function createFollowupScheduler(deps: SchedulerDeps): { tick(): Promise<
   };
 }
 
+const OPEN_STAGES: ReadonlySet<Stage> = new Set(['novo', 'atendimento', 'aguardando', 'perdido']);
+
 /**
  * Vendedor (qualquer PC do grupo): mensagem recebida. Palavra de saída marca "não automatizar" aqui e pede ao gerente
- * (nada é enviado de volta). Qualquer outra resposta atualiza a última mensagem do cliente; em lead "perdido", já devolve
- * ao atendimento aqui e pede 'respondeu' ao gerente (o WhatsApp do gerente pode estar fora do ar). No gerente quem faz isso é o runner.
+ * (nada é enviado de volta). Qualquer outra resposta, em lead aberto (ou concluído sem retorno que o cliente respondeu),
+ * é aplicada aqui (data e, em "perdido", a volta ao atendimento) e vira o pedido 'respondeu' ao gerente: o WhatsApp do
+ * gerente pode estar fora do ar e a etapa deste PC pode estar atrasada. No gerente quem faz isso é o runner.
  */
 export async function followupInbound(msg: InboundMsg, o: { db: AtendeAIDb; now(): Date; request(r: NewRequest): Promise<string> }): Promise<void> {
   if (msg.fromMe || msg.isGroup || msg.isStatus || !isIndividualChat(msg.chatId)) return;
@@ -244,11 +251,11 @@ export async function followupInbound(msg: InboundMsg, o: { db: AtendeAIDb; now(
     return;
   }
   const at = o.now().toISOString();
-  const wasLost = await o.db.transaction('rw', o.db.leads, async () => {
+  const tell = await o.db.transaction('rw', o.db.leads, async () => {
     const cur = await o.db.leads.get(l.id);
     if (!cur) return false;
     await o.db.leads.put(applyReply(cur, at));
-    return cur.stage === 'perdido';
+    return OPEN_STAGES.has(cur.stage) || concludedButAnswered(cur, at);
   });
-  if (wasLost) await o.request({ kind: 'respondeu', leadId: l.id, inboundAt: at });
+  if (tell) await o.request({ kind: 'respondeu', leadId: l.id, inboundAt: at });
 }
