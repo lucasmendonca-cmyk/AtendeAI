@@ -68,6 +68,11 @@ describe('Panel', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reconectar pasta' }));
     expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ t: 'app:open', page: 'config' });
   });
+  test('botão Abrir AtendeAI abre o dashboard', async () => {
+    render(<Panel sync={sync()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir AtendeAI' }));
+    expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ t: 'app:open', page: 'dashboard' });
+  });
   test('vendedor com gerente offline vê o aviso de bot pausado', () => {
     const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn(), applyOp: vi.fn() };
     render(<Panel sync={sync({ client }, view({ status: { folder: 'ok', managerOnline: false, pendingLocal: 0, lastSyncAt: null } }))} />);
