@@ -53,7 +53,10 @@ export function memoryFolder(): FolderLike & { files: Map<string, string | Blob>
   return self;
 }
 
-const isNotFound = (e: unknown) => (e as { name?: string })?.name === 'NotFoundError';
+// TypeMismatchError: o nome existe, mas com outro tipo (ex.: arquivo perdido em pcs/, como desktop.ini) — trata como ausente.
+const isNotFound = (e: unknown) => ['NotFoundError', 'TypeMismatchError'].includes((e as { name?: string })?.name ?? '');
+
+const supportsMove = () => typeof FileSystemFileHandle !== 'undefined' && 'move' in FileSystemFileHandle.prototype;
 
 type MovableFile = FileSystemFileHandle & { move?: (name: string) => Promise<void> };
 
@@ -85,17 +88,13 @@ export function fsFolder(root: FileSystemDirectoryHandle): FolderLike {
       await w.write(data);
       await w.close();
     };
-    const tmp = await d.getFileHandle(name + '.tmp', { create: true }) as MovableFile;
     // Sem move(): o createWritable() já grava num arquivo temporário e só troca ao fechar (close),
     // então a escrita direta no arquivo final também é atômica para quem lê.
-    if (typeof tmp.move !== 'function') {
-      await d.removeEntry(name + '.tmp').catch(() => {});
-      await write(await d.getFileHandle(name, { create: true }));
-      return;
-    }
+    if (!supportsMove()) { await write(await d.getFileHandle(name, { create: true })); return; }
+    const tmp = await d.getFileHandle(name + '.tmp', { create: true }) as MovableFile;
     await write(tmp);
     try {
-      await tmp.move(name);
+      await tmp.move!(name);
     } catch {
       await write(await d.getFileHandle(name, { create: true }));
       await d.removeEntry(name + '.tmp').catch(() => {});
@@ -136,11 +135,14 @@ type PermHandle = FileSystemDirectoryHandle & {
   requestPermission(o: typeof OPTS): Promise<PermissionState>;
 };
 
-/** SÓ na página app.html (topo): o seletor não funciona dentro do iframe do painel. */
-export async function pickFolder(): Promise<FileSystemDirectoryHandle> {
-  const handle = await (window as unknown as { showDirectoryPicker(o: typeof OPTS): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker(OPTS);
+/** SÓ na página app.html (topo): o seletor não funciona dentro do iframe do painel. Não salva: valide e chame saveFolder. */
+export function pickFolder(): Promise<FileSystemDirectoryHandle> {
+  return (window as unknown as { showDirectoryPicker(o: typeof OPTS): Promise<FileSystemDirectoryHandle> }).showDirectoryPicker(OPTS);
+}
+
+/** Guarda a pasta escolhida (só depois de validada). */
+export async function saveFolder(handle: FileSystemDirectoryHandle): Promise<void> {
   await db.kv.put({ key: KV_KEY, value: handle });
-  return handle;
 }
 
 /** Funciona em qualquer contexto (app e painel): só consulta, nunca pede permissão. */

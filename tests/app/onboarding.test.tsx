@@ -11,10 +11,10 @@ vi.mock('../../src/license/core', async (orig) => ({
     ? { ok: true, info: {}, lastSeen: '2026-11-29' } : { ok: false, reason: 'formato', message: 'Código de licença inválido.' })),
 }));
 
-vi.mock('../../src/sync/folder', async (orig) => ({ ...(await orig<typeof import('../../src/sync/folder')>()), pickFolder: vi.fn() }));
+vi.mock('../../src/sync/folder', async (orig) => ({ ...(await orig<typeof import('../../src/sync/folder')>()), pickFolder: vi.fn(), saveFolder: vi.fn(async () => {}) }));
 
 import { startTrial } from '../../src/license/status';
-import { pickFolder } from '../../src/sync/folder';
+import { pickFolder, saveFolder } from '../../src/sync/folder';
 import { Onboarding } from '../../src/app/pages/Onboarding';
 
 let store: Record<string, unknown>;
@@ -28,6 +28,7 @@ beforeEach(() => {
   };
   window.open = vi.fn() as any;
   vi.mocked(startTrial).mockClear();
+  vi.mocked(saveFolder).mockClear();
 });
 afterEach(cleanup);
 
@@ -98,6 +99,19 @@ describe('Onboarding', () => {
     await user.click(screen.getByRole('button', { name: 'Escolher pasta' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Esta pasta ainda não foi preparada pelo gerente.');
     expect((screen.getByRole('button', { name: 'Continuar' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(saveFolder).not.toHaveBeenCalled();
+  });
+
+  test('gerente escolhendo pasta existente vê a empresa', async () => {
+    const user = userEvent.setup();
+    const h = emptyHandle();
+    await h.seed('atendeai.json', JSON.stringify({ format: 1, company: 'Loja Velha' }));
+    vi.mocked(pickFolder).mockResolvedValue(h as any);
+    render(<Onboarding />);
+    await toFolderStep(user, 'Gerente');
+    await user.type(screen.getByLabelText('Nome da empresa'), 'Outra');
+    await user.click(screen.getByRole('button', { name: 'Escolher pasta' }));
+    expect(await screen.findByText('Pasta existente conectada (empresa: Loja Velha)')).toBeTruthy();
   });
 
   test('gerente prepara a pasta (atendeai.json) e o teste é gravado nela', async () => {
@@ -112,6 +126,8 @@ describe('Onboarding', () => {
     expect(await screen.findByText('Pasta pronta: pasta-x')).toBeTruthy();
     expect(JSON.parse(await h.texts('atendeai.json'))).toMatchObject({ format: 1, company: 'Loja' });
     expect(vi.mocked(startTrial)).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(startTrial).mock.calls[1][0]).toMatchObject({ readFolder: expect.any(Function), writeFolder: expect.any(Function) });
+    expect(saveFolder).toHaveBeenCalledWith(h);
     expect(typeof store.pcId).toBe('string');
   });
 });
@@ -130,6 +146,7 @@ function emptyHandle() {
     async removeEntry(n: string) { files.delete(n); },
     async *entries() { for (const k of files.keys()) yield [k, {}]; },
     async texts(n: string) { return files.get(n)!; },
+    async seed(n: string, t: string) { files.set(n, t); },
   });
   return mk();
 }

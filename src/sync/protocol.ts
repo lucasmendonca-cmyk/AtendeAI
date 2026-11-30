@@ -70,7 +70,7 @@ export async function appendRequest(
 ): Promise<SyncRequest> {
   const cur = await readRequests(f, pcId);
   const acked = (await readGroup(f))?.acks[pcId]?.lastReqSeq ?? 0;
-  const seq = Math.max(cur.seq, ...cur.items.map((i) => i.seq)) + 1;
+  const seq = Math.max(cur.seq, acked, ...cur.items.map((i) => i.seq)) + 1;
   const item = { ...r, reqId: r.reqId ?? newId(), at: r.at ?? nowIso(), seq } as SyncRequest;
   await writeJson(f, PATHS.pedidos(pcId), { pcId, seq, items: [...cur.items.filter((i) => i.seq > acked), item] } satisfies PcRequests);
   return item;
@@ -108,8 +108,17 @@ export async function initFolder(f: FolderLike, company: string, pcId: string): 
       throw new Error('Esta pasta já tem um gerente ativo em outro computador.');
     }
   }
-  if (await f.readText(PATHS.root) !== null) return 'existente';
-  await writeJson(f, PATHS.root, { format: FORMAT, company, groupId: newId(), createdAt: nowIso() });
+  if (await f.readText(PATHS.root) !== null) {
+    if (await f.readText(PATHS.estado) === null) await writeGroup(f, emptyGroup());
+    return 'existente';
+  }
+  // Estado primeiro: se cair no meio, atendeai.json ausente faz o próximo initFolder refazer tudo.
   await writeGroup(f, emptyGroup());
+  await writeJson(f, PATHS.root, { format: FORMAT, company, groupId: newId(), createdAt: nowIso() });
   return 'novo';
+}
+
+export async function readCompany(f: FolderLike): Promise<string | null> {
+  const r = await readJson<{ company?: unknown }>(f, PATHS.root);
+  return typeof r?.company === 'string' ? r.company : null;
 }

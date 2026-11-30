@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { FolderOfflineError, fsFolder, memoryFolder } from '../../src/sync/folder';
+import { afterEach, vi } from 'vitest';
+import { db } from '../../src/crm/db';
+import { FolderOfflineError, fsFolder, memoryFolder, pickFolder, saveFolder, getSavedFolder } from '../../src/sync/folder';
 import {
   appendRequest, initFolder, readGroup, readPresences, readRequests, readTrialStart, writeGroup, writePresence, writeTrialStart,
   type GroupState,
@@ -50,6 +52,34 @@ describe('protocolo da pasta', () => {
     const r = await readRequests(f, 'pc2');
     expect(r.items.map((i) => i.seq)).toEqual([3]);
     expect(r.seq).toBe(3);
+  });
+
+  test('seq nunca fica abaixo do último ack mesmo com pedidos.json corrompido', async () => {
+    const f = memoryFolder();
+    await initFolder(f, 'Loja', 'pc1');
+    const g = (await readGroup(f))!;
+    await writeGroup(f, { ...g, acks: { pc2: { lastReqSeq: 5, results: {} } } });
+    await f.writeText('pcs/pc2/pedidos.json', '{corrompido');
+    expect((await appendRequest(f, 'pc2', { kind: 'pegar' } as any)).seq).toBe(6);
+  });
+
+  test('initFolder escreve estado antes da raiz e recria estado ausente', async () => {
+    const f = memoryFolder();
+    const order: string[] = [];
+    const w = f.writeText;
+    f.writeText = async (p, t) => { order.push(p); return w(p, t); };
+    await initFolder(f, 'Loja', 'pc1');
+    expect(order).toEqual(['gerente/estado.json', 'atendeai.json']);
+    f.files.delete('gerente/estado.json');
+    expect(await initFolder(f, 'Loja', 'pc1')).toBe('existente');
+    expect(await readGroup(f)).not.toBeNull();
+  });
+
+  test('arquivo solto em pcs/ não derruba a leitura de presenças', async () => {
+    const f = memoryFolder();
+    await f.writeText('pcs/desktop.ini', 'x');
+    await writePresence(f, 'pc1', presence());
+    expect(Object.keys(await readPresences(f))).toEqual(['pc1']);
   });
 
   test('leitura de arquivos ausentes e presenças', async () => {
@@ -106,6 +136,7 @@ function fakeDir(): any {
 }
 
 describe('fsFolder', () => {
+  afterEach(() => { delete (globalThis as any).FileSystemFileHandle; });
   test('escreve/lê com diretórios aninhados e sem sobrar .tmp', async () => {
     const root = fakeDir();
     const f = fsFolder(root);
@@ -126,6 +157,36 @@ describe('fsFolder', () => {
     await f.remove('gerente/sugestoes/s1/a.png');
     await f.remove('gerente/sugestoes/s1/a.png');
     expect(await f.readBlob('gerente/sugestoes/s1/a.png')).toBeNull();
+  });
+
+  test('arquivo solto em pcs/ (fsFolder) é ignorado nas presenças', async () => {
+    const root = fakeDir();
+    const f = fsFolder(root);
+    await f.writeText('pcs/desktop.ini', 'x');
+    await writePresence(f, 'pc1', presence());
+    const pcs = root.dirs.get('pcs');
+    pcs.getDirectoryHandle = new Proxy(pcs.getDirectoryHandle, { apply(t, th, a) { if (pcs.files.has(a[0])) return Promise.reject(Object.assign(new Error('x'), { name: 'TypeMismatchError' })); return Reflect.apply(t, th, a); } });
+    expect(Object.keys(await readPresences(f))).toEqual(['pc1']);
+  });
+
+  test('usa tmp + move quando move() existe', async () => {
+    (globalThis as any).FileSystemFileHandle = class { move() {} };
+    const root = fakeDir();
+    await fsFolder(root).writeText('a.json', '1');
+    expect([...root.files.keys()]).toEqual(['a.json']);
+    expect(await fsFolder(root).readText('a.json')).toBe('1');
+  });
+
+  test('pickFolder não salva; saveFolder salva', async () => {
+    const h = { name: 'x', queryPermission: async () => 'granted' };
+    const rows = new Map<string, any>();
+    vi.spyOn(db.kv, 'put').mockImplementation((async (r: any) => { rows.set(r.key, r); return r.key; }) as any);
+    vi.spyOn(db.kv, 'get').mockImplementation((async (k: any) => rows.get(k)) as any);
+    (window as any).showDirectoryPicker = async () => h;
+    expect(await pickFolder()).toBe(h);
+    expect(await getSavedFolder()).toBeNull();
+    await saveFolder(h as any);
+    expect((await getSavedFolder())!.permission).toBe('granted');
   });
 
   test('funciona sem move() e converte falha de acesso em FolderOfflineError', async () => {

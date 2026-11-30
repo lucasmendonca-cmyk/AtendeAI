@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { startTrial } from '../../license/status';
 import { newId } from '../../shared/ids';
-import { fsFolder, pickFolder } from '../../sync/folder';
-import { initFolder, readTrialStart, writeTrialStart } from '../../sync/protocol';
+import { fsFolder, pickFolder, saveFolder } from '../../sync/folder';
+import { initFolder, readCompany, readTrialStart, writeTrialStart } from '../../sync/protocol';
 import { Button } from '../../ui/components/Button';
 import { CodeField, Contacts, openWhatsapp, useMachineKey } from '../support';
 
@@ -19,6 +19,7 @@ export function Onboarding() {
   const [viaTrial, setViaTrial] = useState(false);
   const [company, setCompany] = useState('');
   const [folderName, setFolderName] = useState<string | null>(null);
+  const [folderInfo, setFolderInfo] = useState('');
   const [folderError, setFolderError] = useState('');
   const machineKey = useMachineKey();
 
@@ -32,17 +33,22 @@ export function Onboarding() {
     setStep('papel');
   }
   async function chooseFolder() {
-    setFolderError('');
+    setFolderError(''); setFolderName(null);
     try {
       const handle = await pickFolder();
       const f = fsFolder(handle);
       const saved = (await chrome.storage.local.get('pcId')).pcId as string | undefined;
       const pcId = saved ?? newId();
-      if (role === 'gerente') await initFolder(f, company.trim(), pcId);
+      let info = '';
+      if (role === 'gerente') {
+        if (await initFolder(f, company.trim(), pcId) === 'existente') info = ' (empresa: ' + ((await readCompany(f)) ?? '?') + ')';
+      }
       else if (await f.readText('atendeai.json') === null) throw new Error('Esta pasta ainda não foi preparada pelo gerente.');
       await chrome.storage.local.set({ pcId });
       // O teste grátis também fica guardado na pasta (reinstalar não reinicia a contagem).
       if (viaTrial) await startTrial({ readFolder: () => readTrialStart(f), writeFolder: (d) => writeTrialStart(f, d) });
+      await saveFolder(handle);
+      setFolderInfo(info);
       setFolderName(handle.name);
     } catch (e) {
       if ((e as Error)?.name === 'AbortError') return;
@@ -102,7 +108,7 @@ export function Onboarding() {
             </>
           )}
           <Button disabled={role === 'gerente' && !company.trim()} onClick={chooseFolder}>Escolher pasta</Button>
-          {folderName && <p className="text-sm text-green-700">Pasta pronta: {folderName}</p>}
+          {folderName && <p className="text-sm text-green-700">{folderInfo ? 'Pasta existente conectada' + folderInfo : 'Pasta pronta: ' + folderName}</p>}
           {folderError && <p role="alert" className="text-sm text-red-700">{folderError}</p>}
           <div className="flex gap-2">
             <Button disabled={!folderName} onClick={() => setStep('termos')}>Continuar</Button>
