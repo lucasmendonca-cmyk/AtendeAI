@@ -25,6 +25,12 @@ describe('chooseOwner', () => {
     expect(chooseOwner(c, ['a', 'c'], null).ownerId).toBe('c');
     expect(chooseOwner(cfg({ mode: 'porcentagem', members: ['a', 'b'], weights: { a: 5, b: 5 } }), ['a', 'b'], null).ownerId).toBe('a');
   });
+  test('porcentagem com atribuições iniciais corrige o déficit', () => {
+    const c = cfg({ mode: 'porcentagem', members: ['a', 'b'], weights: { a: 50, b: 50 }, assigned: { a: 4, b: 1 } });
+    const r = chooseOwner(c, ['a', 'b'], null);
+    expect(r.ownerId).toBe('b');
+    expect(r.cfg.assigned).toEqual({ a: 4, b: 2 });
+  });
   test('cliente antigo volta ao mesmo vendedor', () =>
     expect(chooseOwner(cfg({ members: ['a', 'b'] }), ['a', 'b'], 'b').ownerId).toBe('b'));
   test('dono anterior ausente é ignorado', () =>
@@ -43,13 +49,21 @@ describe('eligibleMembers', () => {
   test('exclui ausentes (vendedor ou presença) e gerente fora de managerServes', () => {
     const s = { ...emptyGroup(), sellers: [seller('m'), seller('a'), seller('b', true), seller('c')], managerServes: false };
     s.distribution.members = ['m', 'a', 'b', 'c'];
-    const pres = { c: { online: true, absent: true } };
+    const on = { online: true, absent: false };
+    const pres = { m: on, a: on, b: on, c: { online: true, absent: true } };
     expect(eligibleMembers(s, pres, 'm')).toEqual(['a']);
-    expect(eligibleMembers({ ...s, managerServes: true }, {}, 'm')).toEqual(['m', 'a', 'c']);
+    expect(eligibleMembers({ ...s, managerServes: true }, { ...pres, c: on }, 'm')).toEqual(['m', 'a', 'c']);
+  });
+  test('exclui PC offline ou sem presença', () => {
+    const s = { ...emptyGroup(), sellers: [seller('a'), seller('b'), seller('c')] };
+    s.distribution.members = ['a', 'b', 'c'];
+    expect(eligibleMembers(s, { a: { online: true, absent: false }, b: { online: false, absent: false } }, 'm')).toEqual(['a']);
+    expect(eligibleMembers(s, {}, 'm')).toEqual([]);
+    expect(eligibleMembers(s, { constructor: { online: true, absent: false } } as never, 'm')).toEqual([]);
   });
   test('gerente fora de members não entra mesmo com managerServes', () => {
     const s = { ...emptyGroup(), sellers: [seller('a')], managerServes: true };
     s.distribution.members = ['a'];
-    expect(eligibleMembers(s, {}, 'm')).toEqual(['a']);
+    expect(eligibleMembers(s, { a: { online: true, absent: false } }, 'm')).toEqual(['a']);
   });
 });

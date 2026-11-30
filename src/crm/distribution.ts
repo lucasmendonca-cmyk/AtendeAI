@@ -2,7 +2,7 @@
 import type { DistributionConfig } from '../shared/types';
 import type { GroupState } from '../sync/protocol';
 
-/** Membros da fila que podem receber leads agora. `presences` é indexado por sellerId. O gerente só entra se `managerServes`. */
+/** Membros da fila que podem receber leads agora (presença online e não ausente; sem presença = PC desligado). `presences` é indexado por sellerId. O gerente só entra se `managerServes`. */
 export function eligibleMembers(
   s: GroupState, presences: Record<string, { online: boolean; absent: boolean }>, managerId: string,
 ): string[] {
@@ -10,7 +10,8 @@ export function eligibleMembers(
   return s.distribution.members.filter((id) => {
     if (id === managerId && !s.managerServes) return false;
     if (bySeller.get(id)?.absent) return false;
-    return !presences[id]?.absent;
+    const p = Object.hasOwn(presences, id) ? presences[id] : undefined;
+    return !!p && p.online && !p.absent;
   });
 }
 

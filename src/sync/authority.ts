@@ -1,7 +1,7 @@
 // Autoridade do gerente: aplica os pedidos dos vendedores ao estado do grupo. Funções puras.
 import { normalizePhone } from '../crm/csv';
-import { nowIso } from '../shared/ids';
-import type { Lead, LeadEvent, Perms, Seller } from '../shared/types';
+import { isIndividualChat, nowIso } from '../shared/ids';
+import type { Lead, LeadEvent, Perms, Seller, Stage } from '../shared/types';
 import type { GroupState, PcRequests, RequestResult, SharedLead, SyncRequest } from './protocol';
 
 const OK: RequestResult = { ok: true };
@@ -12,11 +12,15 @@ const newLead = (id: string, phone: string, name: string): SharedLead => ({
   followupAttempts: 0, followupLastAt: null, lastInboundAt: null, lastOutboundAt: null, firstResponseMs: null, history: [],
 });
 
-const hasSeller = (s: GroupState, id: string | undefined) => !!id && s.sellers.some((x) => x.id === id);
+const STAGES: readonly string[] = ['novo', 'atendimento', 'aguardando', 'perdido', 'concluido'];
+const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+const hasSeller = (s: GroupState, id: unknown) => isStr(id) && s.sellers.some((x) => x.id === id);
+const getLead = (s: GroupState, id: unknown): SharedLead | undefined =>
+  isStr(id) && isIndividualChat(id) && Object.hasOwn(s.leads, id) ? s.leads[id] : undefined;
 
 function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestResult {
   const perms: Perms = me.perms;
-  const lead: SharedLead | undefined = r.leadId ? s.leads[r.leadId] : undefined;
+  const lead = getLead(s, r.leadId);
   const event = (l: Lead | SharedLead, e: Omit<LeadEvent, 'at'>) => { l.history.push({ at: now, ...e }); };
   const owns = (l: SharedLead) => l.ownerId === me.id || perms.distribuir;
   const addTag = (tag: string) => { if (!s.tags.includes(tag)) s.tags.push(tag); };
@@ -31,7 +35,7 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
       return OK;
     }
     case 'provisorio': {
-      if (!r.leadId) return bad('invalido');
+      if (!isStr(r.leadId) || !isIndividualChat(r.leadId)) return bad('invalido');
       let l = lead;
       if (!l) {
         const phone = r.leadId.split('@')[0];
@@ -47,21 +51,23 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
       if (!lead || !hasSeller(s, r.to)) return bad('invalido');
       if (!owns(lead)) return bad('sem_permissao');
       const from = lead.ownerId;
-      lead.ownerId = r.to!;
-      event(lead, { type: 'transferido', from, to: r.to });
+      if (from === r.to) return OK;
+      lead.ownerId = r.to as string;
+      event(lead, { type: 'transferido', from, to: r.to as string });
       return OK;
     }
     case 'etapa': {
       if (!perms.moverFunil) return bad('sem_permissao');
-      if (!lead || !r.stage) return bad('invalido');
+      if (!lead || !isStr(r.stage) || !STAGES.includes(r.stage)) return bad('invalido');
       if (!owns(lead)) return bad('sem_permissao');
       const from = lead.stage;
-      lead.stage = r.stage;
-      event(lead, { type: 'etapa', from, to: r.stage });
+      const to = r.stage as Stage;
+      lead.stage = to;
+      event(lead, { type: 'etapa', from, to });
       return OK;
     }
     case 'etiqueta': {
-      if (!lead || !r.tag || typeof r.add !== 'boolean') return bad('invalido');
+      if (!lead || !isStr(r.tag) || typeof r.add !== 'boolean') return bad('invalido');
       if (!owns(lead)) return bad('sem_permissao');
       if (r.add) {
         if (!s.tags.includes(r.tag)) { if (!perms.etiquetas) return bad('sem_permissao'); addTag(r.tag); }
@@ -73,7 +79,7 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
     }
     case 'nova_etiqueta': {
       if (!perms.etiquetas) return bad('sem_permissao');
-      if (!r.tag) return bad('invalido');
+      if (!isStr(r.tag)) return bad('invalido');
       addTag(r.tag);
       return OK;
     }
@@ -87,11 +93,17 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
     case 'csv': {
       if (!perms.importarCsv) return bad('sem_permissao');
       if (!Array.isArray(r.rows)) return bad('invalido');
-      for (const row of r.rows) {
+      const rows = r.rows;
+      const okRow = (x: unknown): x is { name: unknown; phone: string; tags: string[] } =>
+        !!x && typeof x === 'object' && typeof (x as { phone?: unknown }).phone === 'string'
+        && Array.isArray((x as { tags?: unknown }).tags) && (x as { tags: unknown[] }).tags.every(isStr);
+      if (!rows.every(okRow)) return bad('invalido');
+      for (const row of rows) {
         const phone = normalizePhone(row.phone);
         if (!phone) continue;
         const id = `${phone}@c.us`;
-        const l = s.leads[id] ?? (s.leads[id] = newLead(id, phone, row.name || phone));
+        const name = isStr(row.name) ? row.name : phone;
+        const l = getLead(s, id) ?? (s.leads[id] = newLead(id, phone, name));
         for (const t of row.tags) { addTag(t); if (!l.tags.includes(t)) l.tags.push(t); }
       }
       return OK;
@@ -100,8 +112,9 @@ function apply(s: GroupState, r: SyncRequest, me: Seller, now: string): RequestR
       if (!perms.distribuir) return bad('sem_permissao');
       if (!lead || !hasSeller(s, r.to)) return bad('invalido');
       const from = lead.ownerId;
-      lead.ownerId = r.to!;
-      event(lead, { type: from ? 'transferido' : 'atribuido', from, to: r.to });
+      if (from === r.to) return OK;
+      lead.ownerId = r.to as string;
+      event(lead, { type: from ? 'transferido' : 'atribuido', from, to: r.to as string });
       return OK;
     }
     default:
@@ -116,17 +129,28 @@ export function applyRequests(
   const pending: Array<{ pcId: string; r: SyncRequest }> = [];
   for (const b of batches) {
     const last = state.acks[b.pcId]?.lastReqSeq ?? 0;
-    for (const r of b.items) if (r.seq > last) pending.push({ pcId: b.pcId, r });
+    for (const r of Array.isArray(b.items) ? b.items : []) if (r && typeof r === 'object' && r.seq > last) pending.push({ pcId: b.pcId, r });
   }
   if (!pending.length) return state;
-  pending.sort((a, b) => (a.r.at < b.r.at ? -1 : a.r.at > b.r.at ? 1 : a.r.reqId < b.r.reqId ? -1 : a.r.reqId > b.r.reqId ? 1 : 0));
+  const ts = (r: SyncRequest) => { const n = Date.parse(r.at); return Number.isNaN(n) ? 0 : n; };
+  const cmp = (x: string, y: string) => (x < y ? -1 : x > y ? 1 : 0);
+  pending.sort((a, b) => ts(a.r) - ts(b.r) || cmp(String(a.r.reqId), String(b.r.reqId)));
 
   const s = structuredClone(state);
   for (const { pcId, r } of pending) {
     const ack = s.acks[pcId] ?? (s.acks[pcId] = { lastReqSeq: 0, results: {} });
     const me = ctx.sellerByPc[pcId];
-    ack.results[r.reqId] = me ? apply(s, r, me, ctx.now) : bad('invalido');
-    ack.lastReqSeq = Math.max(ack.lastReqSeq, r.seq);
+    let res: RequestResult;
+    try {
+      // Aplica numa cópia do estado: um pedido malformado não deixa mudança parcial.
+      const draft = structuredClone(s);
+      res = me ? apply(draft, r, me, ctx.now) : bad('invalido');
+      if (res.ok) Object.assign(s, { ...draft, acks: s.acks });
+    } catch {
+      res = bad('invalido');
+    }
+    ack.results[String(r.reqId)] = res;
+    if (Number.isFinite(r.seq)) ack.lastReqSeq = Math.max(ack.lastReqSeq, r.seq);
   }
   s.rev += 1;
   s.updatedAt = ctx.now;
@@ -136,6 +160,7 @@ export function applyRequests(
 /** Leads abertos do vendedor vão para `destino` (ou ficam sem dono); concluídos mantêm o dono para o histórico. */
 export function deleteSeller(state: GroupState, sellerId: string, destino: string | null, now: string = nowIso()): GroupState {
   const s = structuredClone(state);
+  if (destino !== null && (destino === sellerId || !s.sellers.some((x) => x.id === destino))) destino = null;
   for (const l of Object.values(s.leads)) {
     if (l.ownerId !== sellerId || l.stage === 'concluido') continue;
     l.ownerId = destino;

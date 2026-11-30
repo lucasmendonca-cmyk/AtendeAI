@@ -20,35 +20,35 @@ const batch = (pcId: string, ...items: SyncRequest[]): PcRequests => ({ pcId, se
 
 describe('applyRequests', () => {
   test('dois vendedores pegam o mesmo lead: o mais antigo ganha', () => {
-    const st = base([lead('L1')]);
+    const st = base([lead('1001@c.us')]);
     const s = applyRequests(st, [
-      batch('pc2', req('pegar', 1, { reqId: 'r2', at: '2026-12-01T10:00:02Z', leadId: 'L1' })),
-      batch('pc3', req('pegar', 1, { reqId: 'r3', at: '2026-12-01T10:00:01Z', leadId: 'L1' })),
+      batch('pc2', req('pegar', 1, { reqId: 'r2', at: '2026-12-01T10:00:02Z', leadId: '1001@c.us' })),
+      batch('pc3', req('pegar', 1, { reqId: 'r3', at: '2026-12-01T10:00:01Z', leadId: '1001@c.us' })),
     ], ctxFor(st));
-    expect(s.leads.L1.ownerId).toBe('s3');
+    expect(s.leads['1001@c.us'].ownerId).toBe('s3');
     expect(s.acks.pc2.results.r2).toEqual({ ok: false, reason: 'ja_atribuido' });
     expect(s.acks.pc3.results.r3).toEqual({ ok: true });
-    expect(s.leads.L1.history).toEqual([{ at: NOW, type: 'atribuido', from: null, to: 's3' }]);
+    expect(s.leads['1001@c.us'].history).toEqual([{ at: NOW, type: 'atribuido', from: null, to: 's3' }]);
     expect(s.rev).toBe(1);
   });
   test('empate de at desempata por reqId', () => {
-    const st = base([lead('L1')]);
+    const st = base([lead('1001@c.us')]);
     const at = '2026-12-01T10:00:00Z';
     const s = applyRequests(st, [
-      batch('pc2', req('pegar', 1, { reqId: 'b', at, leadId: 'L1' })),
-      batch('pc3', req('pegar', 1, { reqId: 'a', at, leadId: 'L1' })),
+      batch('pc2', req('pegar', 1, { reqId: 'b', at, leadId: '1001@c.us' })),
+      batch('pc3', req('pegar', 1, { reqId: 'a', at, leadId: '1001@c.us' })),
     ], ctxFor(st));
-    expect(s.leads.L1.ownerId).toBe('s3');
+    expect(s.leads['1001@c.us'].ownerId).toBe('s3');
   });
   test('sem permissão é recusado e dono não muda', () => {
-    const st = base([lead('L1', { ownerId: 's2' })], [seller('s2', 'pc2', { transferir: false }), seller('s3', 'pc3')]);
-    const s = applyRequests(st, [batch('pc2', req('transferir', 1, { leadId: 'L1', to: 's3' }))], ctxFor(st));
-    expect(s.leads.L1.ownerId).toBe('s2');
+    const st = base([lead('1001@c.us', { ownerId: 's2' })], [seller('s2', 'pc2', { transferir: false }), seller('s3', 'pc3')]);
+    const s = applyRequests(st, [batch('pc2', req('transferir', 1, { leadId: '1001@c.us', to: 's3' }))], ctxFor(st));
+    expect(s.leads['1001@c.us'].ownerId).toBe('s2');
     expect(s.acks.pc2.results.r1).toEqual({ ok: false, reason: 'sem_permissao' });
   });
   test('pedido já aplicado não é reaplicado', () => {
-    const st = base([lead('L1')]);
-    const b = [batch('pc2', req('pegar', 1, { leadId: 'L1' }))];
+    const st = base([lead('1001@c.us')]);
+    const b = [batch('pc2', req('pegar', 1, { leadId: '1001@c.us' }))];
     const once = applyRequests(st, b, ctxFor(st));
     const twice = applyRequests(once, b, ctxFor(once));
     expect(once.rev).toBe(1);
@@ -57,42 +57,42 @@ describe('applyRequests', () => {
     expect(once.acks.pc2.lastReqSeq).toBe(1);
   });
   test('não muta o estado de entrada', () => {
-    const st = base([lead('L1')]);
+    const st = base([lead('1001@c.us')]);
     const snap = JSON.stringify(st);
-    applyRequests(st, [batch('pc2', req('pegar', 1, { leadId: 'L1' }))], ctxFor(st));
+    applyRequests(st, [batch('pc2', req('pegar', 1, { leadId: '1001@c.us' }))], ctxFor(st));
     expect(JSON.stringify(st)).toBe(snap);
   });
   test('transferir: dono pode; não-dono não; distribuir ignora posse; destino inexistente é inválido', () => {
-    const st = base([lead('L1', { ownerId: 's2' })], [seller('s2', 'pc2'), seller('s3', 'pc3'), seller('s4', 'pc4', { distribuir: true })]);
-    let s = applyRequests(st, [batch('pc3', req('transferir', 1, { leadId: 'L1', to: 's3' }))], ctxFor(st));
+    const st = base([lead('1001@c.us', { ownerId: 's2' })], [seller('s2', 'pc2'), seller('s3', 'pc3'), seller('s4', 'pc4', { distribuir: true })]);
+    let s = applyRequests(st, [batch('pc3', req('transferir', 1, { leadId: '1001@c.us', to: 's3' }))], ctxFor(st));
     expect(s.acks.pc3.results.r1).toEqual({ ok: false, reason: 'sem_permissao' });
-    s = applyRequests(s, [batch('pc2', req('transferir', 1, { leadId: 'L1', to: 'zz' }))], ctxFor(s));
+    s = applyRequests(s, [batch('pc2', req('transferir', 1, { leadId: '1001@c.us', to: 'zz' }))], ctxFor(s));
     expect(s.acks.pc2.results.r1).toEqual({ ok: false, reason: 'invalido' });
-    s = applyRequests(s, [batch('pc2', req('transferir', 2, { leadId: 'L1', to: 's3' }))], ctxFor(s));
-    expect(s.leads.L1.ownerId).toBe('s3');
-    expect(s.leads.L1.history.at(-1)).toEqual({ at: NOW, type: 'transferido', from: 's2', to: 's3' });
-    s = applyRequests(s, [batch('pc4', req('transferir', 1, { leadId: 'L1', to: 's2' }))], ctxFor(s));
-    expect(s.leads.L1.ownerId).toBe('s2');
+    s = applyRequests(s, [batch('pc2', req('transferir', 2, { leadId: '1001@c.us', to: 's3' }))], ctxFor(s));
+    expect(s.leads['1001@c.us'].ownerId).toBe('s3');
+    expect(s.leads['1001@c.us'].history.at(-1)).toEqual({ at: NOW, type: 'transferido', from: 's2', to: 's3' });
+    s = applyRequests(s, [batch('pc4', req('transferir', 1, { leadId: '1001@c.us', to: 's2' }))], ctxFor(s));
+    expect(s.leads['1001@c.us'].ownerId).toBe('s2');
   });
   test('etapa registra evento; lead desconhecido é inválido', () => {
-    const st = base([lead('L1', { ownerId: 's2' })]);
-    const s = applyRequests(st, [batch('pc2', req('etapa', 1, { leadId: 'L1', stage: 'perdido' }), req('etapa', 2, { leadId: 'nope', stage: 'perdido' }))], ctxFor(st));
-    expect(s.leads.L1.stage).toBe('perdido');
-    expect(s.leads.L1.history.at(-1)).toMatchObject({ type: 'etapa', from: 'novo', to: 'perdido' });
+    const st = base([lead('1001@c.us', { ownerId: 's2' })]);
+    const s = applyRequests(st, [batch('pc2', req('etapa', 1, { leadId: '1001@c.us', stage: 'perdido' }), req('etapa', 2, { leadId: '9999@c.us', stage: 'perdido' }))], ctxFor(st));
+    expect(s.leads['1001@c.us'].stage).toBe('perdido');
+    expect(s.leads['1001@c.us'].history.at(-1)).toMatchObject({ type: 'etapa', from: 'novo', to: 'perdido' });
     expect(s.acks.pc2.results.r2).toEqual({ ok: false, reason: 'invalido' });
   });
   test('etiquetas: existente em lead próprio ok; nova exige permissão', () => {
-    const st = base([lead('L1', { ownerId: 's2', tags: ['vip'] })], [seller('s2', 'pc2', { etiquetas: false })]);
+    const st = base([lead('1001@c.us', { ownerId: 's2', tags: ['vip'] })], [seller('s2', 'pc2', { etiquetas: false })]);
     let s = applyRequests(st, [batch('pc2',
-      req('etiqueta', 1, { leadId: 'L1', tag: 'vip', add: false }),
-      req('etiqueta', 2, { leadId: 'L1', tag: 'vip', add: true }),
-      req('etiqueta', 3, { leadId: 'L1', tag: 'outra', add: true }),
+      req('etiqueta', 1, { leadId: '1001@c.us', tag: 'vip', add: false }),
+      req('etiqueta', 2, { leadId: '1001@c.us', tag: 'vip', add: true }),
+      req('etiqueta', 3, { leadId: '1001@c.us', tag: 'outra', add: true }),
       req('nova_etiqueta', 4, { tag: 'outra' }))], ctxFor(st));
-    expect(s.leads.L1.tags).toEqual(['vip']);
+    expect(s.leads['1001@c.us'].tags).toEqual(['vip']);
     expect(s.acks.pc2.results.r2).toEqual({ ok: true });
     expect(s.acks.pc2.results.r3).toEqual({ ok: false, reason: 'sem_permissao' });
     expect(s.acks.pc2.results.r4).toEqual({ ok: false, reason: 'sem_permissao' });
-    const st2 = base([lead('L1', { ownerId: 's2' })]);
+    const st2 = base([lead('1001@c.us', { ownerId: 's2' })]);
     s = applyRequests(st2, [batch('pc2', req('nova_etiqueta', 1, { tag: 'nova' }))], ctxFor(st2));
     expect(s.tags).toEqual(['vip', 'nova']);
   });
@@ -102,9 +102,9 @@ describe('applyRequests', () => {
     expect(s.sellers.find((x) => x.id === 's2')!.absent).toBe(true);
   });
   test('provisório cria lead faltante e confirma; dono diferente é ja_atribuido', () => {
-    const st = base([lead('L2', { ownerId: 's3', provisional: true })]);
+    const st = base([lead('1002@c.us', { ownerId: 's3', provisional: true })]);
     const s = applyRequests(st, [batch('pc2',
-      req('provisorio', 1, { leadId: '5531999990000@c.us' }), req('provisorio', 2, { leadId: 'L2' }))], ctxFor(st));
+      req('provisorio', 1, { leadId: '5531999990000@c.us' }), req('provisorio', 2, { leadId: '1002@c.us' }))], ctxFor(st));
     expect(s.leads['5531999990000@c.us']).toMatchObject({ ownerId: 's2', provisional: false, phone: '5531999990000' });
     expect(s.acks.pc2.results.r2).toEqual({ ok: false, reason: 'ja_atribuido' });
   });
@@ -118,29 +118,72 @@ describe('applyRequests', () => {
     expect(s.tags).toContain('lista');
   });
   test('distribuir exige permissão', () => {
-    const st = base([lead('L1')], [seller('s2', 'pc2'), seller('s3', 'pc3', { distribuir: true })]);
-    const s = applyRequests(st, [batch('pc2', req('distribuir', 1, { leadId: 'L1', to: 's3' })), batch('pc3', req('distribuir', 1, { reqId: 'z', leadId: 'L1', to: 's2' }))], ctxFor(st));
+    const st = base([lead('1001@c.us')], [seller('s2', 'pc2'), seller('s3', 'pc3', { distribuir: true })]);
+    const s = applyRequests(st, [batch('pc2', req('distribuir', 1, { leadId: '1001@c.us', to: 's3' })), batch('pc3', req('distribuir', 1, { reqId: 'z', leadId: '1001@c.us', to: 's2' }))], ctxFor(st));
     expect(s.acks.pc2.results.r1).toEqual({ ok: false, reason: 'sem_permissao' });
-    expect(s.leads.L1.ownerId).toBe('s2');
-    expect(s.leads.L1.history.at(-1)).toMatchObject({ type: 'atribuido', from: null, to: 's2' });
+    expect(s.leads['1001@c.us'].ownerId).toBe('s2');
+    expect(s.leads['1001@c.us'].history.at(-1)).toMatchObject({ type: 'atribuido', from: null, to: 's2' });
   });
   test('PC sem vendedor é inválido', () => {
-    const st = base([lead('L1')]);
-    const s = applyRequests(st, [batch('pcX', req('pegar', 1, { leadId: 'L1' }))], ctxFor(st));
+    const st = base([lead('1001@c.us')]);
+    const s = applyRequests(st, [batch('pcX', req('pegar', 1, { leadId: '1001@c.us' }))], ctxFor(st));
     expect(s.acks.pcX.results.r1).toEqual({ ok: false, reason: 'invalido' });
+  });
+});
+
+describe('pedidos malformados', () => {
+  test('csv malformado e etapa inválida não travam os pedidos seguintes', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's2' })]);
+    const bad = [
+      req('csv', 1, { rows: [null, { name: 'a', phone: 5, tags: [] }, { name: 'b', phone: '31999990000' }] as never }),
+      req('etapa', 2, { leadId: '1001@c.us', stage: 'xx' as never }),
+      req('csv', 3, { rows: [{ name: 'b', phone: '31999990000', tags: 7 }] as never }),
+      req('etapa', 4, { leadId: '1001@c.us', stage: 'perdido' }),
+    ];
+    const s = applyRequests(st, [batch('pc2', ...bad)], ctxFor(st));
+    expect(s.acks.pc2.lastReqSeq).toBe(4);
+    expect(s.acks.pc2.results.r1).toEqual({ ok: false, reason: 'invalido' });
+    expect(s.acks.pc2.results.r2).toEqual({ ok: false, reason: 'invalido' });
+    expect(s.acks.pc2.results.r3).toEqual({ ok: false, reason: 'invalido' });
+    expect(s.acks.pc2.results.r4).toEqual({ ok: true });
+    expect(s.leads['1001@c.us'].stage).toBe('perdido');
+    expect(Object.keys(s.leads)).toHaveLength(1);
+  });
+  test('ids de protótipo e ids que não são de contato são inválidos', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's2' })]);
+    const s = applyRequests(st, [batch('pc2',
+      req('pegar', 1, { leadId: 'constructor' }), req('etapa', 2, { leadId: '__proto__', stage: 'perdido' }),
+      req('provisorio', 3, { leadId: 'toString' }), req('provisorio', 4, { leadId: '123@g.us' }),
+      req('transferir', 5, { leadId: '1001@c.us', to: 'constructor' }))], ctxFor(st));
+    for (const k of ['r1', 'r2', 'r3', 'r4', 'r5']) expect(s.acks.pc2.results[k]).toEqual({ ok: false, reason: 'invalido' });
+    expect(Object.keys(s.leads)).toEqual(['1001@c.us']);
+  });
+  test('transferir para o dono atual é ok sem novo evento', () => {
+    const st = base([lead('1001@c.us', { ownerId: 's2' })]);
+    const s = applyRequests(st, [batch('pc2', req('transferir', 1, { leadId: '1001@c.us', to: 's2' }))], ctxFor(st));
+    expect(s.acks.pc2.results.r1).toEqual({ ok: true });
+    expect(s.leads['1001@c.us'].history).toEqual([]);
+  });
+  test('ordena por instante, não por texto', () => {
+    const st = base([lead('1001@c.us')]);
+    const s = applyRequests(st, [
+      batch('pc2', req('pegar', 1, { reqId: 'a', at: '2026-12-01T10:00:00.500Z', leadId: '1001@c.us' })),
+      batch('pc3', req('pegar', 1, { reqId: 'b', at: '2026-12-01T10:00:00Z', leadId: '1001@c.us' }))], ctxFor(st));
+    expect(s.leads['1001@c.us'].ownerId).toBe('s3');
   });
 });
 
 describe('deleteSeller', () => {
   test('move leads abertos e preserva histórico', () => {
-    const st = base([lead('L1', { ownerId: 's2' }), lead('L2', { ownerId: 's2', stage: 'concluido' })]);
+    const st = base([lead('1001@c.us', { ownerId: 's2' }), lead('1002@c.us', { ownerId: 's2', stage: 'concluido' })]);
     st.distribution.members = ['s2', 's3'];
     const s = deleteSeller(st, 's2', 's3', NOW);
-    expect(s.leads.L1.ownerId).toBe('s3');
-    expect(s.leads.L2.ownerId).toBe('s2');
-    expect(s.leads.L1.history.at(-1)).toMatchObject({ type: 'transferido', from: 's2', to: 's3', reason: 'Vendedor excluído' });
+    expect(s.leads['1001@c.us'].ownerId).toBe('s3');
+    expect(s.leads['1002@c.us'].ownerId).toBe('s2');
+    expect(s.leads['1001@c.us'].history.at(-1)).toMatchObject({ type: 'transferido', from: 's2', to: 's3', reason: 'Vendedor excluído' });
     expect(s.sellers.map((x) => x.id)).toEqual(['s3']);
     expect(s.distribution.members).toEqual(['s3']);
-    expect(deleteSeller(st, 's2', null, NOW).leads.L1.ownerId).toBeNull();
+    expect(deleteSeller(st, 's2', 'fantasma', NOW).leads['1001@c.us'].ownerId).toBeNull();
+    expect(deleteSeller(st, 's2', null, NOW).leads['1001@c.us'].ownerId).toBeNull();
   });
 });
