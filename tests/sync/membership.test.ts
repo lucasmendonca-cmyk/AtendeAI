@@ -68,7 +68,12 @@ describe('vagas do grupo', () => {
     expect(approved(s)).toEqual(['pc1']);
     expect(s.sellers).toEqual([]);
     expect(admitJoins(s, [join('pc2', '10:00')])).toBe(s);
-    expect(approved(admitJoins(s, [join('pc2', '12:00')]))).toEqual(['pc1', 'pc2']);
+    expect(admitJoins(s, [join('pc2', '12:00')])).toBe(s); // pedido novo, mas sem rejoin (reload)
+    expect(admitJoins(s, [{ ...join('pc2', '10:30'), rejoin: true }])).toBe(s); // rejoin anterior à remoção
+    const back = admitJoins(s, [{ ...join('pc2', '12:00'), rejoin: true }]);
+    expect(approved(back)).toEqual(['pc1', 'pc2']);
+    expect(back.removed?.pc2).toBeUndefined();
+    expect(access(s, 'pc2')).toEqual({ ok: false, reason: 'removido', message: 'Este computador foi removido do grupo pelo gerente.' });
   });
   test('removePc reaproveita deleteSeller (leads abertos vão para o destino) e protege o gerente', () => {
     let s = admitJoins(groupWith(['pc1']), [join('pc2', '10:00'), join('pc3', '10:01')]);

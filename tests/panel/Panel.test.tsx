@@ -43,13 +43,13 @@ describe('Panel', () => {
     expect(await screen.findByText(NOT_REGISTERED)).toBeTruthy();
   });
   test('sem permissão na pasta: botão Reconectar pasta abre a configuração', async () => {
-    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn() };
+    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn() };
     render(<Panel sync={sync({ client, role: 'gerente' }, view({ status: { folder: 'sem_permissao', managerOnline: true, pendingLocal: 2, lastSyncAt: null } }))} />);
     await userEvent.click(screen.getByRole('button', { name: 'Reconectar pasta' }));
     expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ t: 'app:open', page: 'config' });
   });
   test('vendedor com gerente offline vê o aviso de bot pausado', () => {
-    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn() };
+    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn() };
     render(<Panel sync={sync({ client }, view({ status: { folder: 'ok', managerOnline: false, pendingLocal: 0, lastSyncAt: null } }))} />);
     expect(screen.getByText(/Gerente offline — bot pausado/)).toBeTruthy();
   });
@@ -61,7 +61,7 @@ describe('Panel', () => {
     expect(screen.queryByRole('button', { name: 'Confirmar' })).toBeNull();
   });
   test('gerente com outro número: pergunta, Confirmar grava; Cancelar mantém o bloqueio sem botões', async () => {
-    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(async () => {}) };
+    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(async () => {}), requestRejoin: vi.fn() };
     const access = { ok: false as const, reason: 'numero_diferente' as const, message: 'Este WhatsApp (…0757) não é o número da empresa (…1234). Entre com o número da empresa para usar o AtendeAI.' };
     render(<Panel sync={sync({ client, role: 'gerente' }, view({ status: { folder: 'ok', managerOnline: true, pendingLocal: 0, lastSyncAt: null, access } }))} />);
     expect(screen.getByText('Trocar o número da empresa?')).toBeTruthy();
@@ -79,9 +79,23 @@ describe('Panel', () => {
     expect(screen.getByText(access.message)).toBeTruthy();
   });
   test('número do WhatsApp (wa:me) vai para o client de sincronização', async () => {
-    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn() };
+    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn() };
     render(<Panel sync={sync({ client })} />);
     act(() => { listeners.forEach((fn) => fn({ t: 'wa:me', number: '5531900001234' })); });
     expect(client.setWaNumber).toHaveBeenCalledWith('5531900001234');
+  });
+  test('com sincronização, antes do primeiro status o painel fica bloqueado', () => {
+    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn() };
+    render(<Panel sync={sync({ client }, view({ status: null }))} />);
+    expect(screen.getByText('Conectando ao grupo… aguarde alguns segundos.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Contato' })).toBeNull();
+  });
+  test('PC removido vê o botão Pedir para entrar de novo', async () => {
+    const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn() };
+    const access = { ok: false as const, reason: 'removido' as const, message: 'Este computador foi removido do grupo pelo gerente.' };
+    render(<Panel sync={sync({ client }, view({ status: { folder: 'ok', managerOnline: true, pendingLocal: 0, lastSyncAt: null, access } }))} />);
+    expect(screen.getByText(access.message)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Pedir para entrar de novo' }));
+    expect(client.requestRejoin).toHaveBeenCalledTimes(1);
   });
 });

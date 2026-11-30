@@ -149,9 +149,10 @@ export async function readCompanyNumber(f: FolderLike): Promise<string | null> {
   return typeof r?.companyNumber === 'string' && r.companyNumber ? r.companyNumber : null;
 }
 
-/** Só o gerente chama. Sem atendeai.json (pasta ainda não preparada) não faz nada. */
-export async function writeCompanyNumber(f: FolderLike, number: string): Promise<void> {
+/** Só o gerente chama. Sem atendeai.json (pasta ainda não preparada) não grava e devolve false. */
+export async function writeCompanyNumber(f: FolderLike, number: string): Promise<boolean> {
   const r = await readJson<Record<string, unknown>>(f, PATHS.root);
-  if (!r) return;
+  if (!r) return false;
   await writeJson(f, PATHS.root, { ...r, companyNumber: number });
+  return true;
 }

@@ -10,9 +10,10 @@ export const MAX_PCS = 4;
 /** Oito cores suaves para os vendedores (o painel usa a primeira que ninguém está usando). */
 export const SELLER_COLORS = ['#7FB5E6', '#8FD1A8', '#F2C078', '#E8A0B4', '#B7A1E3', '#8ED1D1', '#E6B38F', '#B5C77E'] as const;
 
-export interface JoinRequest { pcId: string; name: string; machineKey: string; waNumber: string; at: string }
+/** `rejoin`: pedido feito por um PC removido (clique em "Pedir para entrar de novo"). */
+export interface JoinRequest { pcId: string; name: string; machineKey: string; waNumber: string; at: string; rejoin?: boolean }
 
-export type AccessReason = 'aguardando_aprovacao' | 'grupo_cheio' | 'numero_diferente' | 'sem_whatsapp';
+export type AccessReason = 'aguardando_aprovacao' | 'grupo_cheio' | 'numero_diferente' | 'sem_whatsapp' | 'removido';
 export type Access = { ok: true } | { ok: false; reason: AccessReason; message: string };
 
 export const last4 = (n: string) => n.replace(/\D/g, '').slice(-4);
@@ -26,7 +27,7 @@ const approvedCount = (s: GroupState) => Object.values(s.pcs).filter((p) => p.ap
 const bump = (s: GroupState, now: string) => { s.rev += 1; s.updatedAt = now; };
 
 /** Grava o pedido de entrada deste PC (só o próprio arquivo). */
-export async function requestJoin(f: FolderLike, p: { pcId: string; name: string; machineKey: string; waNumber: string }): Promise<void> {
+export async function requestJoin(f: FolderLike, p: { pcId: string; name: string; machineKey: string; waNumber: string; rejoin?: boolean }): Promise<void> {
   const body: JoinRequest = { ...p, at: nowIso() };
   await f.writeText(PATHS.entrada(p.pcId), JSON.stringify(body));
 }
@@ -42,7 +43,7 @@ export async function readJoins(f: FolderLike, valid: (pcId: string) => boolean)
       const j = JSON.parse(t) as Partial<JoinRequest>;
       if (j && typeof j.at === 'string' && typeof j.name === 'string' && typeof j.waNumber === 'string') {
         // O pcId vem do nome da pasta, nunca do conteúdo do arquivo.
-        out.push({ pcId, name: j.name, machineKey: typeof j.machineKey === 'string' ? j.machineKey : '', waNumber: j.waNumber, at: j.at });
+        out.push({ pcId, name: j.name, machineKey: typeof j.machineKey === 'string' ? j.machineKey : '', waNumber: j.waNumber, at: j.at, ...(j.rejoin === true ? { rejoin: true } : {}) });
       }
     } catch { /* arquivo ilegível: ignora */ }
   }
@@ -62,7 +63,7 @@ export function decideJoin(state: GroupState, pcId: string, approve: boolean, se
 /** Gerente, a cada tique: admite os pedidos por ordem de `at` enquanto houver vaga; os que sobram ficam pendentes. */
 export function admitJoins(state: GroupState, joins: JoinRequest[], now: string = nowIso()): GroupState {
   const queue = joins
-    .filter((j) => !state.pcs[j.pcId] && (!state.removed?.[j.pcId] || j.at > state.removed[j.pcId]))
+    .filter((j) => !state.pcs[j.pcId] && (!state.removed?.[j.pcId] || (j.rejoin === true && j.at > state.removed[j.pcId])))
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.pcId < b.pcId ? -1 : 1));
   if (!queue.length || approvedCount(state) >= MAX_PCS) return state;
   let s = state;
@@ -74,6 +75,7 @@ export function admitJoins(state: GroupState, joins: JoinRequest[], now: string 
       id: newId(), name: j.name.trim().slice(0, 60) || 'Vendedor', color, pcId: j.pcId, absent: false, perms: { ...DEFAULT_PERMS },
     };
     s = decideJoin({ ...s, sellers: [...s.sellers, seller] }, j.pcId, true, seller.id, now);
+    if (s.removed?.[j.pcId]) { const { [j.pcId]: _t, ...rest } = s.removed; s.removed = rest; }
   }
   return s;
 }
@@ -103,6 +105,7 @@ export function checkAccess(i: { state: GroupState | null; pcId: string; waNumbe
     }
   }
   if (!state || state.pcs[pcId]?.approved) return { ok: true };
+  if (state.removed?.[pcId]) return { ok: false, reason: 'removido', message: 'Este computador foi removido do grupo pelo gerente.' };
   if (approvedCount(state) >= MAX_PCS) return { ok: false, reason: 'grupo_cheio', message: `Grupo completo (${MAX_PCS} de ${MAX_PCS}). Peça ao gerente para liberar uma vaga.` };
   return { ok: false, reason: 'aguardando_aprovacao', message: 'Conectando ao grupo… aguarde alguns segundos.' };
 }

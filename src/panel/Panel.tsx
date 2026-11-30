@@ -95,22 +95,26 @@ function SyncBar({ role, status, result, onReconnect, onDismiss }: {
   );
 }
 
+const WAITING: Access = { ok: false, reason: 'aguardando_aprovacao', message: 'Conectando ao grupo… aguarde alguns segundos.' };
+
 const ACCESS_TITLES = {
   aguardando_aprovacao: 'Conectando ao grupo',
   grupo_cheio: 'Grupo completo',
   numero_diferente: 'Número diferente do da empresa',
   sem_whatsapp: 'Entre no WhatsApp Web',
+  removido: 'Computador removido',
 } as const;
 
 /** Tela única quando o PC não pode usar o AtendeAI (sem vaga no grupo ou WhatsApp com outro número). */
-function AccessScreen({ access, canSwap, onConfirm, onCancel }: {
-  access: Extract<Access, { ok: false }>; canSwap: boolean; onConfirm: () => void; onCancel: () => void;
+function AccessScreen({ access, canSwap, onConfirm, onCancel, onRejoin }: {
+  access: Extract<Access, { ok: false }>; canSwap: boolean; onConfirm: () => void; onCancel: () => void; onRejoin: () => void;
 }) {
   const swap = canSwap && access.reason === 'numero_diferente';
   return (
     <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center">
       <h1 className="text-lg font-semibold">{swap ? 'Trocar o número da empresa?' : ACCESS_TITLES[access.reason]}</h1>
       <p className="text-sm text-gray-600">{access.message}</p>
+      {access.reason === 'removido' && <Button onClick={onRejoin}>Pedir para entrar de novo</Button>}
       {swap && (
         <div className="flex gap-2">
           <Button onClick={onConfirm}>Confirmar</Button>
@@ -143,7 +147,10 @@ export function Panel({ sync }: { sync: PanelSync }) {
   const [activeLead, setActiveLead] = useState<Lead | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [swapDismissed, setSwapDismissed] = useState(false);
-  const access: Access = view.status?.access ?? { ok: true };
+  // Com sincronização, o acesso só vale depois do primeiro status (nada de bot ou leads antes de conferir).
+  const access: Access = view.status ? (view.status.access ?? { ok: true }) : (sync.client ? WAITING : { ok: true });
+  const accessKey = access.ok ? '' : access.message;
+  useEffect(() => { setSwapDismissed(false); }, [accessKey]);
   const accessRef = useRef(access);
   accessRef.current = access;
 
@@ -281,7 +288,8 @@ export function Panel({ sync }: { sync: PanelSync }) {
   if (!access.ok) {
     return (
       <AccessScreen access={access} canSwap={role === 'gerente' && !swapDismissed}
-        onConfirm={() => { void sync.client?.confirmCompanyNumber(); }} onCancel={() => setSwapDismissed(true)} />
+        onConfirm={() => { void sync.client?.confirmCompanyNumber(); }} onCancel={() => setSwapDismissed(true)}
+        onRejoin={() => { void sync.client?.requestRejoin(); }} />
     );
   }
 

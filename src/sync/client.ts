@@ -58,6 +58,8 @@ export interface SyncClient {
   setWaNumber(n: string | null): void;
   /** Gerente: grava o número atual como o número da empresa (depois do aviso "Trocar o número da empresa?"). */
   confirmCompanyNumber(): Promise<void>;
+  /** Vendedor removido pelo gerente: pede para entrar de novo (único jeito de voltar). */
+  requestRejoin(): Promise<void>;
   tick(): Promise<void>;
 }
 
@@ -164,6 +166,10 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   let access: Access = { ok: true };
   /** Número com que este PC já pediu entrada (o pedido é feito uma vez; de novo só se o número mudar). */
   let joinedFor: string | null = null;
+  /** O atendeai.json já foi lido neste PC: companyNumber null passa a significar "a pasta ainda não tem número". */
+  let companyRead = false;
+  /** Último número gravado em kv('company'). */
+  let companyCached: string | null = null;
   /**
    * Gerente — guardado em kv('group').sync (sobrevive a recarregar o painel):
    * groupId da pasta com que este PC já sincronizou ('' = pasta sem atendeai.json); baseRev = último rev lido ou
@@ -209,6 +215,10 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   /** Sem pasta (um só PC) não há grupo nem número da empresa a conferir. */
   function recomputeAccess(s: GroupState | null = state) {
     access = hasFolder ? checkAccess({ state: gerente ? null : s, pcId: deps.pcId, waNumber, companyNumber }) : { ok: true };
+    // Gerente com pasta cujo número da empresa ainda não é conhecido (nem em cache, nem lido): bot parado até saber.
+    if (access.ok && gerente && hasFolder && companyNumber === null && !companyRead) {
+      access = { ok: false, reason: 'aguardando_aprovacao', message: 'Conectando ao grupo… aguarde alguns segundos.' };
+    }
     status.access = access;
     status.companyNumber = companyNumber;
   }
@@ -272,7 +282,29 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   function snapshotSynced() {
     for (const [id, l] of Object.entries(state!.leads)) if (!dirtyLeads.has(id)) snap.set(id, leadHash(l));
   }
-  const ensureState = async () => { if (!state) state = await loadLocal(); return state; };
+  const ensureState = async () => {
+    if (!state) {
+      state = await loadLocal();
+      // Último número da empresa conhecido: vale mesmo com a pasta fora do ar na abertura.
+      const cached = (await d.kv.get('company'))?.value as { number?: unknown } | undefined;
+      if (typeof cached?.number === 'string' && cached.number) { companyNumber = cached.number; companyCached = cached.number; }
+    }
+    return state;
+  };
+
+  /** Lê o número da empresa na pasta e guarda uma cópia local. */
+  async function loadCompany(f: FolderLike) {
+    companyNumber = await readCompanyNumber(f);
+    companyRead = true;
+    await cacheCompany();
+  }
+  async function cacheCompany() {
+    if (companyNumber && companyCached !== companyNumber) {
+      await d.kv.put({ key: 'company', value: { number: companyNumber } });
+      companyCached = companyNumber;
+    }
+  }
+  const digits = (n: string) => n.replace(/\D/g, '');
 
   async function mirrorMeta(s: GroupState) {
     const { leads: _leads, ...meta } = s;
@@ -308,6 +340,8 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       const at = Date.parse(String(p.at));
       const online = p.online === true && Number.isFinite(at) && now - at <= limit;
       if (p.role === 'gerente' && pcId !== deps.pcId && online) managerOnline = true;
+      // PC com WhatsApp de outro número não recebe leads.
+      if (companyNumber && typeof p.waNumber === 'string' && digits(p.waNumber) !== digits(companyNumber)) continue;
       if (typeof p.sellerId === 'string' && !bySeller[p.sellerId]?.online) bySeller[p.sellerId] = { online, absent: p.absent === true };
     }
     return { bySeller, managerOnline };
@@ -455,7 +489,9 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
         await mirrorMeta(state);
       }
       // PCs novos entram sozinhos enquanto houver vaga; os que sobram ficam pendentes.
-      const joins = await readJoins(f, (id) => isPcId(id) && id !== deps.pcId && !base.pcs[id]);
+      // Só entram PCs com o WhatsApp do número da empresa (sem número definido, entram todos).
+      const joins = (await readJoins(f, (id) => isPcId(id) && id !== deps.pcId && !base.pcs[id]))
+        .filter((j) => !companyNumber || digits(j.waNumber) === digits(companyNumber));
       const admitted = admitJoins(base, joins, iso());
       if (admitted !== base) {
         sync.metaDirty = true;
@@ -482,10 +518,10 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     await ensureState();
     const reached = await withFolder(async (f) => {
       await writeMyPresence(f, true);
-      presences = readOnline(await readPresences(f)).bySeller;
-      companyNumber = await readCompanyNumber(f);
+      await loadCompany(f);
       // Primeiro número visto num grupo sem número da empresa: vira o número da empresa (sem perguntar).
-      if (companyNumber === null && waNumber) { await writeCompanyNumber(f, waNumber); companyNumber = waNumber; }
+      if (companyNumber === null && waNumber && await writeCompanyNumber(f, waNumber)) { companyNumber = waNumber; await cacheCompany(); }
+      presences = readOnline(await readPresences(f)).bySeller;
       recomputeAccess();
       // Número diferente: o gerente não admite PCs nem grava leads até confirmar a troca.
       if (access.ok) await syncFolder(f, true);
@@ -617,9 +653,9 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     await d.kv.put({ key: 'settings', value: { ...((row?.value as object) ?? {}), sellerId: sid } });
   }
 
-  /** Pede entrada no grupo uma vez (com nome, chave e número); de novo só se o número mudar. */
-  async function maybeJoin(f: FolderLike) {
-    if (!waNumber || joinedFor === waNumber) return;
+  /** Pede entrada no grupo uma vez (com nome, chave e número); de novo só se o número mudar. PC removido só volta por requestRejoin. */
+  async function maybeJoin(f: FolderLike, remote: GroupState | null) {
+    if (!waNumber || joinedFor === waNumber || remote?.removed?.[deps.pcId]) return;
     const who = await deps.identity?.();
     if (!who?.name) return;
     await requestJoin(f, { pcId: deps.pcId, name: who.name, machineKey: who.machineKey, waNumber });
@@ -632,9 +668,9 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     let changed = false;
     await withFolder(async (f) => {
       await writeMyPresence(f, true);
-      companyNumber = await readCompanyNumber(f);
-      await maybeJoin(f);
+      await loadCompany(f);
       const remote = await readGroup(f);
+      await maybeJoin(f, remote);
       if (remote) await learnSeller(remote);
       recomputeAccess(remote ?? state);
       status.managerOnline = readOnline(await readPresences(f)).managerOnline;
@@ -643,8 +679,9 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
         if (remote) changed = await adopt(remote);
       } else if (remote) {
         // Sem vaga ou com outro número: só o necessário para saber quando liberar; nenhum lead é lido.
+        const prev = state;
         state = { ...remote, leads: {} };
-        changed = true;
+        changed = !prev || prev.rev !== remote.rev || JSON.stringify([prev.pcs, prev.removed]) !== JSON.stringify([remote.pcs, remote.removed]) || Object.keys(prev.leads).length > 0;
       }
     });
     recomputeAccess();
@@ -697,7 +734,16 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     confirmCompanyNumber: () => guarded(async () => {
       if (!gerente || !waNumber) return;
       const n = waNumber;
-      if (await withFolder((f) => writeCompanyNumber(f, n))) companyNumber = n;
+      let saved = false;
+      await withFolder(async (f) => { saved = await writeCompanyNumber(f, n); });
+      if (saved) { companyNumber = n; companyRead = true; await cacheCompany(); }
+    }).then(() => tick()),
+    requestRejoin: () => guarded(async () => {
+      if (gerente || !waNumber) return;
+      const who = await deps.identity?.();
+      if (!who?.name) return;
+      const n = waNumber;
+      await withFolder((f) => requestJoin(f, { pcId: deps.pcId, name: who.name, machineKey: who.machineKey, waNumber: n, rejoin: true }));
     }).then(() => tick()),
     tick,
   };
