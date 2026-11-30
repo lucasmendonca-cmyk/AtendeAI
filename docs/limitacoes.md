@@ -35,7 +35,7 @@
 | Verificação | Resultado |
 |---|---|
 | `npm run typecheck` | sem erros |
-| `npx vitest run` | 53 arquivos, 502 testes, todos passando (duas rodadas seguidas) |
+| `npx vitest run` | 53 arquivos, 506 testes, todos passando (duas rodadas seguidas) |
 | `npm run build` (loja) | sem erros; manifest sem `key`; sem `eval` no código gerado |
 | `npm run zip` | `release/AtendeAI-v1.0.0.zip` criado (15 arquivos, sem `.pem`) |
 | Capturas da loja | painel (com tela simulada do WhatsApp Web), construtor, dashboard e vendedores geradas com dados fictícios, no Chrome, renderizando os componentes reais com o menu lateral |

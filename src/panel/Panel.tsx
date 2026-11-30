@@ -32,7 +32,7 @@ export const FOLLOWUP_TICK_MS = 60_000;
 import { useWa } from './useWa';
 import { BotLead, Transfer } from './LeadTools';
 import { loadPanelOpen, postLayout, savePanelOpen } from './layout';
-import { Rail, SECTIONS, type Section } from './Rail';
+import { Rail, SECTIONS, type RailAlert, type Section } from './Rail';
 import { TopBar } from './TopBar';
 import { Notes } from './Notes';
 
@@ -68,17 +68,38 @@ export interface PanelSync {
 
 export const NOT_REGISTERED = 'Este computador ainda não foi cadastrado pelo gerente.';
 
-function SyncBar({ role, status, result, onReconnect, onDismiss }: {
-  role: Role | null; status: SyncStatus | null; result: SyncResult | null; onReconnect: () => void; onDismiss: () => void;
-}) {
-  if (!status) return null;
+function folderText(status: SyncStatus): string {
   const pend = status.pendingLocal > 0 ? ` (${status.pendingLocal} pendente${status.pendingLocal > 1 ? 's' : ''})` : '';
-  const text = {
+  return {
     ok: 'Pasta de trabalho conectada.',
     sem_pasta: 'Sem pasta de trabalho: tudo fica só neste computador.',
     offline: `Pasta de trabalho fora do alcance. As alterações ficam guardadas aqui e são enviadas quando ela voltar${pend}.`,
     sem_permissao: `O navegador precisa de nova permissão para a pasta de trabalho${pend}.`,
   }[status.folder];
+}
+const MANAGER_OFFLINE = 'Gerente offline — bot pausado. Contatos novos aparecem como “sem responsável”.';
+const ABSENT = 'Você está ausente: não recebe contatos novos.';
+
+/** Avisos que aparecem dentro da gaveta e precisam de um marcador na faixa quando ela está recolhida. */
+export function panelAlert(i: {
+  role: Role | null; license: LicStatus | null; sync: SyncView | null; absent: boolean;
+}): RailAlert | null {
+  const msgs: string[] = [];
+  let danger = false;
+  if (i.license?.blocked) { danger = true; msgs.push(i.license.message); } else if (i.license?.alert) msgs.push(i.license.message);
+  const st = i.sync?.status;
+  if (st && (st.folder === 'offline' || st.folder === 'sem_permissao')) msgs.push(folderText(st));
+  if (st && i.role === 'vendedor' && st.folder === 'ok' && !st.managerOnline) msgs.push(MANAGER_OFFLINE);
+  if (i.sync?.result && !i.sync.result.ok) msgs.push(i.sync.result.message);
+  if (i.absent) msgs.push(ABSENT);
+  return msgs.length ? { level: danger ? 'danger' : 'warn', messages: msgs } : null;
+}
+
+function SyncBar({ role, status, result, onReconnect, onDismiss }: {
+  role: Role | null; status: SyncStatus | null; result: SyncResult | null; onReconnect: () => void; onDismiss: () => void;
+}) {
+  if (!status) return null;
+  const text = folderText(status);
   return (
     <div role="status" className="space-y-1 border-b border-gray-200 px-3 py-1 text-xs text-gray-600">
       <div className="flex items-center gap-2">
@@ -86,7 +107,7 @@ function SyncBar({ role, status, result, onReconnect, onDismiss }: {
         {status.folder === 'sem_permissao' && <Button variant="ghost" onClick={onReconnect}>Reconectar pasta</Button>}
       </div>
       {role === 'vendedor' && status.folder === 'ok' && !status.managerOnline && (
-        <p className="font-semibold text-amber-700">Gerente offline — bot pausado. Contatos novos aparecem como “sem responsável”.</p>
+        <p className="font-semibold text-amber-700">{MANAGER_OFFLINE}</p>
       )}
       {result && !result.ok && (
         <p className="flex items-center gap-2 text-red-700">
@@ -394,7 +415,7 @@ export function Panel({ sync }: { sync: PanelSync }) {
           </form>
         )}
         {role === 'vendedor' && me?.absent && (
-          <p className="border-b border-gray-200 px-3 py-1 text-xs font-semibold text-amber-700">Você está ausente: não recebe contatos novos.</p>
+          <p className="border-b border-gray-200 px-3 py-1 text-xs font-semibold text-amber-700">{ABSENT}</p>
         )}
         {sync.client && (
           <SyncBar role={role} status={view.status} result={view.result} onDismiss={sync.dismissResult}
@@ -460,7 +481,9 @@ export function Panel({ sync }: { sync: PanelSync }) {
         </main>
         <footer className="border-t border-gray-200 px-3 py-1 text-center text-xs text-gray-500">AtendeAI v{version()} · por Lucas Mendonça</footer>
       </div>
-      <Rail active={section} onPick={(s) => pick(section === s ? null : s)} badges={{ sugestoes: sugCount }} />
+      <Rail active={section} onPick={(s) => pick(section === s ? null : s)} badges={{ sugestoes: sugCount }}
+        alert={panelAlert({ role, license: status, sync: sync.client ? view : null, absent: role === 'vendedor' && !!me?.absent })}
+        onAlert={() => pick(section ?? 'lead')} />
     </div>
   );
 }

@@ -16,7 +16,8 @@ vi.mock('../../src/panel/useWa', () => {
   return { useWa: () => wa };
 });
 vi.mock('../../src/license/hwid', () => ({ collectHwRaw: async () => 'hw' }));
-vi.mock('../../src/license/status', () => ({ computeStatus: () => new Promise(() => {}) }));
+const lic = vi.hoisted(() => ({ next: null as unknown }));
+vi.mock('../../src/license/status', () => ({ computeStatus: () => (lic.next ? Promise.resolve(lic.next) : new Promise(() => {})) }));
 
 import { NOT_REGISTERED, Panel, type PanelSync, type SyncView } from '../../src/panel/Panel';
 import { db } from '../../src/crm/db';
@@ -38,7 +39,7 @@ beforeEach(async () => {
     runtime: { getManifest: () => ({ version: '1.0.0' }), sendMessage: vi.fn(async () => ({ ok: true })) },
   };
 });
-afterEach(() => { cleanup(); lockAi(); });
+afterEach(() => { cleanup(); lockAi(); lic.next = null; });
 
 describe('Panel', () => {
   test('gerente com IA configurada: Desbloquear IA com PIN errado avisa; PIN certo some o campo', async () => {
@@ -214,5 +215,46 @@ describe('Panel', () => {
     expect(screen.getByText(access.message)).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Pedir para entrar de novo' }));
     expect(client.requestRejoin).toHaveBeenCalledTimes(1);
+  });
+
+  describe('aviso na faixa com a gaveta recolhida', () => {
+    const ALERT = 'Seu teste grátis termina em 2 dia(s). Fale com o Lucas para continuar.';
+    test('licença vencendo em até 3 dias mostra o marcador; clicar abre a gaveta com o aviso', async () => {
+      await db.kv.put({ key: 'ui', value: { panelOpen: false } });
+      lic.next = { state: 'teste', expires: '2026-12-02', daysLeft: 2, alert: true, blocked: false, message: ALERT, lastSeen: '2026-11-30' };
+      render(<Panel sync={sync()} />);
+      const rail = screen.getByRole('toolbar', { name: 'Ações do AtendeAI' });
+      await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Lead' })).toBeNull());
+      const marker = await within(rail).findByRole('button', { name: `Aviso: ${ALERT}` });
+      expect(marker.getAttribute('title')).toBe(ALERT);
+      expect(marker.getAttribute('data-level')).toBe('warn');
+      // A faixa amarela fica dentro da gaveta recolhida: não está visível.
+      expect(screen.queryByRole('alert')).toBeNull();
+      await userEvent.click(marker);
+      expect(screen.getByRole('region', { name: 'Lead' })).toBeTruthy();
+      expect(screen.getAllByRole('alert').map((a) => a.textContent)).toContain(ALERT);
+    });
+    test('sem aviso, nenhum marcador', async () => {
+      render(<Panel sync={sync()} />);
+      await new Promise((r) => setTimeout(r, 30));
+      expect(within(screen.getByRole('toolbar', { name: 'Ações do AtendeAI' })).queryByRole('button', { name: /^Aviso/ })).toBeNull();
+    });
+    test('aviso da pasta de trabalho mostra o marcador', async () => {
+      await db.kv.put({ key: 'ui', value: { panelOpen: false } });
+      const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn(), applyOp: vi.fn() };
+      render(<Panel sync={sync({ client, role: 'gerente' }, view({ status: { folder: 'sem_permissao', managerOnline: true, pendingLocal: 0, lastSyncAt: null } }))} />);
+      const marker = await within(screen.getByRole('toolbar', { name: 'Ações do AtendeAI' })).findByRole('button', { name: /^Aviso: O navegador precisa de nova permissão/ });
+      await userEvent.click(marker);
+      expect(screen.getByRole('button', { name: 'Reconectar pasta' })).toBeTruthy();
+    });
+    test('vendedor ausente e gerente offline também marcam', async () => {
+      const client = { start() {}, stop() {}, request: vi.fn(), distribute: vi.fn(), tick: vi.fn(), setWaNumber: vi.fn(), confirmCompanyNumber: vi.fn(), requestRejoin: vi.fn(), applyOp: vi.fn() };
+      const st = emptyGroup();
+      st.sellers = [{ id: 's1', name: 'Ana', color: '#111111', pcId: 'pc', absent: true, perms: { transferir: false, moverFunil: true, pegarFila: true, verOutros: false, etiquetas: false, importarCsv: false, dashProprio: true, dashGeral: false, distribuir: false } }];
+      render(<Panel sync={sync({ client, sellerId: 's1' }, view({ state: st, status: { folder: 'ok', managerOnline: false, pendingLocal: 0, lastSyncAt: null } }))} />);
+      const marker = await within(screen.getByRole('toolbar', { name: 'Ações do AtendeAI' })).findByRole('button', { name: /^Aviso: / });
+      expect(marker.getAttribute('aria-label')).toContain('Gerente offline');
+      expect(marker.getAttribute('aria-label')).toContain('Você está ausente');
+    });
   });
 });
