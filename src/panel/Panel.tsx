@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { db } from '../crm/db';
 import { listLeads, listQuickReplies } from '../crm/repo';
 import { collectHwRaw } from '../license/hwid';
@@ -14,6 +14,7 @@ import { ChatList } from './ChatList';
 import { LeadCard } from './LeadCard';
 import { BlockedScreen, LicenseBanner } from './LicenseBanner';
 import { QuickReplies } from './QuickReplies';
+import { startBot } from './bot';
 import { useWa } from './useWa';
 
 type Tab = 'conversas' | 'contato' | 'respostas';
@@ -60,6 +61,9 @@ export function Panel() {
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activeLead, setActiveLead] = useState<Lead | null>(null);
 
+  const statusRef = useRef<LicStatus | null>(null);
+  statusRef.current = status;
+
   const reloadLeads = useCallback(() => { void listLeads().then(setLeads); }, []);
   const reloadReplies = useCallback(() => { void listQuickReplies().then(setReplies); }, []);
 
@@ -91,6 +95,16 @@ export function Panel() {
     });
     void wa.send({ t: 'wa:listChats' });
     return () => { off(); clearTimeout(timer); };
+  }, [wa]);
+
+  // Bot: só no PC do gerente.
+  useEffect(() => {
+    let alive = true;
+    let stop: (() => void) | undefined;
+    void chrome.storage.local.get('role').then(({ role }) => {
+      if (alive && role === 'gerente') stop = startBot(wa, () => !statusRef.current || statusRef.current.blocked);
+    });
+    return () => { alive = false; stop?.(); };
   }, [wa]);
 
   // O WhatsApp Web não avisa quando a conversa muda; consultamos de tempos em tempos.

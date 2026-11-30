@@ -1,0 +1,234 @@
+import type { db as appDb } from '../crm/db';
+import { addTag, ensureLead, setStage } from '../crm/repo';
+import { isWithinHours, nextOpeningDate, shouldBotStart } from '../crm/ownership';
+import { isIndividualChat } from '../shared/ids';
+import { logger } from '../shared/logger';
+import type { InboundMsg, WaCommandInput, WaResult } from '../shared/messages';
+import type { LeadEvent, Settings } from '../shared/types';
+import { resumeAfterAi, startSession, step, type Effect, type Session, type StepResult } from './engine';
+import type { Flow } from './schema';
+
+/** O que o runner usa da ponte com o WhatsApp (o cliente `useWa` do painel serve). */
+export interface RunnerBridge { send(cmd: WaCommandInput): Promise<WaResult> }
+
+export interface RunnerDeps {
+  bridge: RunnerBridge;
+  /** Mesma instância usada por `crm/repo` (etiquetas, etapas e contatos passam por lá). */
+  db: typeof appDb;
+  getSettings(): Promise<Settings>;
+  getFlow(): Promise<Flow | null>;
+  distribute(leadId: string, reason: string): Promise<void>;
+  now(): Date;
+  delay(ms: number): Promise<void>;
+  random(): number;
+  ai(prompt: string, input: string): Promise<string>;
+}
+
+export interface Runner {
+  onMessage(m: InboundMsg): Promise<void>;
+  onOutgoing(e: { chatId: string; msgId: string; fromBot: boolean }): Promise<void>;
+}
+
+/** Sessão gravada: a do motor + ids das últimas mensagens já tratadas (reentrega após recarregar). */
+type StoredSession = Session & { handled: string[] };
+const HANDLED_MAX = 20;
+
+const firstInboundKey = (chatId: string) => `firstIn:${chatId}`;
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+export function createRunner(deps: RunnerDeps): Runner {
+  const { db } = deps;
+  const queues = new Map<string, Promise<void>>();
+  /** Conversa em processamento: mensagens que chegam agora não avançam o fluxo. */
+  const busy = new Set<string>();
+  /** Um humano escreveu nesta conversa: o bot para de enviar na hora. */
+  const humanTook = new Set<string>();
+
+  function enqueue(chatId: string, job: () => Promise<void>): Promise<void> {
+    const p = (queues.get(chatId) ?? Promise.resolve())
+      .then(job)
+      .catch((e) => logger.error('Falha no bot', { error: errText(e) }));
+    queues.set(chatId, p);
+    void p.then(() => { if (queues.get(chatId) === p) queues.delete(chatId); });
+    return p;
+  }
+
+  const iso = () => deps.now().toISOString();
+
+  async function touchInbound(chatId: string, name: string): Promise<void> {
+    const lead = await ensureLead(chatId, name);
+    const at = iso();
+    await db.leads.update(chatId, { lastInboundAt: at });
+    if (lead.firstResponseMs === null && !(await db.kv.get(firstInboundKey(chatId)))) {
+      await db.kv.put({ key: firstInboundKey(chatId), value: at });
+    }
+  }
+
+  async function touchOutbound(chatId: string): Promise<void> {
+    const lead = await db.leads.get(chatId);
+    if (!lead) return;
+    const now = deps.now();
+    const patch: { lastOutboundAt: string; firstResponseMs?: number } = { lastOutboundAt: now.toISOString() };
+    if (lead.firstResponseMs === null) {
+      const first = (await db.kv.get(firstInboundKey(chatId)))?.value;
+      if (typeof first === 'string') {
+        patch.firstResponseMs = Math.max(0, now.getTime() - Date.parse(first));
+        await db.kv.delete(firstInboundKey(chatId));
+      }
+    }
+    await db.leads.update(chatId, patch);
+  }
+
+  async function addEvent(chatId: string, ev: Omit<LeadEvent, 'at'>): Promise<void> {
+    await db.transaction('rw', db.leads, async () => {
+      const l = await db.leads.get(chatId);
+      if (!l) return;
+      await db.leads.put({ ...l, botActive: false, history: [...l.history, { at: iso(), ...ev }] });
+    });
+  }
+
+  const typing = (chatId: string, on: boolean) => {
+    // A página não responde a wa:typing; não esperamos.
+    deps.bridge.send({ t: 'wa:typing', chatId, on }).catch(() => {});
+  };
+
+  /** Envia uma vez por chave. Devolve false se não enviou (falha ou humano assumiu). */
+  async function sendOnce(chatId: string, key: string, text: string): Promise<boolean> {
+    if (!text.trim() || humanTook.has(chatId)) return false;
+    if (await db.sentKeys.get(key)) return true;
+    await db.sentKeys.put({ key, at: iso() });
+    typing(chatId, true);
+    await deps.delay(1500 + deps.random() * 2500);
+    if (humanTook.has(chatId)) {
+      typing(chatId, false);
+      await db.sentKeys.delete(key);
+      return false;
+    }
+    let r: { ok: boolean; error?: string };
+    try { r = await deps.bridge.send({ t: 'wa:send', chatId, text }); } catch (e) { r = { ok: false, error: errText(e) }; }
+    typing(chatId, false);
+    if (!r.ok) {
+      await db.sentKeys.delete(key);
+      logger.error('Falha ao enviar mensagem do bot', { error: r.error ?? 'erro' });
+      return false;
+    }
+    await touchOutbound(chatId);
+    return true;
+  }
+
+  const saveSession = (s: StoredSession) => db.botSessions.put(s as unknown as Parameters<typeof db.botSessions.put>[0]);
+
+  async function transfer(chatId: string, reason: string, blockId: string): Promise<void> {
+    await addEvent(chatId, { type: 'bot_transferiu', reason, blockId });
+    await setStage(chatId, 'atendimento');
+    await deps.distribute(chatId, reason);
+  }
+
+  async function conclude(chatId: string): Promise<void> {
+    await db.leads.update(chatId, { botActive: false });
+    await setStage(chatId, 'concluido');
+  }
+
+  /** Aplica os efeitos em ordem. `counts` numera os envios por bloco (chave de idempotência). */
+  async function apply(flow: Flow, s: StoredSession, effects: Effect[], msg: InboundMsg, counts: Map<string, number>): Promise<StoredSession> {
+    const chatId = s.leadId;
+    let session = s;
+    const keyFor = (blockId: string) => {
+      const n = counts.get(blockId) ?? 0;
+      counts.set(blockId, n + 1);
+      return `${msg.id}:${blockId}:${n}`;
+    };
+    for (const e of effects) {
+      if (humanTook.has(chatId)) return session;
+      switch (e.kind) {
+        case 'send': await sendOnce(chatId, keyFor(e.blockId), e.text); break;
+        case 'tag': await addTag(chatId, e.value); break;
+        case 'stage': await setStage(chatId, e.value); break;
+        case 'field': session = { ...session, vars: { ...session.vars, [e.field]: e.value } }; break;
+        case 'transfer': await transfer(chatId, e.reason, e.blockId); break;
+        case 'conclude': await conclude(chatId); break;
+        case 'ai': {
+          const text = (await deps.ai(e.prompt, msg.body)).trim();
+          if (humanTook.has(chatId)) return session;
+          if (text) {
+            const r = resumeAfterAi(flow, session, e.blockId, text);
+            session = { ...r.session, handled: session.handled };
+            await saveSession(session);
+            session = await apply(flow, session, r.effects, msg, counts);
+          } else {
+            session = { ...session, at: null, done: true };
+            await saveSession(session);
+            if (flow.fallback.then === 'concluir') await conclude(chatId);
+            else await transfer(chatId, 'Não entendeu (fallback)', e.blockId);
+          }
+          break;
+        }
+      }
+    }
+    return session;
+  }
+
+  async function runStep(flow: Flow, r: StepResult, msg: InboundMsg, prevHandled: string[]): Promise<void> {
+    let session: StoredSession = { ...r.session, handled: [...prevHandled, msg.id].slice(-HANDLED_MAX) };
+    await saveSession(session);
+    session = await apply(flow, session, r.effects, msg, new Map());
+    await saveSession(session);
+  }
+
+  async function sendAway(msg: InboundMsg, settings: Settings, now: Date): Promise<void> {
+    const key = `away:${msg.chatId}:${nextOpeningDate(settings.hours, now)}`;
+    if (!settings.awayMessage.trim() || (await db.kv.get(key))) return;
+    await db.kv.put({ key, value: now.toISOString() });
+    if (!(await sendOnce(msg.chatId, `${msg.id}:away:0`, settings.awayMessage))) await db.kv.delete(key);
+  }
+
+  async function handle(msg: InboundMsg): Promise<void> {
+    const chatId = msg.chatId;
+    const settings = await deps.getSettings();
+    const now = deps.now();
+    const lead = (await db.leads.get(chatId)) ?? null;
+    const stored = (await db.botSessions.get(chatId)) as StoredSession | undefined;
+    if (stored?.handled?.includes(msg.id)) return; // reentregue (painel recarregado)
+    const active = !!stored && !stored.done;
+    const start = shouldBotStart({ lead, msg, settings, now, hasActiveSession: active });
+    await touchInbound(chatId, msg.senderName);
+    if (!settings.botEnabled || lead?.noAutomation || (!start && !active)) return;
+    const flow = await deps.getFlow();
+    if (!flow) return;
+    if (start) {
+      if (!isWithinHours(settings.hours, now)) return sendAway(msg, settings, now);
+      await db.leads.update(chatId, { botActive: true });
+      return runStep(flow, startSession(flow, chatId, { nome: msg.senderName }), msg, []);
+    }
+    return runStep(flow, step(flow, stored!, msg.body), msg, stored!.handled ?? []);
+  }
+
+  async function humanReplied(chatId: string): Promise<void> {
+    humanTook.delete(chatId);
+    const s = await db.botSessions.get(chatId);
+    if (!s || (s as unknown as Session).done) return;
+    await db.botSessions.put({ ...s, done: true, at: null });
+    await addEvent(chatId, { type: 'bot_saiu' });
+  }
+
+  return {
+    onMessage(msg) {
+      if (msg.fromMe || msg.isGroup || msg.isStatus || !isIndividualChat(msg.chatId)) return Promise.resolve();
+      const chatId = msg.chatId;
+      // Rajada: enquanto o passo está sendo processado, as outras mensagens só atualizam o contato.
+      if (busy.has(chatId)) return enqueue(chatId, () => touchInbound(chatId, msg.senderName));
+      busy.add(chatId);
+      return enqueue(chatId, async () => {
+        try { await handle(msg); } finally { busy.delete(chatId); }
+      });
+    },
+    onOutgoing(e) {
+      if (!isIndividualChat(e.chatId)) return Promise.resolve();
+      if (!e.fromBot) humanTook.add(e.chatId);
+      return enqueue(e.chatId, async () => {
+        await touchOutbound(e.chatId);
+        if (!e.fromBot) await humanReplied(e.chatId);
+      });
+    },
+  };
+}
