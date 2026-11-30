@@ -3,11 +3,35 @@ import { computeStatus, type LicStatus } from '../../license/status';
 import { collectHwRaw } from '../../license/hwid';
 import { Button } from '../../ui/components/Button';
 import { CodeField, Contacts, openWhatsapp, useMachineKey } from '../support';
+import { licenseText } from './Vendedores';
+import { useGroup } from '../useGroup';
+
+/** Gerente: licença de cada computador do grupo (os vendedores gravam só vencimento e situação na pasta). */
+function GroupLicenses() {
+  const { view } = useGroup();
+  if (!view.state) return null;
+  const sellerOf = (id: string) => view.state!.sellers.find((x) => x.id === view.state!.pcs[id].sellerId);
+  return (
+    <section aria-label="Licenças do grupo" className="space-y-1">
+      <h2 className="text-sm font-medium">Licenças do grupo</h2>
+      <ul className="space-y-1 text-sm">
+        {Object.entries(view.state.pcs).filter(([, p]) => p.approved).map(([id, p]) => (
+          <li key={id} className="flex justify-between gap-2 rounded-md bg-gray-100 p-2">
+            <span>{sellerOf(id)?.name ?? (p.role === 'gerente' ? 'Gerente' : view.pcNames[id] ?? `PC …${id.slice(-4)}`)}</span>
+            <span className="text-gray-600">{licenseText(view.licenses[id])}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
 
 export function Licenca() {
   const machineKey = useMachineKey();
   const [status, setStatus] = useState<LicStatus | null>(null);
   const [copied, setCopied] = useState(false);
+  const [role, setRole] = useState<string | null>(null);
+  useEffect(() => { chrome.storage.local.get('role').then((r) => setRole((r.role as string | undefined) ?? null)).catch(() => {}); }, []);
 
   const load = useCallback(async () => {
     const s = await chrome.storage.local.get(['license', 'trialStart', 'lastSeen']);
@@ -42,6 +66,7 @@ export function Licenca() {
       <section>
         <CodeField onActivated={() => { load().catch(() => {}); }} />
       </section>
+      {role === 'gerente' && <GroupLicenses />}
       <Contacts kind="renovar" machineKey={machineKey} />
     </main>
   );

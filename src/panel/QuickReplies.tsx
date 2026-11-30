@@ -4,7 +4,10 @@ import type { QuickReply } from '../shared/types';
 import { Button } from '../ui/components/Button';
 import { Empty } from '../ui/components/Empty';
 import { Modal } from '../ui/components/Modal';
+import type { Seller } from '../shared/types';
+import type { FolderLike } from '../sync/folder';
 import { QuickReplyEditor } from './QuickReplyEditor';
+import { SuggestModal } from './Suggestions';
 import { expandShortcut, sendReply } from './sendReply';
 import type { WaClient } from './useWa';
 
@@ -15,11 +18,14 @@ interface Props {
   chatId: string | null;
   list: QuickReply[];
   onChanged: () => void;
+  /** Gerente com pasta: habilita "Sugerir" nas respostas. */
+  suggest?: { sellers: Seller[]; folder: () => Promise<FolderLike | null> };
 }
 
-export function QuickReplies({ wa, chatId, list, onChanged }: Props) {
+export function QuickReplies({ wa, chatId, list, onChanged, suggest }: Props) {
   const [input, setInput] = useState('');
   const [editing, setEditing] = useState<QuickReply | 'new' | null>(null);
+  const [suggesting, setSuggesting] = useState<QuickReply | null>(null);
   const [msg, setMsg] = useState('');
   const [sending, setSending] = useState(false);
 
@@ -60,6 +66,7 @@ export function QuickReplies({ wa, chatId, list, onChanged }: Props) {
                 <span className="flex gap-1">
                   <Button onClick={() => void run(q)} disabled={!chatId || sending}>Enviar</Button>
                   <Button variant="ghost" onClick={() => setEditing(q)}>Editar</Button>
+                  {suggest && <Button variant="ghost" aria-label={`Sugerir ${q.shortcut}`} onClick={() => setSuggesting(q)}>Sugerir</Button>}
                   <Button variant="danger" aria-label={`Excluir ${q.shortcut}`} onClick={async () => { await deleteQuickReply(q.id); onChanged(); }}>Excluir</Button>
                 </span>
               </div>
@@ -70,6 +77,7 @@ export function QuickReplies({ wa, chatId, list, onChanged }: Props) {
         </ul>
       )}
       <Button variant="ghost" onClick={() => setEditing('new')}>Nova resposta</Button>
+      {suggest && suggesting && <SuggestModal reply={suggesting} sellers={suggest.sellers} folder={suggest.folder} onClose={() => setSuggesting(null)} />}
       {editing && (
         <Modal title={editing === 'new' ? 'Nova resposta rápida' : 'Editar resposta rápida'} onClose={() => setEditing(null)}>
           <QuickReplyEditor

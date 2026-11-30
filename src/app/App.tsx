@@ -1,14 +1,25 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { AppPage } from '../shared/messages';
+import { Distribuicao } from './pages/Distribuicao';
 import { Fluxos } from './pages/Fluxos';
 import { Licenca } from './pages/Licenca';
 import { Onboarding } from './pages/Onboarding';
+import { Vendedores } from './pages/Vendedores';
 
-export const APP_PAGES: AppPage[] = ['inicio', 'licenca', 'fluxos', 'dashboard', 'vendedores', 'config', 'backup', 'followup'];
+export const APP_PAGES: AppPage[] = ['inicio', 'licenca', 'fluxos', 'dashboard', 'vendedores', 'distribuicao', 'config', 'backup', 'followup'];
 
 export function pageFromHash(hash: string): AppPage {
   const p = hash.replace(/^#\/?/, '') as AppPage;
   return APP_PAGES.includes(p) ? p : 'inicio';
+}
+
+/** Só o gerente chega a estas páginas: a decisão vem do papel guardado neste PC. */
+function GerenteOnly({ children }: { children: ReactNode }) {
+  const [role, setRole] = useState<string | null | undefined>(undefined);
+  useEffect(() => { chrome.storage.local.get('role').then((s) => setRole((s.role as string | undefined) ?? null)); }, []);
+  if (role === undefined) return null;
+  if (role !== 'gerente') return <main role="alert" className="p-6 text-center text-sm text-gray-600">Esta página é só para o gerente.</main>;
+  return <>{children}</>;
 }
 
 export function App() {
@@ -21,5 +32,7 @@ export function App() {
   if (page === 'inicio') return <Onboarding />;
   if (page === 'licenca') return <Licenca />;
   if (page === 'fluxos') return <Fluxos />;
+  if (page === 'vendedores') return <GerenteOnly><Vendedores /></GerenteOnly>;
+  if (page === 'distribuicao') return <GerenteOnly><Distribuicao /></GerenteOnly>;
   return <main className="p-6 text-center text-sm text-gray-500">Em breve</main>;
 }

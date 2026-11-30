@@ -1,6 +1,6 @@
 export type AppPage =
   | 'inicio' | 'licenca' | 'fluxos' | 'dashboard'
-  | 'vendedores' | 'config' | 'backup' | 'followup';
+  | 'vendedores' | 'distribuicao' | 'config' | 'backup' | 'followup';
 
 export interface InboundMsg {
   id: string;

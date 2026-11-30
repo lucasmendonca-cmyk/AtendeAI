@@ -88,6 +88,14 @@ export async function appendRequest(
   return item;
 }
 
+/** Licença deste PC para o gerente enxergar: só vencimento e situação, nunca o código. */
+export interface PcLicense { expires: string | null; state: string }
+export const writePcLicense = (f: FolderLike, pcId: string, l: PcLicense) => writeJson(f, PATHS.licencaPc(pcId), { expires: l.expires, state: l.state });
+export async function readPcLicense(f: FolderLike, pcId: string): Promise<PcLicense | null> {
+  const l = await readJson<Partial<PcLicense>>(f, PATHS.licencaPc(pcId));
+  return l && typeof l.state === 'string' ? { expires: typeof l.expires === 'string' ? l.expires : null, state: l.state } : null;
+}
+
 export const writePresence = (f: FolderLike, pcId: string, p: Presence) => writeJson(f, PATHS.presenca(pcId), p);
 
 export async function readPresences(f: FolderLike): Promise<Record<string, Presence>> {

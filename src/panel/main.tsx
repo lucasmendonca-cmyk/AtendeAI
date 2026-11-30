@@ -7,7 +7,7 @@ import { logger } from '../shared/logger';
 import type { Role, Settings } from '../shared/types';
 import { createSyncClient, FolderPermissionError, syncInterval } from '../sync/client';
 import { fsFolder, getSavedFolder, type FolderLike } from '../sync/folder';
-import { Panel, type PanelSync, type SyncView } from './Panel';
+import { Panel, readLicense, type PanelSync, type SyncView } from './Panel';
 
 
 /** A cada tique adota a última pasta salva (o seletor e o pedido de permissão só funcionam na página do app). */
@@ -16,6 +16,16 @@ async function savedFolder(): Promise<FolderLike | null> {
   if (!saved) return null;
   if (saved.permission !== 'granted') throw new FolderPermissionError();
   return fsFolder(saved.handle);
+}
+
+/** A licença muda devagar: calcula no máximo a cada 5 minutos (o tique da sincronização é de 3 s). */
+let licCache: { at: number; value: { expires: string | null; state: string } } | null = null;
+async function cachedLicense() {
+  if (!licCache || Date.now() - licCache.at > 5 * 60_000) {
+    const l = await readLicense();
+    licCache = { at: Date.now(), value: { expires: l.expires, state: l.state } };
+  }
+  return licCache.value;
 }
 
 async function startSync(): Promise<PanelSync> {
@@ -32,6 +42,7 @@ async function startSync(): Promise<PanelSync> {
   const client = role && pcId ? createSyncClient({
     folder: savedFolder, role, pcId, sellerId, intervalMs: syncInterval(settings), now: () => new Date(),
     version: chrome.runtime.getManifest().version,
+    license: cachedLicense,
     identity: async () => {
       const name = ((await chrome.storage.local.get('userName')).userName as string | undefined)?.trim();
       return name ? { name, machineKey: await machineKeyFromRaw(await collectHwRaw()) } : null;
@@ -44,7 +55,7 @@ async function startSync(): Promise<PanelSync> {
   window.addEventListener('pagehide', () => client?.stop());
 
   return {
-    role, pcId, sellerId, client,
+    role, pcId, sellerId, client, folder: savedFolder,
     get: () => view,
     subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
     dismissResult: () => set({ result: null }),

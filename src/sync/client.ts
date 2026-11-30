@@ -8,7 +8,7 @@ import { applyRequests } from './authority';
 import { FolderOfflineError, type FolderLike } from './folder';
 import { admitJoins, checkAccess, readJoins, requestJoin, type Access } from './membership';
 import {
-  PATHS, appendRequest, emptyGroup, readCompanyNumber, readGroup, readPresences, readRequests, withManager, writeCompanyNumber, writeGroup, writePresence,
+  PATHS, appendRequest, emptyGroup, readCompanyNumber, readGroup, readPresences, readRequests, withManager, writeCompanyNumber, writeGroup, writePcLicense, writePresence,
   type GroupState, type PcRequests, type RequestResult, type SharedLead, type SyncRequest,
 } from './protocol';
 
@@ -44,6 +44,8 @@ export interface SyncDeps {
   onResult?(r: SyncResult): void;
   /** Nome e chave deste PC para pedir entrada no grupo (vendedor). Sem isso o pedido não é feito. */
   identity?: () => Promise<{ name: string; machineKey: string } | null>;
+  /** Vencimento e situação da licença deste PC; o vendedor grava em pcs/<pcId>/licenca.json para o gerente ver (nunca o código). */
+  license?: () => Promise<{ expires: string | null; state: string } | null>;
   /** Banco local (padrão: o do app). */
   db?: AtendeAIDb;
   version?: string;
@@ -662,12 +664,25 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     joinedFor = waNumber;
   }
 
+  /** Última licença gravada (só regrava quando muda). */
+  let licenseSent = '';
+  async function publishLicense(f: FolderLike) {
+    let lic: Awaited<ReturnType<NonNullable<SyncDeps['license']>>> = null;
+    try { lic = (await deps.license?.()) ?? null; } catch { return; }
+    if (!lic) return;
+    const key = JSON.stringify([lic.expires, lic.state, iso().slice(0, 13)]); // regrava a cada hora, caso o arquivo some da pasta
+    if (key === licenseSent) return;
+    await writePcLicense(f, deps.pcId, lic);
+    licenseSent = key;
+  }
+
   let emittedOnce = false;
   async function tickVendedor() {
     await ensureState();
     let changed = false;
     await withFolder(async (f) => {
       await writeMyPresence(f, true);
+      await publishLicense(f);
       await loadCompany(f);
       const remote = await readGroup(f);
       await maybeJoin(f, remote);

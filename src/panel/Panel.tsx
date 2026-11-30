@@ -11,6 +11,7 @@ import { sendRuntime, type ChatSummary } from '../shared/messages';
 import type { Lead, QuickReply, Role, Settings } from '../shared/types';
 import type { Access } from '../sync/membership';
 import { markProvisional, type SyncClient, type SyncResult, type SyncStatus } from '../sync/client';
+import type { FolderLike } from '../sync/folder';
 import type { GroupState } from '../sync/protocol';
 import { Button } from '../ui/components/Button';
 import { PALETTE_LABELS, applyPalette, nextPalette, type PaletteName } from '../ui/theme';
@@ -18,6 +19,7 @@ import { ChatList } from './ChatList';
 import { LeadCard, type LeadActions } from './LeadCard';
 import { BlockedScreen, LicenseBanner } from './LicenseBanner';
 import { QuickReplies } from './QuickReplies';
+import { Suggestions } from './Suggestions';
 import { distributeLocal, startBot } from './bot';
 import { useWa } from './useWa';
 
@@ -36,7 +38,7 @@ async function writePalette(palette: PaletteName): Promise<void> {
   await db.kv.put({ key: 'settings', value: { ...((row?.value as object) ?? {}), palette } });
 }
 
-async function readLicense(): Promise<LicStatus> {
+export async function readLicense(): Promise<LicStatus> {
   const got = await chrome.storage.local.get(['license', 'trialStart', 'lastSeen']);
   const status = await computeStatus({
     license: (got.license as string | undefined) ?? null,
@@ -57,6 +59,8 @@ export interface PanelSync {
   pcId: string;
   sellerId: string | null;
   client: SyncClient | null;
+  /** Pasta de trabalho salva (para as sugestões de resposta); ausente = sem pasta. */
+  folder?: () => Promise<FolderLike | null>;
   get(): SyncView;
   subscribe(fn: () => void): () => void;
   /** Some com o aviso do último pedido recusado. */
@@ -300,6 +304,13 @@ export function Panel({ sync }: { sync: PanelSync }) {
         <Button variant="ghost" onClick={() => void togglePalette()} title="Trocar as cores">Cores: {PALETTE_LABELS[palette]}</Button>
       </header>
       {status && <LicenseBanner status={status} />}
+      {role === 'vendedor' && me && sync.client && (
+        <div className="flex items-center justify-between gap-2 border-b border-gray-200 px-3 py-1 text-xs">
+          <span className={me.absent ? 'font-semibold text-amber-700' : 'text-gray-600'}>{me.absent ? 'Você está ausente: não recebe contatos novos.' : 'Você está disponível.'}</span>
+          <Button variant="ghost" aria-pressed={me.absent} onClick={() => { void sync.client?.request({ kind: 'ausente', value: !me.absent }); }}>{me.absent ? 'Voltei' : 'Estou ausente'}</Button>
+        </div>
+      )}
+      {me && sync.folder && <Suggestions folder={sync.folder} sellerId={me.id} pcId={sync.pcId} onAccepted={reloadReplies} />}
       {sync.client && (
         <SyncBar role={role} status={view.status} result={view.result} onDismiss={sync.dismissResult}
           onReconnect={() => void sendRuntime({ t: 'app:open', page: 'config' })} />
@@ -322,7 +333,8 @@ export function Panel({ sync }: { sync: PanelSync }) {
               access={leadAccess(activeLead, role, me)} actions={actions}
               onTake={() => void take(activeChatId, chats.find((c) => c.chatId === activeChatId)?.name ?? '')} />
           : <p className="p-6 text-center text-sm text-gray-500">Abra uma conversa no WhatsApp para ver o contato.</p>)}
-        {tab === 'respostas' && <QuickReplies wa={wa} chatId={activeChatId} list={replies} onChanged={reloadReplies} />}
+        {tab === 'respostas' && <QuickReplies wa={wa} chatId={activeChatId} list={replies} onChanged={reloadReplies}
+          suggest={role === 'gerente' && sync.folder ? { sellers: sellers.filter((x) => x.id !== me?.id), folder: sync.folder } : undefined} />}
       </main>
       <footer className="border-t border-gray-200 px-3 py-1 text-center text-xs text-gray-500">AtendeAI v{version()} · por Lucas Mendonça</footer>
     </div>

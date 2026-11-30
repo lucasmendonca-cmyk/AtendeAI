@@ -18,7 +18,7 @@ export type Access = { ok: true } | { ok: false; reason: AccessReason; message: 
 
 export const last4 = (n: string) => n.replace(/\D/g, '').slice(-4);
 
-const DEFAULT_PERMS: Perms = {
+export const DEFAULT_PERMS: Perms = {
   transferir: false, moverFunil: false, pegarFila: true, verOutros: false, etiquetas: false,
   importarCsv: false, dashProprio: true, dashGeral: false, distribuir: false,
 };
