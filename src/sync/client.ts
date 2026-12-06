@@ -1,7 +1,7 @@
 // Laço de sincronização pela pasta de trabalho: presença, pedidos (vendedor → gerente), estado (gerente → todos) e contingência.
 import { db as appDb, type AtendeAIDb, type OutboxRow } from '../crm/db';
 import { chooseOwner, eligibleMembers } from '../crm/distribution';
-import { entryStage, funnelOf } from '../crm/funnel';
+import { entryStage, funnelOf, hasStage } from '../crm/funnel';
 import { isIndividualChat, newId } from '../shared/ids';
 import { logger } from '../shared/logger';
 import { saveSettings } from '../shared/settings';
@@ -385,6 +385,13 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   async function absorbLocal() {
     const s = await ensureState();
     const changed: Record<string, SharedLead> = {};
+    // Etapa que não existe mais no funil (excluída enquanto o lead era editado aqui): o lead vai para a primeira etapa,
+    // no banco também (senão a mescla com a pasta traria a etapa órfã de volta).
+    const funnel = funnelOf(s);
+    await d.transaction('rw', d.leads, async () => {
+      const orphans = (await d.leads.toArray()).filter((l) => isIndividualChat(l.id) && !hasStage(funnel, l.stage));
+      if (orphans.length) await d.leads.bulkPut(orphans.map((l) => ({ ...l, stage: entryStage(funnel) })));
+    });
     for (const l of await d.leads.toArray()) {
       if (!isIndividualChat(l.id)) continue;
       const sh = toShared(l);

@@ -187,6 +187,19 @@ describe('sync client', () => {
     expect((await readGroup(f))!.rev).toBe(rev);
   });
 
+  test('gerente: lead local numa etapa que não existe no funil entra na primeira etapa (nunca etapa órfã)', async () => {
+    const f = memoryFolder(); await setup(f, { leads: [lead(L1, { stage: 'aguardando', ownerId: 's2' })] });
+    const g = mgr(f);
+    await g.tick();
+    await gerenteDb.leads.update(L1, { stage: 'etapa-apagada', tags: ['vip'] });
+    await g.tick();
+    expect((await readGroup(f))!.leads[L1]).toMatchObject({ stage: 'novo', tags: ['vip'] });
+    expect((await gerenteDb.leads.get(L1))!.stage).toBe('novo');
+    const rev = (await readGroup(f))!.rev;
+    await g.tick();
+    expect((await readGroup(f))!.rev).toBe(rev);
+  });
+
   test('gerente com pasta offline continua distribuindo e grava quando volta', async () => {
     const f = memoryFolder(); await setup(f, { dist: { mode: 'roleta', members: ['s2'] } });
     const g = mgr(f); const v = seller(f, PC2, 's2');
