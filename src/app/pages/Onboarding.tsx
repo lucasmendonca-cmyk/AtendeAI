@@ -67,7 +67,8 @@ export function Onboarding() {
       {step === 'inicio' && (
         <div className="flex flex-col gap-2">
           <Button onClick={trial}>Teste grátis 10 dias</Button>
-          <Button variant="ghost" onClick={() => openWhatsapp('comprar', machineKey)}>Comprar licença</Button>
+          {/* Sem a chave do PC a mensagem iria sem ela e a licença não poderia ser emitida. */}
+          <Button variant="ghost" disabled={!machineKey} onClick={() => openWhatsapp('comprar', machineKey)}>Comprar licença</Button>
           <Button variant="ghost" onClick={() => setStep('codigo')}>Já tenho licença</Button>
           <Contacts kind="comprar" machineKey={machineKey} />
         </div>

@@ -60,7 +60,7 @@ export function Licenca() {
         <section className="space-y-1">
           <p className="text-sm"><span className="font-medium">Situação:</span> {status.message}</p>
           {status.expires && <p className="text-sm"><span className="font-medium">Vencimento:</span> {status.expires}</p>}
-          <Button onClick={() => openWhatsapp('renovar', machineKey)}>Renovar</Button>
+          <Button disabled={!machineKey} onClick={() => openWhatsapp('renovar', machineKey)}>Renovar</Button>
         </section>
       )}
       <section>

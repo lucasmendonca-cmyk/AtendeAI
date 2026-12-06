@@ -51,6 +51,15 @@ describe('Onboarding', () => {
     expect(decodeURIComponent((window.open as any).mock.calls[0][0])).toContain('PC1-');
   });
 
+  test('sem a chave do PC (coleta falhou ou ainda não terminou), Comprar licença fica desativado', async () => {
+    const { machineKeyFromRaw } = await import('../../src/license/core');
+    vi.mocked(machineKeyFromRaw).mockImplementationOnce(() => Promise.reject(new Error('sem hw')));
+    render(<Onboarding />);
+    const btn = await screen.findByRole('button', { name: 'Comprar licença' });
+    await new Promise((r) => setTimeout(r, 20));
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+  });
+
   test('código inválido mostra o erro e não é salvo; válido é salvo e segue', async () => {
     const user = userEvent.setup();
     render(<Onboarding />);

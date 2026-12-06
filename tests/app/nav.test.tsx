@@ -86,4 +86,11 @@ describe('menu do AtendeAI', () => {
     get.mockRestore();
     set.mockRestore();
   });
+
+  test('vendedor que abre #fluxos pela URL vê o aviso de página só do gerente', async () => {
+    role = 'vendedor';
+    location.hash = '#fluxos';
+    render(<App />);
+    expect((await screen.findByRole('alert')).textContent).toBe('Esta página é só para o gerente.');
+  });
 });

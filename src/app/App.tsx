@@ -94,7 +94,7 @@ function Body({ page }: { page: AppPage }) {
   if (page === 'config') return <Config />;
   if (page === 'backup') return <Backup />;
   if (page === 'licenca') return <Licenca />;
-  if (page === 'fluxos') return <Fluxos />;
+  if (page === 'fluxos') return <GerenteOnly><Fluxos /></GerenteOnly>;
   if (page === 'dashboard') return <Dashboard />;
   if (page === 'followup') return <Followup />;
   if (page === 'vendedores') return <GerenteOnly><Vendedores /></GerenteOnly>;
