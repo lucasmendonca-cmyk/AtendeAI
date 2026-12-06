@@ -17,6 +17,8 @@ export function buildManifest(version: string, opts: { store: boolean }): chrome
     action: { default_title: 'AtendeAI' },
     permissions: ['storage', 'unlimitedStorage', 'system.cpu', 'system.memory'],
     host_permissions: [WA],
+    // Pedida só no clique em "Reparar WhatsApp Web" (Configurações → Solução de problemas).
+    optional_permissions: ['browsingData'],
     optional_host_permissions: ['https://api.anthropic.com/*', 'https://api.openai.com/*'],
     background: { service_worker: 'background.js' },
     content_scripts: [{ matches: [WA], js: ['content.js'], run_at: 'document_idle' }],

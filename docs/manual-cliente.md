@@ -178,6 +178,20 @@ No lado direito do WhatsApp Web fica uma **faixa fina de ícones**. Cada ícone 
 4. Se vencer, o painel e o bot param, **mas nenhum dado é perdido**. Basta colar o código novo.
 5. Cada computador do grupo precisa do seu próprio código.
 
+# WhatsApp Web não mostra o QR code
+Às vezes o WhatsApp Web fica carregando para sempre e nunca mostra o QR code (os dados que ele guarda no computador estragaram).
+1. Abra **Configurações**: clique no ícone do AtendeAI na barra do Chrome e, no menu da esquerda, em **Configurações** (com o WhatsApp Web travado, o painel pode não aparecer).
+2. Em **Solução de problemas**, clique em **Reparar WhatsApp Web**.
+3. Leia o aviso: o WhatsApp deste computador vai ser desconectado e você vai ler o QR code de novo. **Seus dados do AtendeAI (contatos, anotações, respostas rápidas) não são apagados.** Clique em **Reparar**.
+4. Se o Chrome perguntar, permita. As abas do WhatsApp Web recarregam sozinhas. Aparece **"Pronto. Leia o QR code no WhatsApp Web para conectar de novo."**
+5. No celular, leia o QR code.
+
+**Se o Chrome não permitir (ou o botão não resolver), faça à mão:**
+1. Abra uma aba nova e digite `chrome://settings/content/all`.
+2. Na busca, digite `whatsapp`.
+3. Clique na **lixeira** ao lado de `web.whatsapp.com` e confirme.
+4. Abra `https://web.whatsapp.com` e leia o QR code.
+
 # Se algo der errado
 | O que aparece | O que fazer |
 |---|---|
@@ -188,5 +202,6 @@ No lado direito do WhatsApp Web fica uma **faixa fina de ícones**. Cada ícone 
 | **Abra o WhatsApp Web neste computador para salvar esta alteração** | A aba de Configurações só salva com o WhatsApp Web aberto no computador do gerente. Abra e clique em salvar de novo. |
 | **Já existe um gerente ativo nesta pasta** | Outro computador ainda está como gerente desta pasta. Feche o WhatsApp Web (ou o Chrome) nele e espere alguns minutos: este computador assume sozinho. |
 | **O AtendeAI está ativo em outra aba do WhatsApp Web** | O WhatsApp Web está aberto em duas abas. Use uma só e feche a outra. |
+| O WhatsApp Web fica carregando e não mostra o QR code | Use **Configurações → Solução de problemas → Reparar WhatsApp Web** (veja "WhatsApp Web não mostra o QR code"). |
 | A pasta não atualiza | No Google Drive, espere até 1 minuto e confira se o Drive para computador está conectado. |
 | Esqueci como usar | Fale com o Lucas: (31) 99798-0757. |

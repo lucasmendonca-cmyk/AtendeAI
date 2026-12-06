@@ -13,6 +13,7 @@
 - **Depende do WA-JS.** A leitura e o envio usam a biblioteca `@wppconnect/wa-js`. Quando o WhatsApp Web muda, ela pode quebrar até sair uma versão nova; é preciso atualizar a dependência, testar e publicar.
 - **Risco nos Termos do WhatsApp.** Automação não oficial pode levar ao bloqueio do número. Em escala, use a API Oficial.
 - **O bot e as campanhas só enviam com o PC ligado e o WhatsApp Web aberto.** Bot: só no PC do gerente. Campanha: só no PC do dono do contato. Com o PC desligado, o envio espera a próxima janela.
+- **Reparar WhatsApp Web** pede a permissão opcional `browsingData` na hora do clique. Se o Chrome negar, o reparo tem de ser feito à mão (chrome://settings/content/all → whatsapp → lixeira). O reparo desconecta o WhatsApp Web deste PC (precisa ler o QR code de novo); os dados do AtendeAI ficam.
 - **Reautorização da pasta.** O Chrome pode pedir de novo a permissão da pasta depois de reiniciar. O botão **Reconectar pasta** resolve, sem refazer a configuração.
 - **PCs idênticos podem compartilhar licença.** A chave do PC usa modelo da CPU, SO/arquitetura/memória e placa de vídeo, mais um ID de instalação. Dois computadores de modelo idêntico podem aceitar o mesmo código. Risco aceito.
 - **O backup diário na pasta compartilhada contém as respostas rápidas e as anotações daquele PC.** Quem tem acesso à pasta consegue ler esses arquivos. Evite guardar dados sensíveis nelas, ou restrinja o acesso à pasta `backup/`.
@@ -38,7 +39,7 @@
 | Verificação | Resultado |
 |---|---|
 | `npm run typecheck` | sem erros |
-| `npx vitest run` | 57 arquivos, 542 testes, todos passando (duas rodadas seguidas) |
+| `npx vitest run` | 58 arquivos, 548 testes, todos passando (duas rodadas seguidas) |
 | `npm run build` (loja) | sem erros; manifest sem `key`; sem `eval` no código gerado |
 | `npm run zip` | `release/AtendeAI-v1.0.0.zip` criado (15 arquivos, sem `.pem`) |
 | Capturas da loja | painel (com tela simulada do WhatsApp Web), construtor, dashboard e vendedores geradas com dados fictícios, no Chrome, renderizando os componentes reais com o menu lateral |
@@ -57,6 +58,7 @@ Checklist com dois perfis do Chrome apontando para a mesma pasta local (um geren
 - [ ] Com a aba de Configurações aberta e o WhatsApp Web fechado, salvar mostra "Abra o WhatsApp Web neste computador para salvar esta alteração"; com ele aberto, salva.
 - [ ] Duas abas do WhatsApp Web no mesmo PC: só uma sincroniza; ao fechá-la, a outra assume.
 - [ ] Vendedor com licença vencida (relógio simulado) aparece offline e não recebe contatos.
+- [ ] **Reparar WhatsApp Web**: o Chrome pede a permissão; depois de confirmar, o WhatsApp Web recarrega pedindo o QR code e os contatos do AtendeAI continuam lá.
 - [ ] Gerente reinstalado: com o antigo aberto, "Já existe um gerente ativo nesta pasta"; com o antigo fechado, o novo assume a vaga.
 - [ ] Na transferência entre vendedores, só um ganha o pedido simultâneo.
 - [ ] Teste grátis com relógio simulado: alerta no 8º dia e bloqueio no 11º.

@@ -229,6 +229,7 @@ React + TypeScript + Tailwind; Vite com build MV3; IndexedDB (via `idb` ou Dexie
 
 **Interface**
 - **No WhatsApp (atuar)**: faixa lateral à direita, só ícones, retrátil, apenas ações rápidas — lead (dono, etapa, etiquetas), mover etapa, respostas rápidas, anotações, transferir, bot neste lead, sugestões. No topo do painel, um menu **recolhido** com botão de expandir para ajustes gerais menos usados (bot ligado/desligado, status de licença, paleta) e o botão **Configurações**, que abre a configuração completa em **nova aba** do navegador.
+- **Reparar WhatsApp Web** (Lucas, 05/12): em Configurações → "Solução de problemas" (gerente e vendedor), com confirmação, pede a permissão opcional `browsingData` no clique e limpa só os dados de `https://web.whatsapp.com` (cache, IndexedDB, localStorage, service workers, cookies), recarregando as abas do WhatsApp Web; nunca toca nos dados da extensão. Negada a permissão, mostra o passo a passo manual.
 - **Configurações (configurar)**: página grande em aba própria, com menu lateral esquerdo retrátil (estado lembrado no PC): Início, Licença, Fluxos, Funil, Vendedores, Distribuição, Follow-up, Dashboard, Configurações gerais, Backup (vendedor vê só o que lhe cabe).
 
 ### 7.10 Entregáveis

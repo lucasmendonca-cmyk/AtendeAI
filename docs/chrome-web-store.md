@@ -29,7 +29,7 @@ Revisado em 30/11/2026 contra o `dist/manifest.json` da v1.0.0 (build da loja, s
 ## 4. Aba "Privacidade" do painel do desenvolvedor
 **Finalidade única (texto sugerido):** "Organizar o atendimento de empresas no WhatsApp Web: chatbot de menus, CRM com funil e etiquetas, respostas rápidas e distribuição de conversas entre os atendentes da própria empresa."
 
-**Permissões do manifest final** (`dist/manifest.json`): `storage`, `unlimitedStorage`, `system.cpu`, `system.memory`; host `https://web.whatsapp.com/*`; opcionais `https://api.anthropic.com/*` e `https://api.openai.com/*`. Não há `key`, nem `eval`, nem código remoto.
+**Permissões do manifest final** (`dist/manifest.json`): `storage`, `unlimitedStorage`, `system.cpu`, `system.memory`; host `https://web.whatsapp.com/*`; opcionais `https://api.anthropic.com/*` e `https://api.openai.com/*`; permissão opcional `browsingData`. Não há `key`, nem `eval`, nem código remoto.
 
 **Justificativa de cada permissão:**
 
@@ -40,6 +40,7 @@ Revisado em 30/11/2026 contra o `dist/manifest.json` da v1.0.0 (build da loja, s
 | `system.cpu`, `system.memory` | Gerar a "chave do computador" usada só para validar a licença do produto. Nada é enviado para servidores. |
 | `https://web.whatsapp.com/*` | O produto funciona exclusivamente sobre o WhatsApp Web: exibe o painel e envia as mensagens configuradas pelo usuário. É também o único site onde o content script roda. |
 | Opcionais `api.anthropic.com` / `api.openai.com` | Só quando o usuário liga a IA e informa a própria chave. Pedidas na hora. |
+| Opcional `browsingData` | Opcional, pedida só quando o usuário clica em Reparar WhatsApp Web; limpa apenas os dados de web.whatsapp.com para destravar o carregamento. Nunca apaga outros sites nem os dados da própria extensão. |
 
 **Código remoto:** "Não". Todo o código, incluindo a biblioteca WA-JS, vai dentro do pacote.
 

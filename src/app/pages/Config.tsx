@@ -12,6 +12,8 @@ import { enqueueRequest } from '../../sync/client';
 import { fsFolder, getSavedFolder, pickFolder, reconnectFolder, saveFolder } from '../../sync/folder';
 import { initFolder, readCompany } from '../../sync/protocol';
 import { Button } from '../../ui/components/Button';
+import { Modal } from '../../ui/components/Modal';
+import { REPAIR_CONFIRM, REPAIR_DENIED, REPAIR_DONE, REPAIR_FAILED, REPAIR_MANUAL, repairWhatsApp } from '../repairWa';
 import { PALETTES, PALETTE_LABELS, PALETTE_ORDER, applyPalette, type PaletteName } from '../../ui/theme';
 
 export const RISK_BLOCK = 'Automação não oficial pode levar ao bloqueio do número pelo WhatsApp. Para alto volume, use a API Oficial.';
@@ -28,7 +30,7 @@ const PROVIDERS: { id: AiProvider; label: string }[] = [{ id: 'anthropic', label
 type Msg = { kind: 'ok' | 'erro'; text: string } | null;
 const Note = ({ msg }: { msg: Msg }) => msg && <p role={msg.kind === 'erro' ? 'alert' : 'status'} className={`text-sm ${msg.kind === 'erro' ? 'text-red-700' : 'text-green-700'}`}>{msg.text}</p>;
 const Section = ({ title, children }: { title: string; children: ReactNode }) => (
-  <section className="space-y-3 rounded-md border border-gray-200 p-4"><h2 className="text-base font-semibold">{title}</h2>{children}</section>
+  <section aria-label={title} className="space-y-3 rounded-md border border-gray-200 p-4"><h2 className="text-base font-semibold">{title}</h2>{children}</section>
 );
 const inputCls = 'rounded-md border border-gray-300 p-2 text-sm';
 
@@ -267,6 +269,39 @@ function Ia({ initial }: { initial: Settings['ai'] }) {
   );
 }
 
+/** WhatsApp Web travado sem QR code: limpa só os dados do site (com confirmação) e recarrega. */
+function SolucaoProblemas() {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<'ok' | 'negado' | 'falhou' | null>(null);
+  async function repair() {
+    setBusy(true);
+    try { setResult(await repairWhatsApp()); } finally { setBusy(false); setConfirming(false); }
+  }
+  return (
+    <Section title="Solução de problemas">
+      <p className="text-sm text-gray-600">O WhatsApp Web fica carregando e nunca mostra o QR code? O reparo limpa os dados do WhatsApp Web neste computador.</p>
+      <Button variant="ghost" onClick={() => { setResult(null); setConfirming(true); }}>Reparar WhatsApp Web</Button>
+      {result === 'ok' && <p role="status" className="text-sm text-green-700">{REPAIR_DONE}</p>}
+      {(result === 'negado' || result === 'falhou') && (
+        <div role="alert" className="space-y-1 text-sm text-red-700">
+          <p>{result === 'negado' ? REPAIR_DENIED : REPAIR_FAILED}</p>
+          <ol className="list-decimal pl-5 text-gray-700">{REPAIR_MANUAL.map((t) => <li key={t}>{t}</li>)}</ol>
+        </div>
+      )}
+      {confirming && (
+        <Modal title="Reparar WhatsApp Web" onClose={() => setConfirming(false)}>
+          <p className="mb-3 text-sm">{REPAIR_CONFIRM}</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" disabled={busy} onClick={() => setConfirming(false)}>Cancelar</Button>
+            <Button disabled={busy} onClick={() => void repair()}>Reparar</Button>
+          </div>
+        </Modal>
+      )}
+    </Section>
+  );
+}
+
 export function Config() {
   const [s, setS] = useState<Settings | null>(null);
   const [role, setRole] = useState<Role | null | undefined>(undefined);
@@ -291,6 +326,7 @@ export function Config() {
           <p className="rounded-md border border-amber-300 bg-amber-100 p-3 text-sm text-amber-900">{RISK_BLOCK}</p>
         </>
       )}
+      <SolucaoProblemas />
     </main>
   );
 }
