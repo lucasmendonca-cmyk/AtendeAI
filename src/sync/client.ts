@@ -49,8 +49,11 @@ export interface SyncDeps {
   onResult?(r: SyncResult): void;
   /** Nome e chave deste PC para pedir entrada no grupo (vendedor). Sem isso o pedido não é feito. */
   identity?: () => Promise<{ name: string; machineKey: string } | null>;
-  /** Vencimento e situação da licença deste PC; o vendedor grava em pcs/<pcId>/licenca.json para o gerente ver (nunca o código). */
-  license?: () => Promise<{ expires: string | null; state: string } | null>;
+  /**
+   * Vencimento e situação da licença deste PC; o vendedor grava em pcs/<pcId>/licenca.json para o gerente ver (nunca o código).
+   * `blocked`: licença vencida, inválida ou ausente — a presença sai como offline e o PC não recebe leads.
+   */
+  license?: () => Promise<{ expires: string | null; state: string; blocked?: boolean } | null>;
   /** Banco local (padrão: o do app). */
   db?: AtendeAIDb;
   version?: string;
@@ -368,8 +371,18 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     return { bySeller, managerOnline };
   }
 
-  const writeMyPresence = (f: FolderLike, online: boolean) => writePresence(f, deps.pcId, {
-    sellerId: mySellerId(), role: deps.role, online, absent: mySeller()?.absent ?? false, at: iso(), version, waNumber,
+  /** Licença deste PC bloqueada (última leitura): o PC não aparece como online e não entra na distribuição. */
+  let licBlocked = false;
+  type Lic = Awaited<ReturnType<NonNullable<SyncDeps['license']>>>;
+  async function readLicense(): Promise<Lic> {
+    let lic: Lic = null;
+    try { lic = (await deps.license?.()) ?? null; } catch { return null; }
+    licBlocked = lic?.blocked === true;
+    return lic;
+  }
+
+  const writeMyPresence = async (f: FolderLike, online: boolean) => writePresence(f, deps.pcId, {
+    sellerId: mySellerId(), role: deps.role, online: online && !licBlocked, absent: mySeller()?.absent ?? false, at: iso(), version, waNumber,
   });
 
   // ---------- Gerente ----------
@@ -550,6 +563,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
 
   async function tickGerente() {
     await ensureState();
+    await readLicense();
     const reached = await withFolder(async (f) => {
       await writeMyPresence(f, true);
       await loadCompany(f);
@@ -631,7 +645,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     if (!existing && !isIndividualChat(leadId)) return;
     const lead = existing ?? blankLead(leadId, s);
     const managerId = mySellerId() ?? '';
-    const pres = managerId ? { ...presences, [managerId]: { online: true, absent: mySeller()?.absent ?? false } } : presences;
+    const pres = managerId ? { ...presences, [managerId]: { online: !licBlocked, absent: mySeller()?.absent ?? false } } : presences;
     const { ownerId, cfg } = chooseOwner(s.distribution, eligibleMembers(s, pres, managerId), lead.ownerId);
     const from = lead.ownerId;
     const assigned = !!ownerId && ownerId !== from;
@@ -739,9 +753,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
 
   /** Última licença gravada (só regrava quando muda). */
   let licenseSent = '';
-  async function publishLicense(f: FolderLike) {
-    let lic: Awaited<ReturnType<NonNullable<SyncDeps['license']>>> = null;
-    try { lic = (await deps.license?.()) ?? null; } catch { return; }
+  async function publishLicense(f: FolderLike, lic: Lic) {
     if (!lic) return;
     const key = JSON.stringify([lic.expires, lic.state, iso().slice(0, 13)]); // regrava a cada hora, caso o arquivo some da pasta
     if (key === licenseSent) return;
@@ -753,9 +765,10 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   async function tickVendedor() {
     await ensureState();
     let changed = false;
+    const lic = await readLicense();
     await withFolder(async (f) => {
       await writeMyPresence(f, true);
-      await publishLicense(f);
+      await publishLicense(f, lic);
       await loadCompany(f);
       const remote = await readGroup(f);
       await maybeJoin(f, remote);

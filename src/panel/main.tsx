@@ -21,11 +21,11 @@ async function savedFolder(): Promise<FolderLike | null> {
 }
 
 /** A licença muda devagar: calcula no máximo a cada 5 minutos (o tique da sincronização é de 3 s). */
-let licCache: { at: number; value: { expires: string | null; state: string } } | null = null;
+let licCache: { at: number; value: { expires: string | null; state: string; blocked: boolean } } | null = null;
 async function cachedLicense() {
   if (!licCache || Date.now() - licCache.at > 5 * 60_000) {
     const l = await readLicense();
-    licCache = { at: Date.now(), value: { expires: l.expires, state: l.state } };
+    licCache = { at: Date.now(), value: { expires: l.expires, state: l.state, blocked: l.blocked } };
   }
   return licCache.value;
 }

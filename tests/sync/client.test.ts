@@ -200,6 +200,31 @@ describe('sync client', () => {
     expect((await readGroup(f))!.rev).toBe(rev);
   });
 
+  test('licença bloqueada: presença sai como offline e a distribuição pula o PC (roleta e cliente que volta)', async () => {
+    const f = memoryFolder();
+    await setup(f, { dist: { mode: 'roleta', members: ['s2', 's3'] }, leads: [lead(L9, { ownerId: 's2', stage: 'concluido' })] });
+    let blocked = true;
+    const v = createSyncClient({
+      folder: async () => f, role: 'vendedor', pcId: PC2, sellerId: 's2', intervalMs: INTERVAL, now: () => new Date(), db,
+      license: async () => ({ expires: '2026-11-01', state: blocked ? 'vencida' : 'paga', blocked }), onState() {}, onStatus() {},
+    });
+    const v3 = seller(f, PC3, 's3');
+    await v.tick(); await v3.tick();
+    expect(JSON.parse(f.files.get(`pcs/${PC2}/presenca.json`) as string).online).toBe(false);
+    const g = mgr(f);
+    await g.distribute(L1, 'Contato novo');
+    await g.distribute(L9, 'Voltou');
+    expect((await readGroup(f))!.leads[L1].ownerId).toBe('s3');
+    expect((await readGroup(f))!.leads[L9].ownerId).toBe('s3');
+    // Licença renovada: volta a receber.
+    blocked = false;
+    await v.tick();
+    expect(JSON.parse(f.files.get(`pcs/${PC2}/presenca.json`) as string).online).toBe(true);
+    const L2 = '5531900000002@c.us';
+    await g.distribute(L2, 'Contato novo');
+    expect((await readGroup(f))!.leads[L2].ownerId).toBe('s2');
+  });
+
   test('gerente com pasta offline continua distribuindo e grava quando volta', async () => {
     const f = memoryFolder(); await setup(f, { dist: { mode: 'roleta', members: ['s2'] } });
     const g = mgr(f); const v = seller(f, PC2, 's2');
