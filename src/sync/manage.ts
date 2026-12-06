@@ -41,7 +41,7 @@ type GroupOpBody =
   | { t: 'linkPc'; sellerId: string; pcId: string | null }
   | { t: 'deleteSeller'; sellerId: string; destino: string | null }
   | { t: 'removePc'; pcId: string; destino: string | null }
-  | { t: 'setDistribution'; mode: DistributionConfig['mode']; members: string[]; weights: Record<string, number>; managerServes: boolean }
+  | { t: 'setDistribution'; mode: DistributionConfig['mode']; members: string[]; weights: Record<string, number> }
   | { t: 'setFollowupCap'; perHour: number }
   | { t: 'addStage'; name: string; color: string; mark: FunnelStage['mark']; id?: string }
   | { t: 'updateStage'; id: string; patch: Partial<Pick<FunnelStage, 'name' | 'color' | 'mark'>> }
@@ -201,9 +201,9 @@ export function deleteSellerAndPc(state: GroupState, sellerId: string, destino: 
   return seller?.pcId && state.pcs[seller.pcId] ? removePc(state, seller.pcId, destino) : deleteSeller(state, sellerId, destino);
 }
 
-/** Salva modo, membros, pesos e "gerente também atende". Mantém o contador da roleta dentro dos membros. */
+/** Salva modo, membros (o gerente recebe contatos se for membro) e pesos. Mantém o contador da roleta dentro dos membros. */
 export function setDistribution(
-  state: GroupState, d: { mode: DistributionConfig['mode']; members: string[]; weights: Record<string, number>; managerServes: boolean },
+  state: GroupState, d: { mode: DistributionConfig['mode']; members: string[]; weights: Record<string, number> },
 ): GroupState {
   const s = structuredClone(state);
   const members = d.members.filter((m) => s.sellers.some((x) => x.id === m));
@@ -212,7 +212,6 @@ export function setDistribution(
     weights: Object.fromEntries(members.map((m) => [m, d.weights[m] ?? 0])),
     cursor: members.length ? s.distribution.cursor % members.length : 0,
   };
-  s.managerServes = d.managerServes;
   return s;
 }
 

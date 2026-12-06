@@ -253,9 +253,9 @@ export function Panel({ sync }: { sync: PanelSync }) {
   // Bot: só no PC do gerente (no vendedor ele nunca liga). Com pasta, distribui pela sincronização.
   useEffect(() => {
     if (role !== 'gerente') return;
-    const distribute = (leadId: string, reason: string) => {
+    const distribute = (leadId: string, reason: string, opts?: { onlyUnowned?: boolean }) => {
       const st = syncRef.current.status;
-      return sync.client && st?.folder !== 'sem_pasta' ? sync.client.distribute(leadId, reason) : distributeLocal(leadId, reason);
+      return sync.client && st?.folder !== 'sem_pasta' ? sync.client.distribute(leadId, reason, opts) : distributeLocal(leadId, reason, opts);
     };
     // Pausa também enquanto o PC estiver sem acesso (número diferente do da empresa).
     return startBot(wa, () => !statusRef.current || statusRef.current.blocked || !accessRef.current.ok, { distribute });

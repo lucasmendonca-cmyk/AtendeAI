@@ -46,24 +46,24 @@ describe('chooseOwner', () => {
 });
 
 describe('eligibleMembers', () => {
-  test('exclui ausentes (vendedor ou presença) e gerente fora de managerServes', () => {
+  test('exclui ausentes (vendedor ou presença); o gerente membro entra como qualquer vendedor (managerServes não conta)', () => {
     const s = { ...emptyGroup(), sellers: [seller('m'), seller('a'), seller('b', true), seller('c')], managerServes: false };
     s.distribution.members = ['m', 'a', 'b', 'c'];
     const on = { online: true, absent: false };
     const pres = { m: on, a: on, b: on, c: { online: true, absent: true } };
-    expect(eligibleMembers(s, pres, 'm')).toEqual(['a']);
-    expect(eligibleMembers({ ...s, managerServes: true }, { ...pres, c: on }, 'm')).toEqual(['m', 'a', 'c']);
+    expect(eligibleMembers(s, pres)).toEqual(['m', 'a']);
+    expect(eligibleMembers({ ...s, managerServes: true }, { ...pres, c: on })).toEqual(['m', 'a', 'c']);
   });
   test('exclui PC offline ou sem presença', () => {
     const s = { ...emptyGroup(), sellers: [seller('a'), seller('b'), seller('c')] };
     s.distribution.members = ['a', 'b', 'c'];
-    expect(eligibleMembers(s, { a: { online: true, absent: false }, b: { online: false, absent: false } }, 'm')).toEqual(['a']);
-    expect(eligibleMembers(s, {}, 'm')).toEqual([]);
-    expect(eligibleMembers(s, { constructor: { online: true, absent: false } } as never, 'm')).toEqual([]);
+    expect(eligibleMembers(s, { a: { online: true, absent: false }, b: { online: false, absent: false } })).toEqual(['a']);
+    expect(eligibleMembers(s, {})).toEqual([]);
+    expect(eligibleMembers(s, { constructor: { online: true, absent: false } } as never)).toEqual([]);
   });
-  test('gerente fora de members não entra mesmo com managerServes', () => {
+  test('gerente fora de members não entra (mesmo com o antigo managerServes)', () => {
     const s = { ...emptyGroup(), sellers: [seller('a')], managerServes: true };
     s.distribution.members = ['a'];
-    expect(eligibleMembers(s, { a: { online: true, absent: false } }, 'm')).toEqual(['a']);
+    expect(eligibleMembers(s, { a: { online: true, absent: false } })).toEqual(['a']);
   });
 });

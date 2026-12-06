@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AtendeAIDb, db } from '../../src/crm/db';
 import { memoryFolder, type FolderLike } from '../../src/sync/folder';
 import {
-  createSyncClient, distributeWithoutFolder, FolderPermissionError, markProvisional, syncInterval, type SyncResult, type SyncStatus,
+  createSyncClient, FolderPermissionError, markProvisional, syncInterval, type SyncResult, type SyncStatus,
 } from '../../src/sync/client';
 import {
   emptyGroup, readGroup, readRequests, writeGroup, writePresence, type GroupState, type SharedLead,
@@ -259,14 +259,6 @@ describe('sync client', () => {
     await vi.waitFor(() => expect(f.files.has(`pcs/${PC2}/presenca.json`)).toBe(true));
     v.stop();
     await vi.waitFor(() => expect(JSON.parse(f.files.get(`pcs/${PC2}/presenca.json`) as string).online).toBe(false));
-  });
-});
-
-describe('distributeWithoutFolder', () => {
-  test('só o gerente atende quando managerServes', () => {
-    expect(distributeWithoutFolder({ sellerId: 'g1', managerServes: true })).toBe('g1');
-    expect(distributeWithoutFolder({ sellerId: 'g1', managerServes: false })).toBeNull();
-    expect(distributeWithoutFolder({ sellerId: null, managerServes: true })).toBeNull();
   });
 });
 

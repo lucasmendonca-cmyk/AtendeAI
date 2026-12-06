@@ -1,6 +1,6 @@
 import type { db as appDb } from '../crm/db';
 import { addTag, ensureLead, setStage } from '../crm/repo';
-import { isWithinHours, nextOpeningDate, shouldBotStart } from '../crm/ownership';
+import { isNewOrReturning, isWithinHours, nextOpeningDate, shouldBotStart } from '../crm/ownership';
 import { isIndividualChat } from '../shared/ids';
 import { logger } from '../shared/logger';
 import { findStage, hasStage, type StageRules } from '../crm/funnel';
@@ -21,7 +21,8 @@ export interface RunnerDeps {
   db: typeof appDb;
   getSettings(): Promise<Settings>;
   getFlow(): Promise<Flow | null>;
-  distribute(leadId: string, reason: string): Promise<void>;
+  /** `onlyUnowned`: só dá dono a lead que ainda não tem (contato novo); nunca troca o dono. */
+  distribute(leadId: string, reason: string, opts?: { onlyUnowned?: boolean }): Promise<void>;
   now(): Date;
   delay(ms: number): Promise<void>;
   random(): number;
@@ -248,8 +249,13 @@ export function createRunner(deps: RunnerDeps): Runner {
     if (isOptOut(msg.body)) return optOut(chatId);
     // Lead numa etapa de follow-up (ou "sem retorno", respondendo à última tentativa) voltou a falar: volta para a etapa configurada com o mesmo dono (sem bot).
     if (lead && replyMovesStage(lead, iso(), await rules())) return recovered(chatId);
-    if (!settings.botEnabled || lead?.noAutomation || (!start && !active)) return;
-    const flow = await deps.getFlow();
+    const flow = settings.botEnabled && !lead?.noAutomation && (start || active) ? await deps.getFlow() : null;
+    // Contato novo (ou que voltou) sem dono que o bot não vai atender (bot desligado, sem fluxo válido, "não automatizar",
+    // fora do horário): distribui agora. Com o bot atendendo, a distribuição fica para a transferência.
+    const botServes = !!flow && (active || (start && isWithinHours(settings.hours, now)));
+    if (!active && !lead?.ownerId && !botServes && isNewOrReturning(lead, now, settings.retornoDias)) {
+      await deps.distribute(chatId, 'Contato novo', { onlyUnowned: true });
+    }
     if (!flow) return;
     if (active && stored.pending) {
       // Passo anterior não terminou: refaz o mesmo passo (mesma entrada, mesmas chaves).

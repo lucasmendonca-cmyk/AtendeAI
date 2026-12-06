@@ -199,20 +199,19 @@ describe('Distribuicao', () => {
     expect((screen.getByRole('button', { name: 'Salvar' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
-  test('salva modo, membros (incluindo o gerente) e "Gerente também atende"', async () => {
+  test('salva modo e membros (incluindo o gerente); sem o interruptor "Gerente também atende"', async () => {
     const f = await setup();
     const user = userEvent.setup();
     render(<Distribuicao {...opts(f)} />);
     await user.click(await screen.findByLabelText(/Roleta/));
     await user.click(screen.getByLabelText('Ana'));
     await user.click(screen.getByLabelText('Lia (gerente)'));
-    await user.click(screen.getByRole('switch', { name: 'Gerente também atende' }));
+    expect(screen.queryByRole('switch', { name: 'Gerente também atende' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
     await waitFor(async () => expect((await readGroup(f))!.distribution.mode).toBe('roleta'));
     const g = (await readGroup(f))!;
     const lia = g.sellers.find((x) => x.name === 'Lia')!.id;
     expect(g.distribution.members.sort()).toEqual(['s2', lia].sort());
-    expect(g.managerServes).toBe(true);
   });
 
   test('porcentagem salva só os pesos dos membros', async () => {

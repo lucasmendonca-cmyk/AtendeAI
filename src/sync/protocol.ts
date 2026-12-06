@@ -36,6 +36,7 @@ export interface GroupState {
   leads: Record<string, SharedLead>;
   tags: string[];
   distribution: DistributionConfig;
+  /** Legado (não usado): quem recebe contatos é decidido pelos membros da distribuição. */
   managerServes: boolean;
   flowActiveId: string | null;
   acks: Record<string, { lastReqSeq: number; results: Record<string, RequestResult> }>;

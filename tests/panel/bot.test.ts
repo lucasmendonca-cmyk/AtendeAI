@@ -62,13 +62,18 @@ test('resposta rápida do painel numa conversa com o bot ativo: bot sai e não e
   stop();
 });
 
-test('sem pasta: distributeLocal dá o lead ao gerente só se ele atende', async () => {
+test('sem pasta (um só PC): distributeLocal dá o lead ao gerente quando ele tem cadastro; nunca troca dono com onlyUnowned', async () => {
   const base = { id: CHAT, phone: '5531988887777', name: 'Ana', ownerId: null, provisional: false, stage: 'novo' as const, tags: [], botActive: false, noAutomation: false, followupAttempts: 0, followupLastAt: null, lastInboundAt: null, lastOutboundAt: null, firstResponseMs: null, history: [] };
   await db.leads.put(base);
-  await db.kv.put({ key: 'settings', value: { sellerId: 'g1', managerServes: false } });
-  await distributeLocal(CHAT, 'Pediu atendente');
-  expect((await db.leads.get(CHAT))?.ownerId).toBeNull();
+  // Sem cadastro do gerente (nunca sincronizou com pasta): fica sem dono. settings.managerServes não conta.
   await db.kv.put({ key: 'settings', value: { sellerId: 'g1', managerServes: true } });
   await distributeLocal(CHAT, 'Pediu atendente');
-  expect(await db.leads.get(CHAT)).toMatchObject({ ownerId: 'g1', history: [expect.objectContaining({ type: 'atribuido', to: 'g1', reason: 'Pediu atendente' })] });
+  expect((await db.leads.get(CHAT))?.ownerId).toBeNull();
+  const PC = '00000000-0000-4000-8000-000000000001';
+  await db.kv.put({ key: 'group', value: { sellers: [{ id: 'g1', name: 'Lia', color: '#000', pcId: PC, absent: false, perms: {} }], pcs: { [PC]: { sellerId: 'g1', approved: true, role: 'gerente', joinedAt: 'x' } } } });
+  await distributeLocal(CHAT, 'Contato novo', { onlyUnowned: true });
+  expect(await db.leads.get(CHAT)).toMatchObject({ ownerId: 'g1', history: [expect.objectContaining({ type: 'atribuido', to: 'g1', reason: 'Contato novo' })] });
+  await db.leads.update(CHAT, { ownerId: 's9' });
+  await distributeLocal(CHAT, 'Contato novo', { onlyUnowned: true });
+  expect((await db.leads.get(CHAT))!.ownerId).toBe('s9');
 });

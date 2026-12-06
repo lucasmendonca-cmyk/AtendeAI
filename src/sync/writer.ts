@@ -12,7 +12,7 @@ export const OTHER_TAB = 'O AtendeAI está ativo em outra aba do WhatsApp Web. U
 /** Ação de um painel sem a trava, feita pelo escritor (chrome.runtime: { t: 'sync:call', call }). */
 export type WriterCall =
   | { m: 'request'; r: NewRequest }
-  | { m: 'distribute'; leadId: string; reason: string }
+  | { m: 'distribute'; leadId: string; reason: string; onlyUnowned?: boolean }
   | { m: 'confirmCompanyNumber' }
   | { m: 'requestRejoin' }
   | { m: 'tick' };
@@ -21,7 +21,7 @@ export type WriterCall =
 export async function runWriterCall(client: SyncClient, call: WriterCall): Promise<string | null> {
   switch (call.m) {
     case 'request': return client.request(call.r);
-    case 'distribute': await client.distribute(call.leadId, call.reason); return null;
+    case 'distribute': await client.distribute(call.leadId, call.reason, { onlyUnowned: call.onlyUnowned === true }); return null;
     case 'confirmCompanyNumber': await client.confirmCompanyNumber(); return null;
     case 'requestRejoin': await client.requestRejoin(); return null;
     case 'tick': await client.tick(); return null;
@@ -79,8 +79,8 @@ export function createReaderClient(deps: ReaderDeps): SyncClient {
       deps.onResult?.({ reqId: '', ok: false, message: OTHER_TAB });
       return '';
     },
-    async distribute(leadId, reason) {
-      if (deps.role === 'gerente') await forward({ m: 'distribute', leadId, reason });
+    async distribute(leadId, reason, opts) {
+      if (deps.role === 'gerente') await forward({ m: 'distribute', leadId, reason, onlyUnowned: opts?.onlyUnowned === true });
     },
     setWaNumber() {},
     async confirmCompanyNumber() { await forward({ m: 'confirmCompanyNumber' }); },
@@ -121,7 +121,7 @@ export function singleWriter(o: {
     },
     stop() { started = false; cur.stop(); },
     request: (r) => cur.request(r),
-    distribute: (leadId, reason) => cur.distribute(leadId, reason),
+    distribute: (leadId, reason, opts) => cur.distribute(leadId, reason, opts),
     setWaNumber(n) { waNumber = n; if (promoted) o.writer.setWaNumber(n); },
     confirmCompanyNumber: () => cur.confirmCompanyNumber(),
     requestRejoin: () => cur.requestRejoin(),

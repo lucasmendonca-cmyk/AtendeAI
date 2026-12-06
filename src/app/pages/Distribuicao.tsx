@@ -20,7 +20,6 @@ export function Distribuicao({ opts }: { opts?: UseGroupOpts }) {
   const [mode, setMode] = useState<Mode>('manual');
   const [members, setMembers] = useState<string[]>([]);
   const [weights, setWeights] = useState<Record<string, number>>({});
-  const [managerServes, setManagerServes] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [saved, setSaved] = useState(false);
 
@@ -30,7 +29,6 @@ export function Distribuicao({ opts }: { opts?: UseGroupOpts }) {
     setMode(s.distribution.mode);
     setMembers(s.distribution.members);
     setWeights(s.distribution.weights);
-    setManagerServes(s.managerServes);
     setLoaded(true);
   }, [s, loaded]);
 
@@ -90,13 +88,8 @@ export function Distribuicao({ opts }: { opts?: UseGroupOpts }) {
         {weighted && <p role="status" className={`text-sm ${invalid ? 'text-red-700' : 'text-green-700'}`}>{invalid ? weightsMessage(sum) : 'Os pesos somam 100%.'}</p>}
       </fieldset>
 
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" role="switch" checked={managerServes} onChange={(e) => { setSaved(false); setManagerServes(e.target.checked); }} />
-        Gerente também atende
-      </label>
-
       <div className="flex items-center gap-3">
-        <Button disabled={invalid} onClick={async () => { if (await update({ t: 'setDistribution', mode, members, weights, managerServes })) setSaved(true); }}>Salvar</Button>
+        <Button disabled={invalid} onClick={async () => { if (await update({ t: 'setDistribution', mode, members, weights })) setSaved(true); }}>Salvar</Button>
         {saved && <span role="status" className="text-sm text-green-700">Salvo.</span>}
       </div>
     </main>

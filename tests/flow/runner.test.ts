@@ -506,3 +506,52 @@ describe('funil configurável', () => {
     expect((await appDb.leads.get(CHAT))!.stage).toBe('humano');
   });
 });
+
+describe('contato novo sem dono que o bot não vai atender: distribui na primeira mensagem (uma vez)', () => {
+  const NEW = [CHAT, 'Contato novo', { onlyUnowned: true }];
+  test('bot desligado: distribui na primeira mensagem e não de novo nas seguintes', async () => {
+    const s = setup(ex3, { settings: { botEnabled: false } });
+    await s.runner.onMessage(m({ id: 'a' }));
+    await s.runner.onMessage(m({ id: 'b' }));
+    expect(s.distribute).toHaveBeenCalledTimes(1);
+    expect(s.distribute).toHaveBeenCalledWith(...NEW);
+    expect(s.sent).toEqual([]);
+  });
+  test('bot ligado sem fluxo ativo válido: distribui', async () => {
+    const s = setup(null);
+    await s.runner.onMessage(m({ id: 'a' }));
+    expect(s.distribute).toHaveBeenCalledWith(...NEW);
+  });
+  test('bot ligado com fluxo: o bot atende e só distribui ao transferir', async () => {
+    const s = setup(ex3);
+    await s.runner.onMessage(m({ id: 'a' }));
+    expect(s.distribute).not.toHaveBeenCalled();
+    await s.runner.onMessage(m({ id: 'b', body: '2' }));
+    expect(s.distribute).toHaveBeenCalledTimes(1);
+    expect(s.distribute).toHaveBeenCalledWith(CHAT, 'Pediu atendente');
+  });
+  test('contato que não pode ter automação (importado com "não automatizar"): distribui', async () => {
+    await upsertLead({ id: CHAT, noAutomation: true });
+    const s = setup(ex3);
+    await s.runner.onMessage(m({ id: 'a' }));
+    expect(s.distribute).toHaveBeenCalledWith(...NEW);
+    expect(s.sent).toEqual([]);
+  });
+  test('fora do horário com fluxo: ausência e distribui (sem ninguém online, fica na fila)', async () => {
+    const s = setup(ex3, { settings: { hours: week({ open: '09:00', close: '17:00' }) }, clock: { now: new Date(2026, 10, 30, 20, 0) } });
+    await s.runner.onMessage(m({ id: 'a' }));
+    expect(s.sent.map((x) => x.text)).toEqual(['Estamos fechados. Voltamos logo!']);
+    expect(s.distribute).toHaveBeenCalledWith(...NEW);
+  });
+  test('lead que já tem dono não é distribuído; sem dono que volta depois de 30 dias, é', async () => {
+    const old = new Date(NOW.getTime() - 40 * 86_400_000).toISOString();
+    await upsertLead({ id: CHAT, ownerId: 's2', lastInboundAt: old });
+    const s = setup(ex3, { settings: { botEnabled: false } });
+    await s.runner.onMessage(m({ id: 'a' }));
+    expect(s.distribute).not.toHaveBeenCalled();
+    const OTHER = '5531911112222@c.us';
+    await upsertLead({ id: OTHER, ownerId: null, lastInboundAt: old });
+    await s.runner.onMessage(m({ id: 'b', chatId: OTHER }));
+    expect(s.distribute).toHaveBeenCalledWith(OTHER, 'Contato novo', { onlyUnowned: true });
+  });
+});

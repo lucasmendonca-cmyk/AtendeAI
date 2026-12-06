@@ -12,11 +12,16 @@ export function shouldBotStart(i: { lead: Lead | null; msg: InboundMsg; settings
   const { lead, msg, settings, now } = i;
   if (!settings.botEnabled || i.hasActiveSession) return false;
   if (msg.isGroup || msg.isStatus || msg.fromMe || !isIndividualChat(msg.chatId)) return false;
+  if (lead?.noAutomation) return false;
+  return isNewOrReturning(lead, now, settings.retornoDias);
+}
+
+/** Contato novo (sem lead ou sem conversa) ou que voltou depois de `retornoDias` sem conversa: o momento em que o bot entraria. */
+export function isNewOrReturning(lead: Pick<Lead, 'lastInboundAt' | 'lastOutboundAt'> | null, now: Date, retornoDias: number): boolean {
   if (!lead) return true;
-  if (lead.noAutomation) return false;
   const times = [lead.lastInboundAt, lead.lastOutboundAt].filter((t): t is string => !!t).map((t) => Date.parse(t));
   if (!times.length) return true;
-  return now.getTime() - Math.max(...times) > settings.retornoDias * DAY_MS;
+  return now.getTime() - Math.max(...times) > retornoDias * DAY_MS;
 }
 
 /** 'HH:MM' → minutos desde a meia-noite ('24:00' = 1440). */

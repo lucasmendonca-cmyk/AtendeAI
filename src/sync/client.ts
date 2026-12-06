@@ -67,7 +67,8 @@ export interface SyncClient {
   start(): void;
   stop(): void;
   request(r: NewRequest): Promise<string>;
-  distribute(leadId: string, reason: string): Promise<void>;
+  /** `onlyUnowned`: só dá dono a lead que ainda não tem (contato novo); nunca troca o dono. */
+  distribute(leadId: string, reason: string, opts?: { onlyUnowned?: boolean }): Promise<void>;
   /** Número do WhatsApp conectado neste PC (evento `wa:me`). */
   setWaNumber(n: string | null): void;
   /** Gerente: grava o número atual como o número da empresa (depois do aviso "Trocar o número da empresa?"). */
@@ -159,11 +160,6 @@ const resultMessage = (r: RequestResult, s: GroupState, leadId: string | undefin
   if (r.reason === 'sem_permissao') return 'Você não tem permissão para fazer isso.';
   return 'Não foi possível concluir o pedido.';
 };
-
-/** Sem pasta (um só PC): o lead fica com o próprio gerente se ele atende; senão, sem dono. */
-export function distributeWithoutFolder(o: { sellerId: string | null; managerServes: boolean }): string | null {
-  return o.managerServes && o.sellerId ? o.sellerId : null;
-}
 
 /**
  * Contingência (gerente offline): contato novo, ou ainda sem dono, que escreveu neste PC fica marcado como
@@ -689,7 +685,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     await purgeSuggestions(f, deps.now(), (state?.sellers ?? []).map((x) => x.id));
   }
 
-  async function distributeGerente(leadId: string, reason: string) {
+  async function distributeGerente(leadId: string, reason: string, onlyUnowned = false) {
     if (!access.ok) return;
     // Estado e presença do momento; com a pasta fora do ar vale a última lida.
     await withFolder(async (f) => { await syncFolder(f, false); presences = readOnline(await readPresences(f)).bySeller; });
@@ -698,9 +694,15 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     const existing = Object.hasOwn(s.leads, leadId) ? s.leads[leadId] : undefined;
     if (!existing && !isIndividualChat(leadId)) return;
     const lead = existing ?? blankLead(leadId, s);
+    // Contato novo: só dá dono a quem ainda não tem (outra distribuição ou um "pegar" já resolveu).
+    if (onlyUnowned && lead.ownerId) return;
     const managerId = mySellerId() ?? '';
     const pres = managerId ? { ...presences, [managerId]: { online: !licBlocked, absent: mySeller()?.absent ?? false } } : presences;
-    const { ownerId, cfg } = chooseOwner(s.distribution, eligibleMembers(s, pres, managerId), lead.ownerId);
+    // Grupo só com o PC do gerente: não há para quem distribuir; o contato é do gerente.
+    const alone = !!managerId && !Object.entries(s.pcs).some(([id, p]) => id !== deps.pcId && p.approved);
+    const { ownerId, cfg } = alone
+      ? { ownerId: managerId, cfg: s.distribution }
+      : chooseOwner(s.distribution, eligibleMembers(s, pres), lead.ownerId);
     const from = lead.ownerId;
     const assigned = !!ownerId && ownerId !== from;
     if (!assigned && existing && cfg === s.distribution) return;
@@ -895,7 +897,9 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       ? serial(async () => { await ensureState(); const id = await requestGerente(r); await emitStatus(); return id; })
       : requestVendedor(r),
     // No vendedor não há bot, então não há distribuição.
-    distribute: (leadId, reason) => (gerente ? guarded(async () => { await ensureState(); await distributeGerente(leadId, reason); emitState(); }) : Promise.resolve()),
+    distribute: (leadId, reason, opts) => (gerente
+      ? guarded(async () => { await ensureState(); await distributeGerente(leadId, reason, opts?.onlyUnowned === true); emitState(); })
+      : Promise.resolve()),
     setWaNumber(n) {
       if (n === waNumber) return;
       waNumber = n;

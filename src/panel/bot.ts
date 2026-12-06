@@ -7,7 +7,8 @@ import type { WaClient } from './useWa';
 import { nowIso } from '../shared/ids';
 import { getSettings } from '../shared/settings';
 import { askAi } from './aiKey';
-import { distributeWithoutFolder } from '../sync/client';
+import { emptyGroup, type GroupState } from '../sync/protocol';
+import { managerSeller } from '../sync/manage';
 
 /** Fluxo ativo, validado contra o funil atual: etapa excluída deixa o fluxo inválido e o bot não o usa. */
 export async function readActiveFlow(): Promise<Flow | null> {
@@ -17,14 +18,18 @@ export async function readActiveFlow(): Promise<Flow | null> {
   return r.ok ? r.flow : null;
 }
 
-/** Sem pasta (um só PC): o lead fica com o próprio gerente se ele atende; senão, sem dono. */
-export async function distributeLocal(leadId: string, reason: string): Promise<void> {
-  const s = await getSettings();
-  const ownerId = distributeWithoutFolder({ sellerId: s.sellerId, managerServes: s.managerServes });
+/**
+ * Sem pasta (um só PC): só existe o gerente, então o lead é dele — quando ele já tem cadastro de vendedor (feito pelo
+ * painel ao sincronizar com uma pasta); sem cadastro, fica sem dono (o gerente vê todos de qualquer forma).
+ * `onlyUnowned`: contato novo; nunca troca um dono existente.
+ */
+export async function distributeLocal(leadId: string, reason: string, opts: { onlyUnowned?: boolean } = {}): Promise<void> {
+  const g = (await db.kv.get('group'))?.value as Partial<GroupState> | undefined;
+  const ownerId = g ? managerSeller({ ...emptyGroup(), ...g })?.id ?? null : null;
   if (!ownerId) return;
   await db.transaction('rw', db.leads, async () => {
     const l = await db.leads.get(leadId);
-    if (!l || l.ownerId === ownerId) return;
+    if (!l || l.ownerId === ownerId || (opts.onlyUnowned && l.ownerId)) return;
     const type = l.ownerId ? 'transferido' : 'atribuido';
     await db.leads.put({ ...l, ownerId, history: [...l.history, { at: nowIso(), type, from: l.ownerId, to: ownerId, reason }] });
   });
