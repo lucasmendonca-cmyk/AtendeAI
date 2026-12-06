@@ -116,7 +116,7 @@ Clique em **Salvar automações**. Se a etapa escolhida for excluída do funil, 
 3. Todo dia o AtendeAI faz um backup sozinho na pasta de trabalho e guarda os 7 últimos.
 4. Para voltar, clique em **Restaurar de arquivo…** (com o WhatsApp Web aberto neste computador). A restauração traz as configurações e os contatos do backup; os computadores do grupo continuam os de agora.
 
-**Trocar o computador do gerente (ou reinstalar):** feche o WhatsApp Web no computador antigo, instale no novo, escolha **Gerente** e a mesma pasta, e entre no WhatsApp Web com o número da empresa. Em poucos minutos o computador novo assume o lugar do antigo, com o seu cadastro e os seus contatos.
+**Trocar o computador do gerente (ou reinstalar):** feche o WhatsApp Web no computador antigo, instale no novo, escolha **Gerente** e a mesma pasta, e entre no WhatsApp Web com o número da empresa. Depois de uns 5 minutos com o antigo fechado (6 minutos ou mais se a sincronização estiver mais lenta, como no Google Drive), o computador novo assume o lugar do antigo, com o seu cadastro e os seus contatos.
 
 ---
 
@@ -200,7 +200,7 @@ No lado direito do WhatsApp Web fica uma **faixa fina de ícones**. Cada ícone 
 | **Este WhatsApp não é o número da empresa** | Você entrou com outro número. Saia e entre com o número da empresa. Se o gerente mudou de número de propósito, ele precisa confirmar a troca. |
 | **Gerente offline — bot pausado** | O computador do gerente está desligado ou sem o WhatsApp Web aberto. Peça para ligar. Enquanto isso os contatos novos ficam livres e você pode pegá-los. |
 | **Abra o WhatsApp Web neste computador para salvar esta alteração** | A aba de Configurações só salva com o WhatsApp Web aberto no computador do gerente. Abra e clique em salvar de novo. |
-| **Já existe um gerente ativo nesta pasta** | Outro computador ainda está como gerente desta pasta. Feche o WhatsApp Web (ou o Chrome) nele e espere alguns minutos: este computador assume sozinho. |
+| **Já existe um gerente ativo nesta pasta** | Outro computador ainda está como gerente desta pasta. Feche o WhatsApp Web (ou o Chrome) nele e espere uns 5 minutos (mais, se a sincronização for mais lenta): este computador assume sozinho. |
 | **O AtendeAI está ativo em outra aba do WhatsApp Web** | O WhatsApp Web está aberto em duas abas. Use uma só e feche a outra. |
 | O WhatsApp Web fica carregando e não mostra o QR code | Use **Configurações → Solução de problemas → Reparar WhatsApp Web** (veja "WhatsApp Web não mostra o QR code"). |
 | A pasta não atualiza | No Google Drive, espere até 1 minuto e confira se o Drive para computador está conectado. |

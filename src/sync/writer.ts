@@ -4,6 +4,7 @@
 import { db as appDb, type AtendeAIDb } from '../crm/db';
 import { emptyGroup, type GroupState } from './protocol';
 import { STATUS_KEY, enqueueRequest, type NewRequest, type SyncClient, type SyncResult, type SyncStatus } from './client';
+import { newId } from '../shared/ids';
 import type { Role } from '../shared/types';
 
 export const WRITER_LOCK = 'atendeai-sync-writer';
@@ -15,11 +16,14 @@ export type WriterCall =
   | { m: 'distribute'; leadId: string; reason: string; onlyUnowned?: boolean }
   | { m: 'confirmCompanyNumber' }
   | { m: 'requestRejoin' }
-  | { m: 'tick' };
+  | { m: 'tick' }
+  /** Número do WhatsApp logado na aba `tab` (null = aba não logada). */
+  | { m: 'waNumber'; tab: string; number: string | null };
 
-/** No escritor: executa a ação repassada. `request` devolve o reqId. */
-export async function runWriterCall(client: SyncClient, call: WriterCall): Promise<string | null> {
+/** No escritor (o painel com a trava): executa a ação repassada. `request` devolve o reqId. */
+export async function runWriterCall(client: SingleWriterClient, call: WriterCall): Promise<string | null> {
   switch (call.m) {
+    case 'waNumber': client.reportWaNumber(call.tab, call.number); return null;
     case 'request': return client.request(call.r);
     case 'distribute': await client.distribute(call.leadId, call.reason, { onlyUnowned: call.onlyUnowned === true }); return null;
     case 'confirmCompanyNumber': await client.confirmCompanyNumber(); return null;
@@ -47,6 +51,10 @@ export function createReaderClient(deps: ReaderDeps): SyncClient {
   let timer: ReturnType<typeof setInterval> | undefined;
   let lastState = '';
   let lastStatus = '';
+  /** Esta aba, para o escritor saber de quem é cada número de WhatsApp. */
+  const tab = newId();
+  let waNumber: string | null | undefined;
+  const sendNumber = () => { if (waNumber !== undefined) void forward({ m: 'waNumber', tab, number: waNumber }); };
 
   async function refresh() {
     const { sync: _sync, ...meta } = ((await d.kv.get('group'))?.value ?? {}) as Partial<GroupState> & { sync?: unknown };
@@ -65,7 +73,8 @@ export function createReaderClient(deps: ReaderDeps): SyncClient {
     start() {
       if (timer) return;
       void safeRefresh();
-      timer = setInterval(() => void safeRefresh(), deps.intervalMs);
+      // O número desta aba vai de novo a cada intervalo: um escritor novo (outra aba assumiu a trava) também fica sabendo.
+      timer = setInterval(() => { void safeRefresh(); sendNumber(); }, deps.intervalMs);
     },
     stop() {
       if (timer) clearInterval(timer);
@@ -82,7 +91,7 @@ export function createReaderClient(deps: ReaderDeps): SyncClient {
     async distribute(leadId, reason, opts) {
       if (deps.role === 'gerente') await forward({ m: 'distribute', leadId, reason, onlyUnowned: opts?.onlyUnowned === true });
     },
-    setWaNumber() {},
+    setWaNumber(n) { waNumber = n; sendNumber(); },
     async confirmCompanyNumber() { await forward({ m: 'confirmCompanyNumber' }); },
     async requestRejoin() { await forward({ m: 'requestRejoin' }); },
     async applyOp() { return { ok: false, error: OTHER_TAB }; },
@@ -90,19 +99,39 @@ export function createReaderClient(deps: ReaderDeps): SyncClient {
   };
 }
 
+export type SingleWriterClient = SyncClient & {
+  isWriter(): boolean;
+  /** Escritor: número de WhatsApp informado por outra aba deste PC. */
+  reportWaNumber(tab: string, n: string | null): void;
+};
+
 /**
  * Painel que escreve só com a trava: começa como leitor e, quando `acquire` concede a trava (agora ou quando a aba
  * que a tinha fechar), para o leitor e liga o escritor. `onWriter` registra o que só o escritor responde.
+ * O número de WhatsApp vale o desta aba se ela estiver logada; senão, o último informado por outra aba logada
+ * (informações com mais de `numberTtlMs` são ignoradas: aba fechada).
  */
 export function singleWriter(o: {
   writer: SyncClient; reader: SyncClient;
   acquire(granted: () => void): void;
   onWriter?(): void;
-}): SyncClient & { isWriter(): boolean } {
+  numberTtlMs?: number;
+  now?(): number;
+}): SingleWriterClient {
   let cur: SyncClient = o.reader;
   let started = false;
   let promoted = false;
   let waNumber: string | null | undefined;
+  const others = new Map<string, { n: string | null; at: number }>();
+  const now = () => (o.now ? o.now() : Date.now());
+  const effective = (): string | null | undefined => {
+    if (waNumber) return waNumber;
+    const ttl = o.numberTtlMs ?? 5 * 60_000;
+    let best: { n: string | null; at: number } | undefined;
+    for (const x of others.values()) if (x.n && now() - x.at <= ttl && (!best || x.at > best.at)) best = x;
+    return best?.n ?? waNumber;
+  };
+  const push = () => { const n = effective(); if (promoted && n !== undefined) o.writer.setWaNumber(n); };
   return {
     isWriter: () => promoted,
     start() {
@@ -114,7 +143,8 @@ export function singleWriter(o: {
         promoted = true;
         o.reader.stop();
         cur = o.writer;
-        if (waNumber !== undefined) o.writer.setWaNumber(waNumber);
+        const n = effective();
+        if (n !== undefined) o.writer.setWaNumber(n);
         o.writer.start();
         o.onWriter?.();
       });
@@ -122,7 +152,8 @@ export function singleWriter(o: {
     stop() { started = false; cur.stop(); },
     request: (r) => cur.request(r),
     distribute: (leadId, reason, opts) => cur.distribute(leadId, reason, opts),
-    setWaNumber(n) { waNumber = n; if (promoted) o.writer.setWaNumber(n); },
+    setWaNumber(n) { waNumber = n; if (promoted) push(); else o.reader.setWaNumber(n); },
+    reportWaNumber(tab, n) { others.set(tab, { n, at: now() }); push(); },
     confirmCompanyNumber: () => cur.confirmCompanyNumber(),
     requestRejoin: () => cur.requestRejoin(),
     applyOp: (op) => cur.applyOp(op),

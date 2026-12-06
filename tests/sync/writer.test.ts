@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { AtendeAIDb } from '../../src/crm/db';
 import { STATUS_KEY, createSyncClient, type SyncClient, type SyncResult, type SyncStatus } from '../../src/sync/client';
 import { memoryFolder, type FolderLike } from '../../src/sync/folder';
-import { initFolder, readGroup, type GroupState } from '../../src/sync/protocol';
+import { initFolder, readGroup, writeGroup, type GroupState } from '../../src/sync/protocol';
 import { OTHER_TAB, createReaderClient, runWriterCall, singleWriter, type WriterCall } from '../../src/sync/writer';
 
 const GPC = '00000000-0000-4000-8000-000000000001';
@@ -55,7 +55,7 @@ function tab(f: FolderLike, locks: ReturnType<typeof fakeLocks>, tabs: Tab[]): T
     // chrome.runtime.sendMessage chega só a quem escuta: o escritor de outra aba.
     forward: async (call: WriterCall) => {
       const w = tabs.find((t) => t.answers());
-      return w ? runWriterCall(w.writer, call) : undefined;
+      return w ? runWriterCall(w.client, call) : undefined;
     },
   });
   const client = singleWriter({ writer, reader, acquire: (g) => locks.acquire(g), onWriter: () => { answers = true; } });
@@ -134,5 +134,51 @@ describe('um só escritor por PC (várias abas do WhatsApp Web)', () => {
     const c = createSyncClient({ folder: async () => f, role: 'gerente', pcId: GPC, sellerId: null, intervalMs: 3000, now: () => new Date(), db: wdb, onState() {}, onStatus() {} });
     await c.tick();
     expect((await wdb.kv.get(STATUS_KEY))?.value).toMatchObject({ folder: 'ok' });
+  });
+});
+
+describe('número do WhatsApp visto em outra aba', () => {
+  const PC2 = '00000000-0000-4000-8000-000000000002';
+  const NUM = '5531999990000';
+
+  test('a aba com a trava não está logada; a outra informa o número: o escritor usa esse número (aprovado e online, não sem_whatsapp)', async () => {
+    const f = memoryFolder();
+    await initFolder(f, 'Loja', GPC, NUM);
+    const g = (await readGroup(f))!;
+    g.sellers = [{ id: 's2', name: 'Ana', color: '#000', pcId: PC2, absent: false, perms: {} as never }];
+    g.pcs[PC2] = { sellerId: 's2', approved: true, role: 'vendedor', joinedAt: 'x' };
+    await writeGroup(f, g);
+    const locks = fakeLocks();
+    const facades: Array<ReturnType<typeof singleWriter>> = [];
+    const statuses: SyncStatus[] = [];
+    const mk = () => {
+      const writer = createSyncClient({
+        folder: async () => f, role: 'vendedor', pcId: PC2, sellerId: 's2', intervalMs: 60_000, now: () => new Date(), db: wdb,
+        onState() {}, onStatus: (s) => statuses.push(s),
+      });
+      const reader = createReaderClient({
+        role: 'vendedor', intervalMs: 60_000, now: () => new Date(), db: wdb, onState() {}, onStatus() {},
+        forward: async (call: WriterCall) => { const w = facades.find((x) => x.isWriter()); return w ? runWriterCall(w, call) : undefined; },
+      });
+      const c = singleWriter({ writer, reader, acquire: (gr) => locks.acquire(gr) });
+      facades.push(c);
+      return c;
+    };
+    const a = mk(); const b = mk();
+    a.start(); b.start();
+    expect(a.isWriter()).toBe(true);
+    a.setWaNumber(null); // aba parada no QR code / "Usar aqui"
+    b.setWaNumber(NUM); // aba logada (sem a trava)
+    await new Promise((r) => setTimeout(r, 20));
+    await a.tick();
+    expect(statuses.at(-1)!.access).toEqual({ ok: true });
+    const p = JSON.parse(f.files.get(`pcs/${PC2}/presenca.json`) as string);
+    expect(p).toMatchObject({ online: true, waNumber: NUM });
+    // A aba logada desconecta: o escritor volta a não ter número.
+    b.setWaNumber(null);
+    await new Promise((r) => setTimeout(r, 20));
+    await a.tick();
+    expect(statuses.at(-1)!.access).toMatchObject({ ok: false, reason: 'sem_whatsapp' });
+    a.stop(); b.stop();
   });
 });

@@ -15,6 +15,7 @@ const PC2 = '00000000-0000-4000-8000-000000000002';
 const NUM = '5531999990000';
 const L1 = '5531900000001@c.us';
 const INTERVAL = 3000;
+const MIN = 60_000;
 const tdb = new AtendeAIDb('AtendeAI-takeover');
 
 const seller = (id: string, pcId: string | null, name = id): Seller => ({ id, name, color: '#000', pcId, absent: false, perms: {} as Perms });
@@ -40,10 +41,10 @@ async function oldFolder(): Promise<FolderLike & { files: Map<string, string | B
   return f;
 }
 
-function newGerente(f: FolderLike, clock: { t: number }) {
+function newGerente(f: FolderLike, clock: { t: number }, intervalMs = INTERVAL) {
   let status: SyncStatus | null = null;
   const c = createSyncClient({
-    folder: async () => f, role: 'gerente', pcId: NEW, sellerId: null, intervalMs: INTERVAL, now: () => new Date(clock.t), db: tdb,
+    folder: async () => f, role: 'gerente', pcId: NEW, sellerId: null, intervalMs, now: () => new Date(clock.t), db: tdb,
     userName: async () => 'Lia', onState() {}, onStatus: (s) => { status = s; },
   });
   return { c, status: () => status! };
@@ -54,10 +55,10 @@ const oldPresence = (f: FolderLike, at: number, online = true) =>
 beforeEach(async () => { await Promise.all([tdb.leads.clear(), tdb.kv.clear(), tdb.outbox.clear()]); });
 
 describe('gerente reinstalado ou em PC novo', () => {
-  test('gerente antigo offline há mais de 3× o intervalo: o novo assume a vaga, o vendedor dele e a distribuição', async () => {
+  test('gerente antigo parado há mais de 5 min: o novo assume a vaga, o vendedor dele e a distribuição', async () => {
     const f = await oldFolder();
     const clock = { t: Date.parse('2026-12-05T12:00:00Z') };
-    await oldPresence(f, clock.t - 3 * INTERVAL - 1000, false);
+    await oldPresence(f, clock.t - 5 * MIN - 1000, false);
     const { c, status } = newGerente(f, clock);
     c.setWaNumber(NUM);
     await c.tick();
@@ -91,12 +92,12 @@ describe('gerente reinstalado ou em PC novo', () => {
     expect(r).toEqual({ ok: false, error: 'Já existe um gerente ativo nesta pasta.' });
     await c.distribute(L1, 'Contato novo');
     expect(await readGroup(f)).toEqual(before);
-    // Ainda dentro de 3× o intervalo: continua bloqueado.
-    clock.t += 2 * INTERVAL;
+    // Parado há 4 min (bem mais que 3× o intervalo, menos que 5 min): continua bloqueado.
+    clock.t += 4 * MIN;
     await c.tick();
     expect(status().access).toMatchObject({ ok: false, reason: 'gerente_ativo' });
-    // O antigo parou de dar sinal há mais de 3× o intervalo: o novo assume.
-    clock.t += 2 * INTERVAL;
+    // Parado há mais de 5 min: o novo assume.
+    clock.t += 1 * MIN + 1000;
     await c.tick();
     expect(status().access).toEqual({ ok: true });
     const g = (await readGroup(f))!;
@@ -107,7 +108,7 @@ describe('gerente reinstalado ou em PC novo', () => {
   test('o gerente antigo que volta depois da troca fica bloqueado e não recria a vaga dele', async () => {
     const f = await oldFolder();
     const clock = { t: Date.parse('2026-12-05T12:00:00Z') };
-    await oldPresence(f, clock.t - 10 * INTERVAL, false);
+    await oldPresence(f, clock.t - 10 * MIN, false);
     const { c } = newGerente(f, clock);
     c.setWaNumber(NUM);
     await c.tick();
@@ -124,10 +125,45 @@ describe('gerente reinstalado ou em PC novo', () => {
     expect(g.rev).toBe(after.rev);
   });
 
+  test('edição aplicada antes do primeiro tique não tira a vaga de um gerente vivo', async () => {
+    const f = await oldFolder();
+    const clock = { t: Date.parse('2026-12-05T12:00:00Z') };
+    await oldPresence(f, clock.t - 1000);
+    await tdb.kv.put({ key: 'company', value: { number: NUM } }); // número da empresa já conhecido de uma sessão anterior
+    const before = (await readGroup(f))!;
+    const { c } = newGerente(f, clock);
+    const r = c.applyOp({ t: 'addSeller', name: 'Caio', id: 'x1', opId: 'op1' }); // ainda sem nenhuma leitura de presença
+    c.setWaNumber(NUM);
+    expect(await r).toEqual({ ok: false, error: 'Já existe um gerente ativo nesta pasta.' });
+    expect((await readGroup(f))!.pcs).toEqual(before.pcs);
+  });
+
+  test.each([
+    ['presença de 4 min bloqueia (intervalo 15 s)', 15_000, 4 * MIN, false],
+    ['presença de 6 min permite (intervalo 15 s)', 15_000, 6 * MIN, true],
+    ['intervalo de 60 s (Drive): 5,5 min ainda bloqueia', 60_000, 5.5 * MIN, false],
+    ['intervalo de 60 s (Drive): 6 min e pouco permite', 60_000, 6 * MIN + 1000, true],
+  ] as const)('%s', async (_n, interval, age, takes) => {
+    const f = await oldFolder();
+    const clock = { t: Date.parse('2026-12-05T12:00:00Z') };
+    await oldPresence(f, clock.t - age);
+    const { c, status } = newGerente(f, clock, interval);
+    c.setWaNumber(NUM);
+    await c.tick();
+    const g = (await readGroup(f))!;
+    if (takes) {
+      expect(status().access).toEqual({ ok: true });
+      expect(g.pcs[OLD]).toBeUndefined();
+    } else {
+      expect(status().access).toMatchObject({ ok: false, reason: 'gerente_ativo' });
+      expect(g.pcs[OLD]).toBeDefined();
+    }
+  });
+
   test('número de WhatsApp diferente do da empresa não assume a vaga', async () => {
     const f = await oldFolder();
     const clock = { t: Date.parse('2026-12-05T12:00:00Z') };
-    await oldPresence(f, clock.t - 10 * INTERVAL, false);
+    await oldPresence(f, clock.t - 10 * MIN, false);
     const before = (await readGroup(f))!;
     const { c, status } = newGerente(f, clock);
     c.setWaNumber('5531888880000');

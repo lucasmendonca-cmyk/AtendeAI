@@ -22,7 +22,7 @@
 - **Atraso do Google Drive.** Os arquivos podem levar de segundos a cerca de 1 minuto para chegar aos outros PCs.
 - A automação "Cliente sem responder → mover para [etapa]" só move contatos quando o gerente tem uma campanha de follow-up ligada.
 - **A aba de Configurações só salva com o WhatsApp Web aberto no PC do gerente.** Quem grava a pasta é o painel do gerente; sem ele, a alteração não é salva e a tela avisa.
-- **Trocar o PC do gerente exige o antigo desligado.** O PC novo só assume a vaga quando o antigo está parado há alguns intervalos de sincronização.
+- **Trocar o PC do gerente exige o antigo desligado.** O PC novo só assume a vaga quando o antigo está parado há mais de 5 minutos (ou 6× o intervalo de sincronização, se for maior).
 - **Várias abas do WhatsApp Web:** só uma sincroniza com a pasta; as outras só mostram os dados e repassam as ações.
 - **O painel fica por cima da borda direita do WhatsApp Web.** Com a gaveta aberta ele cobre cerca de 360 px; recolhido, só a faixa de ícones (48 px). O WhatsApp Web em si não é redimensionado.
 
@@ -39,7 +39,7 @@
 | Verificação | Resultado |
 |---|---|
 | `npm run typecheck` | sem erros |
-| `npx vitest run` | 58 arquivos, 548 testes, todos passando (duas rodadas seguidas) |
+| `npx vitest run` | 58 arquivos, 554 testes, todos passando (duas rodadas seguidas) |
 | `npm run build` (loja) | sem erros; manifest sem `key`; sem `eval` no código gerado |
 | `npm run zip` | `release/AtendeAI-v1.0.0.zip` criado (15 arquivos, sem `.pem`) |
 | Capturas da loja | painel (com tela simulada do WhatsApp Web), construtor, dashboard e vendedores geradas com dados fictícios, no Chrome, renderizando os componentes reais com o menu lateral |

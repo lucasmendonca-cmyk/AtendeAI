@@ -102,6 +102,9 @@ export function syncInterval(settings: { syncIntervalMs?: unknown } | undefined)
 
 export const GERENTE_ATIVO = 'Já existe um gerente ativo nesta pasta.';
 
+/** Gerente antigo só é dado como parado (para outro PC assumir a vaga) sem sinal por max(5 min, 6× o intervalo). */
+export const gerenteGoneMs = (intervalMs: number) => Math.max(5 * 60_000, 6 * intervalMs);
+
 /** Presença mais velha que isso = PC parado. */
 export const presenceTimeoutMs = (intervalMs: number) => 3 * intervalMs + 10_000;
 
@@ -210,8 +213,8 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   let mirroredRev = -1;
   /** Presença por sellerId (última leitura). */
   let presences: Record<string, { online: boolean; absent: boolean }> = {};
-  /** Presença por pcId (última leitura, como está na pasta). */
-  let rawPresences: Record<string, Presence> = {};
+  /** Presença por pcId (última leitura, como está na pasta); null = ainda não lida. */
+  let rawPresences: Record<string, Presence> | null = null;
   /** Gerente: a pasta tem outra vaga de gerente ainda ativa (ou que este PC não pode assumir); nada é gravado. */
   let otherGerente = false;
   const status: SyncStatus = { folder: 'sem_pasta', managerOnline: gerente, pendingLocal: 0, lastSyncAt: null, companyNumber: null, access };
@@ -260,14 +263,18 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
 
   /**
    * Outras vagas de gerente na pasta (gerente reinstalado, PC novo ou backup restaurado em outro PC). Este PC só as
-   * assume com o WhatsApp da empresa e se nenhuma delas deu sinal (presença) nos últimos 3× o intervalo.
+   * assume com o WhatsApp da empresa e se nenhuma delas deu sinal (presença) há mais de max(5 min, 6× o intervalo).
+   * Sem leitura de presença ainda, nenhuma conta como parada.
    */
+  const otherGerenteIds = (s: GroupState) => Object.entries(s.pcs).filter(([id, p]) => p.role === 'gerente' && id !== deps.pcId).map(([id]) => id);
   function otherGerentes(s: GroupState): { ids: string[]; canTakeOver: boolean } {
-    const ids = Object.entries(s.pcs).filter(([id, p]) => p.role === 'gerente' && id !== deps.pcId).map(([id]) => id);
+    const ids = otherGerenteIds(s);
     const now = deps.now().getTime();
+    const snap = rawPresences;
     const gone = (id: string) => {
-      const at = Date.parse(String(Object.hasOwn(rawPresences, id) ? rawPresences[id]?.at : ''));
-      return !Number.isFinite(at) || now - at > 3 * deps.intervalMs;
+      if (!snap) return false;
+      const at = Date.parse(String(Object.hasOwn(snap, id) ? snap[id]?.at : ''));
+      return !Number.isFinite(at) || now - at > gerenteGoneMs(deps.intervalMs);
     };
     const sameNumber = !!companyNumber && !!waNumber && digits(companyNumber) === digits(waNumber);
     return { ids, canTakeOver: sameNumber && ids.every(gone) };
@@ -530,7 +537,9 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     const fresh = sync.groupId !== gid || sync.baseRev === null;
     const useRemote = !!remote && (fresh || remote.rev > (sync.baseRev ?? -1));
     let base = await mergeLocal(useRemote ? remote! : state!, useRemote && fresh);
-    // Outra vaga de gerente: ativa (ou outro número) bloqueia este PC sem gravar nada; parada há mais de 3× o intervalo, este PC assume.
+    // Outra vaga de gerente: ativa (ou outro número) bloqueia este PC sem gravar nada; parada há bastante tempo, este PC assume.
+    // A presença é lida agora (nunca a de um tique anterior).
+    if (otherGerenteIds(base).length) rawPresences = await readPresences(f);
     const others = otherGerentes(base);
     otherGerente = others.ids.length > 0 && !others.canTakeOver;
     if (otherGerente) {

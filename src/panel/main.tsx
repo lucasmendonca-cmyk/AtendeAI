@@ -74,7 +74,7 @@ async function startSync(): Promise<PanelSync> {
           return true;
         }
         if (msg?.t === 'sync:call') {
-          runWriterCall(writer, msg.call).then(sendResponse, () => sendResponse(undefined));
+          runWriterCall(client!, msg.call).then(sendResponse, () => sendResponse(undefined));
           return true;
         }
         return false;
