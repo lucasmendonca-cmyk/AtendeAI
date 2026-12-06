@@ -205,6 +205,20 @@ describe('cadastro do gerente como vendedor (a cada tique do painel)', () => {
   });
 });
 
+test('vaga do gerente aponta para vendedor existente sem o PC dele: religa sem criar outro', async () => {
+  const { f } = await setup();
+  const g0 = (await readGroup(f))!;
+  g0.sellers.push({ id: 'g1', name: 'Lia', color: '#333333', pcId: null, absent: false, perms: { ...DEFAULT_PERMS } });
+  g0.pcs[GPC].sellerId = 'g1';
+  await writeGroup(f, { ...g0, rev: g0.rev + 1 });
+  const c = createSyncClient({ folder: async () => f, role: 'gerente', pcId: GPC, sellerId: null, intervalMs: 3000, now: () => new Date(), db: gdb, userName: async () => 'Outro', onState() {}, onStatus() {} });
+  await c.tick();
+  const g = (await readGroup(f))!;
+  expect(g.sellers.filter((x) => x.pcId === GPC).map((x) => x.id)).toEqual(['g1']);
+  expect(g.sellers).toHaveLength(3);
+  expect(g.pcs[GPC].sellerId).toBe('g1');
+});
+
 describe('dispatchGroupOp (a página nunca grava na pasta)', () => {
   const op: GroupOp = { t: 'updateSeller', id: 's3', patch: { name: 'Novo' } };
   test('com painel respondendo: envia a edição com opId', async () => {

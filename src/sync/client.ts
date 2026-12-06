@@ -552,7 +552,12 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     }
     // O gerente também é vendedor: o cadastro dele é conferido a cada sincronização até existir e estar na vaga dele.
     const linked = base.pcs[deps.pcId]?.sellerId;
-    if (!linked || !base.sellers.some((x) => x.id === linked && x.pcId === deps.pcId)) {
+    const linkedSeller = linked ? base.sellers.find((x) => x.id === linked) : undefined;
+    if (linkedSeller && linkedSeller.pcId !== deps.pcId) {
+      // Vaga aponta para um vendedor que existe, mas que não aponta para este PC: só religa (nunca cria outro).
+      base = { ...base, sellers: base.sellers.map((x) => (x.id === linked ? { ...x, pcId: deps.pcId } : x.pcId === deps.pcId ? { ...x, pcId: null } : x)) };
+      sync.metaDirty = true;
+    } else if (!linkedSeller) {
       let name = '';
       try { name = (await deps.userName?.())?.trim() ?? ''; } catch { /* sem nome: "Gerente" */ }
       const next = ensureManagerSeller(base, deps.pcId, name);
