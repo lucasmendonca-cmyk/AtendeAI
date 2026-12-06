@@ -33,12 +33,12 @@
 - Integração com a API Oficial do WhatsApp para clientes de alto volume.
 
 ## Verificado em
-Última verificação automatizada: 30/11/2026.
+Última verificação automatizada: 05/12/2026.
 
 | Verificação | Resultado |
 |---|---|
 | `npm run typecheck` | sem erros |
-| `npx vitest run` | 53 arquivos, 506 testes, todos passando (duas rodadas seguidas) |
+| `npx vitest run` | 57 arquivos, 542 testes, todos passando (duas rodadas seguidas) |
 | `npm run build` (loja) | sem erros; manifest sem `key`; sem `eval` no código gerado |
 | `npm run zip` | `release/AtendeAI-v1.0.0.zip` criado (15 arquivos, sem `.pem`) |
 | Capturas da loja | painel (com tela simulada do WhatsApp Web), construtor, dashboard e vendedores geradas com dados fictícios, no Chrome, renderizando os componentes reais com o menu lateral |
@@ -53,7 +53,11 @@ Checklist com dois perfis do Chrome apontando para a mesma pasta local (um geren
 - [ ] `/ola` funciona.
 - [ ] A etiqueta persiste depois do F5.
 - [ ] O dashboard mostra números.
-- [ ] A roleta entrega o contato ao vendedor certo.
+- [ ] A roleta entrega o contato ao vendedor certo (com o bot desligado, já na primeira mensagem).
+- [ ] Com a aba de Configurações aberta e o WhatsApp Web fechado, salvar mostra "Abra o WhatsApp Web neste computador para salvar esta alteração"; com ele aberto, salva.
+- [ ] Duas abas do WhatsApp Web no mesmo PC: só uma sincroniza; ao fechá-la, a outra assume.
+- [ ] Vendedor com licença vencida (relógio simulado) aparece offline e não recebe contatos.
+- [ ] Gerente reinstalado: com o antigo aberto, "Já existe um gerente ativo nesta pasta"; com o antigo fechado, o novo assume a vaga.
 - [ ] Na transferência entre vendedores, só um ganha o pedido simultâneo.
 - [ ] Teste grátis com relógio simulado: alerta no 8º dia e bloqueio no 11º.
 - [ ] Uma licença real do gerador é aceita e uma de outro produto é recusada.
