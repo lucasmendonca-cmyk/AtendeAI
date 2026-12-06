@@ -53,6 +53,8 @@ O AtendeAI tem dois lugares:
 
 Na aba de Configurações, o **menu fica do lado esquerdo**: Início, Licença, Fluxos, Funil, Vendedores, Distribuição, Follow-up, Dashboard, Configurações e Backup. A página aberta fica destacada. Para ganhar espaço, clique na setinha **‹** ao lado do nome AtendeAI: o menu fica só com os ícones (passe o mouse em cima para ver o nome). Clique em **›** para mostrar os nomes de novo. O computador lembra a sua escolha.
 
+> **Deixe o WhatsApp Web aberto para salvar.** As mudanças em Vendedores, Distribuição, Funil, Follow-up (limite por hora e automações) e a restauração de backup são gravadas pelo AtendeAI que está no WhatsApp Web deste computador. Se ele estiver fechado, aparece **"Abra o WhatsApp Web neste computador para salvar esta alteração"**: abra o WhatsApp Web e clique em salvar de novo (o que você digitou continua na tela).
+
 ## 5. Cadastrar e ver os vendedores
 1. No menu da esquerda, abra **Vendedores**.
 2. Quando um vendedor instalar e escolher a pasta, o computador dele aparece sozinho na lista.
@@ -63,8 +65,10 @@ Na aba de Configurações, o **menu fica do lado esquerdo**: Início, Licença, 
 ## 6. Distribuição dos contatos
 1. Abra **Distribuição**.
 2. Escolha como os contatos novos são distribuídos: roleta, porcentagem, fila livre ou manual.
-3. Marque quem entra na distribuição. Você também pode entrar.
+3. Marque quem entra na distribuição. Você também pode entrar: marque o seu nome.
 4. Clique em **Salvar**.
+
+Quando acontece: com o bot desligado (ou sem fluxo ativo), o contato novo é distribuído assim que manda a primeira mensagem. Com o bot ligado, ele é distribuído quando o bot passa a conversa para uma pessoa. Só recebe quem está online, não está ausente e está com a licença em dia. Se o grupo tem só o seu computador, os contatos novos ficam com você.
 
 ## 7. Montar o funil
 O funil são as etapas por onde o contato passa (por exemplo: Novo, Em atendimento, Concluído). Cada empresa monta o seu.
@@ -110,7 +114,9 @@ Clique em **Salvar automações**. Se a etapa escolhida for excluída do funil, 
 1. Abra **Backup**.
 2. Clique em **Fazer backup agora**. O arquivo também pode ser baixado.
 3. Todo dia o AtendeAI faz um backup sozinho na pasta de trabalho e guarda os 7 últimos.
-4. Para voltar, clique em **Restaurar de arquivo…**.
+4. Para voltar, clique em **Restaurar de arquivo…** (com o WhatsApp Web aberto neste computador). A restauração traz as configurações e os contatos do backup; os computadores do grupo continuam os de agora.
+
+**Trocar o computador do gerente (ou reinstalar):** feche o WhatsApp Web no computador antigo, instale no novo, escolha **Gerente** e a mesma pasta, e entre no WhatsApp Web com o número da empresa. Em poucos minutos o computador novo assume o lugar do antigo, com o seu cadastro e os seus contatos.
 
 ---
 
@@ -145,7 +151,7 @@ No lado direito do WhatsApp Web fica uma **faixa fina de ícones**. Cada ícone 
 | **Conversas** (lista) | Suas conversas, com filtro por etapa e etiqueta. |
 
 1. Você vê só os seus contatos. Os contatos sem dono aparecem para você pegar, se o gerente permitir.
-2. Se aparecer uma **bolinha amarela** no alto da faixa (licença vencendo em até 3 dias, problema com a pasta de trabalho, gerente offline ou você marcado como ausente), passe o mouse para ler o aviso ou clique nela para abrir o painel com o aviso. Se a licença vencer, o painel inteiro dá lugar à tela de licença.
+2. Se aparecer uma **bolinha amarela** no alto da faixa (licença vencendo em até 3 dias, problema com a pasta de trabalho, gerente offline ou você marcado como ausente), passe o mouse para ler o aviso ou clique nela para abrir o painel com o aviso. Se a licença ficar bloqueada (vencida, inválida, ou sem teste ou licença ativa), o painel inteiro dá lugar à tela de licença e este computador para de receber contatos novos até a licença voltar.
 3. No alto do painel, clique em **AtendeAI** para ver a licença, trocar as cores, marcar **Estou ausente** e abrir **Configurações**.
 
 ## 4. Respostas rápidas
@@ -179,5 +185,8 @@ No lado direito do WhatsApp Web fica uma **faixa fina de ícones**. Cada ícone 
 | **Grupo completo (4 de 4)** | Já tem 4 computadores. Peça ao gerente para remover um em **Vendedores → Remover PC**. |
 | **Este WhatsApp não é o número da empresa** | Você entrou com outro número. Saia e entre com o número da empresa. Se o gerente mudou de número de propósito, ele precisa confirmar a troca. |
 | **Gerente offline — bot pausado** | O computador do gerente está desligado ou sem o WhatsApp Web aberto. Peça para ligar. Enquanto isso os contatos novos ficam livres e você pode pegá-los. |
+| **Abra o WhatsApp Web neste computador para salvar esta alteração** | A aba de Configurações só salva com o WhatsApp Web aberto no computador do gerente. Abra e clique em salvar de novo. |
+| **Já existe um gerente ativo nesta pasta** | Outro computador ainda está como gerente desta pasta. Feche o WhatsApp Web (ou o Chrome) nele e espere alguns minutos: este computador assume sozinho. |
+| **O AtendeAI está ativo em outra aba do WhatsApp Web** | O WhatsApp Web está aberto em duas abas. Use uma só e feche a outra. |
 | A pasta não atualiza | No Google Drive, espere até 1 minuto e confira se o Drive para computador está conectado. |
 | Esqueci como usar | Fale com o Lucas: (31) 99798-0757. |

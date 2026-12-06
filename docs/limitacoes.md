@@ -20,6 +20,9 @@
 - **Edição simultânea do mesmo campo:** se o gerente e um vendedor mudam o mesmo campo ao mesmo tempo, **vale o pedido do vendedor**.
 - **Atraso do Google Drive.** Os arquivos podem levar de segundos a cerca de 1 minuto para chegar aos outros PCs.
 - A automação "Cliente sem responder → mover para [etapa]" só move contatos quando o gerente tem uma campanha de follow-up ligada.
+- **A aba de Configurações só salva com o WhatsApp Web aberto no PC do gerente.** Quem grava a pasta é o painel do gerente; sem ele, a alteração não é salva e a tela avisa.
+- **Trocar o PC do gerente exige o antigo desligado.** O PC novo só assume a vaga quando o antigo está parado há alguns intervalos de sincronização.
+- **Várias abas do WhatsApp Web:** só uma sincroniza com a pasta; as outras só mostram os dados e repassam as ações.
 - **O painel fica por cima da borda direita do WhatsApp Web.** Com a gaveta aberta ele cobre cerca de 360 px; recolhido, só a faixa de ícones (48 px). O WhatsApp Web em si não é redimensionado.
 
 ## Próximos passos
