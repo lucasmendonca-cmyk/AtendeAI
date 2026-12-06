@@ -9,12 +9,12 @@ import type { Lead, Perms, Role, Seller } from '../shared/types';
 import { autoBackup } from '../backup/backup';
 import { applyRequests } from './authority';
 import { FolderOfflineError, type FolderLike } from './folder';
-import { applyGroupOp, ensureManagerSeller, hasOp, type GroupOp } from './manage';
+import { applyGroupOp, ensureManagerSeller, hasOp, takeOverGerente, type GroupOp } from './manage';
 import { purgeSuggestions } from './suggestions';
 import { admitJoins, checkAccess, readJoins, requestJoin, type Access } from './membership';
 import {
   PATHS, appendRequest, emptyGroup, readCompanyNumber, readGroup, readPresences, readRequests, withManager, writeCompanyNumber, writeGroup, writePcLicense, writePresence,
-  type GroupState, type PcRequests, type RequestResult, type SharedLead, type SyncRequest,
+  type GroupState, type PcRequests, type Presence, type RequestResult, type SharedLead, type SyncRequest,
 } from './protocol';
 
 /** A pasta salva existe, mas o navegador não deu permissão (precisa "Reconectar pasta" na página do app). */
@@ -99,6 +99,8 @@ export function syncInterval(settings: { syncIntervalMs?: unknown } | undefined)
   const v = settings?.syncIntervalMs;
   return typeof v === 'number' && Number.isFinite(v) && v >= 1000 ? v : 3000;
 }
+
+export const GERENTE_ATIVO = 'Já existe um gerente ativo nesta pasta.';
 
 /** Presença mais velha que isso = PC parado. */
 export const presenceTimeoutMs = (intervalMs: number) => 3 * intervalMs + 10_000;
@@ -208,6 +210,10 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   let mirroredRev = -1;
   /** Presença por sellerId (última leitura). */
   let presences: Record<string, { online: boolean; absent: boolean }> = {};
+  /** Presença por pcId (última leitura, como está na pasta). */
+  let rawPresences: Record<string, Presence> = {};
+  /** Gerente: a pasta tem outra vaga de gerente ainda ativa (ou que este PC não pode assumir); nada é gravado. */
+  let otherGerente = false;
   const status: SyncStatus = { folder: 'sem_pasta', managerOnline: gerente, pendingLocal: 0, lastSyncAt: null, companyNumber: null, access };
   let lastEmitted = '';
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -247,8 +253,24 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     if (access.ok && gerente && hasFolder && companyNumber === null && !companyRead) {
       access = { ok: false, reason: 'aguardando_aprovacao', message: 'Conectando ao grupo… aguarde alguns segundos.' };
     }
+    if (access.ok && gerente && otherGerente) access = { ok: false, reason: 'gerente_ativo', message: GERENTE_ATIVO };
     status.access = access;
     status.companyNumber = companyNumber;
+  }
+
+  /**
+   * Outras vagas de gerente na pasta (gerente reinstalado, PC novo ou backup restaurado em outro PC). Este PC só as
+   * assume com o WhatsApp da empresa e se nenhuma delas deu sinal (presença) nos últimos 3× o intervalo.
+   */
+  function otherGerentes(s: GroupState): { ids: string[]; canTakeOver: boolean } {
+    const ids = Object.entries(s.pcs).filter(([id, p]) => p.role === 'gerente' && id !== deps.pcId).map(([id]) => id);
+    const now = deps.now().getTime();
+    const gone = (id: string) => {
+      const at = Date.parse(String(Object.hasOwn(rawPresences, id) ? rawPresences[id]?.at : ''));
+      return !Number.isFinite(at) || now - at > 3 * deps.intervalMs;
+    };
+    const sameNumber = !!companyNumber && !!waNumber && digits(companyNumber) === digits(waNumber);
+    return { ids, canTakeOver: sameNumber && ids.every(gone) };
   }
 
   async function openFolder(): Promise<FolderLike | null> {
@@ -508,6 +530,20 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     const fresh = sync.groupId !== gid || sync.baseRev === null;
     const useRemote = !!remote && (fresh || remote.rev > (sync.baseRev ?? -1));
     let base = await mergeLocal(useRemote ? remote! : state!, useRemote && fresh);
+    // Outra vaga de gerente: ativa (ou outro número) bloqueia este PC sem gravar nada; parada há mais de 3× o intervalo, este PC assume.
+    const others = otherGerentes(base);
+    otherGerente = others.ids.length > 0 && !others.canTakeOver;
+    if (otherGerente) {
+      state = base;
+      if (useRemote) sync = { ...sync, groupId: gid, baseRev: remote!.rev };
+      await mirrorMeta(state);
+      recomputeAccess();
+      return;
+    }
+    if (others.ids.length) {
+      base = takeOverGerente(base, others.ids, deps.pcId, iso());
+      sync.metaDirty = true;
+    }
     // O PC do gerente ocupa uma das vagas do grupo.
     const mine = base.pcs[deps.pcId];
     if (!mine?.approved || (mySellerId() && mine.sellerId !== mySellerId())) {
@@ -581,10 +617,13 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       await loadCompany(f);
       // Primeiro número visto num grupo sem número da empresa: vira o número da empresa (sem perguntar).
       if (companyNumber === null && waNumber && await writeCompanyNumber(f, waNumber)) { companyNumber = waNumber; await cacheCompany(); }
-      presences = readOnline(await readPresences(f)).bySeller;
+      rawPresences = await readPresences(f);
+      presences = readOnline(rawPresences).bySeller;
+      // Outro gerente: conferido de novo a cada tique (no syncFolder), que volta a bloquear se ainda for o caso.
+      otherGerente = false;
       recomputeAccess();
       // Número diferente: o gerente não admite PCs nem grava leads até confirmar a troca.
-      if (access.ok) { await syncFolder(f, true); await purgeOld(f); }
+      if (access.ok) { await syncFolder(f, true); if (!otherGerente) await purgeOld(f); }
     });
     // Pasta indisponível: o local segue valendo (marcado como sujo) até ela voltar.
     if (!reached) await absorbLocal();
@@ -661,6 +700,7 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       try {
         // Estado mais novo da pasta primeiro; depois a edição; depois a gravação.
         await syncFolder(f, false);
+        if (otherGerente) return { ok: false, error: GERENTE_ATIVO };
         error = await applyLocal(op);
         if (!error) await syncFolder(f, false);
         status.folder = 'ok';
@@ -688,7 +728,8 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   async function distributeGerente(leadId: string, reason: string, onlyUnowned = false) {
     if (!access.ok) return;
     // Estado e presença do momento; com a pasta fora do ar vale a última lida.
-    await withFolder(async (f) => { await syncFolder(f, false); presences = readOnline(await readPresences(f)).bySeller; });
+    await withFolder(async (f) => { await syncFolder(f, false); rawPresences = await readPresences(f); presences = readOnline(rawPresences).bySeller; });
+    if (otherGerente) return;
     await absorbLocal();
     const s = state!;
     const existing = Object.hasOwn(s.leads, leadId) ? s.leads[leadId] : undefined;

@@ -127,6 +127,7 @@ const ACCESS_TITLES = {
   numero_diferente: 'Número diferente do da empresa',
   sem_whatsapp: 'Entre no WhatsApp Web',
   removido: 'Computador removido',
+  gerente_ativo: 'Outro gerente ativo',
 } as const;
 
 /** Tela única quando o PC não pode usar o AtendeAI (sem vaga no grupo ou WhatsApp com outro número). */

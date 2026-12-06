@@ -3,7 +3,7 @@
 import {
   addStage, automationsOf, funnelOf, hasStage, isClosedStage, moveStage, stageRules, updateStage, type FunnelAutomations,
 } from '../crm/funnel';
-import { newId, shortId } from '../shared/ids';
+import { newId, nowIso, shortId } from '../shared/ids';
 import type { DistributionConfig, FunnelStage, Perms, Seller } from '../shared/types';
 import { deleteSeller, deleteStage } from './authority';
 import { DEFAULT_PERMS, SELLER_COLORS, removePc } from './membership';
@@ -131,6 +131,23 @@ export function restoreGroup(current: GroupState, snapshot: GroupState): GroupSt
   }
   // Cada vendedor aponta para o PC que o tem na vaga (ou para nenhum).
   for (const x of s.sellers) x.pcId = Object.entries(s.pcs).find(([, p]) => p.sellerId === x.id)?.[0] ?? null;
+  return s;
+}
+
+/**
+ * PC novo do gerente (reinstalação, troca de PC) assume a vaga do gerente antigo: as vagas antigas saem e o vendedor do
+ * gerente (o do PC antigo; senão o deste PC) passa a ser deste PC. Vendedores que estavam nos PCs antigos ficam sem PC.
+ */
+export function takeOverGerente(state: GroupState, oldPcIds: string[], pcId: string, now: string = nowIso()): GroupState {
+  const s = structuredClone(state);
+  const valid = (id: string | null | undefined): id is string => !!id && s.sellers.some((x) => x.id === id);
+  const sellerId = oldPcIds.map((id) => s.pcs[id]?.sellerId).find(valid) ?? (valid(s.pcs[pcId]?.sellerId) ? s.pcs[pcId].sellerId : null);
+  for (const id of oldPcIds) delete s.pcs[id];
+  s.pcs[pcId] = { sellerId, approved: true, role: 'gerente', joinedAt: s.pcs[pcId]?.joinedAt ?? now };
+  for (const x of s.sellers) {
+    if (x.id === sellerId) x.pcId = pcId;
+    else if (x.pcId === pcId || (x.pcId && oldPcIds.includes(x.pcId))) x.pcId = null;
+  }
   return s;
 }
 

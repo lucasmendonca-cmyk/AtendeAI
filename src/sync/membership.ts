@@ -13,7 +13,7 @@ export const SELLER_COLORS = ['#7FB5E6', '#8FD1A8', '#F2C078', '#E8A0B4', '#B7A1
 /** `rejoin`: pedido feito por um PC removido (clique em "Pedir para entrar de novo"). */
 export interface JoinRequest { pcId: string; name: string; machineKey: string; waNumber: string; at: string; rejoin?: boolean }
 
-export type AccessReason = 'aguardando_aprovacao' | 'grupo_cheio' | 'numero_diferente' | 'sem_whatsapp' | 'removido';
+export type AccessReason = 'aguardando_aprovacao' | 'grupo_cheio' | 'numero_diferente' | 'sem_whatsapp' | 'removido' | 'gerente_ativo';
 export type Access = { ok: true } | { ok: false; reason: AccessReason; message: string };
 
 export const last4 = (n: string) => n.replace(/\D/g, '').slice(-4);
