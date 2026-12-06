@@ -149,7 +149,7 @@ describe('restauração do grupo (gerente)', () => {
     const before = (await readGroup(f))!;
 
     const restored = { ...emptyGroup(), leads: { '5531900000001@c.us': lead('5531900000001@c.us', 'Novo') }, tags: ['vip'] };
-    const dispatch = (op: any) => dispatchGroupOp(op, { folder: async () => f, send: async (o) => client.applyOp(o) });
+    const dispatch = (op: any) => dispatchGroupOp(op, { send: async (o) => client.applyOp(o) });
     const backup = { format: 1, app: 'atendeai', role: 'gerente', pcId: GPC, createdAt: '', settings: { ai: { provider: null, keyEnc: null } }, quickReplies: [], notes: [], tags: [], flows: [], group: restored } as unknown as BackupFile;
     await restoreBackup(backup, { folder: f, role: 'gerente', dispatch, db: cdb });
 
@@ -177,7 +177,7 @@ describe('restauração do grupo (gerente)', () => {
     const storage = { get: vi.fn(async () => ({ role: 'gerente', license: 'LIC1.x.y' })), set: vi.fn(), remove: vi.fn(), clear: vi.fn() };
     (globalThis as any).chrome = { storage: { local: storage } };
     try {
-      await restoreBackup(b, { folder: f, dispatch: (op) => dispatchGroupOp(op, { folder: async () => f, send: async (o) => client.applyOp(o) }), db: cdb });
+      await restoreBackup(b, { folder: f, dispatch: (op) => dispatchGroupOp(op, { send: async (o) => client.applyOp(o) }), db: cdb });
     } finally { delete (globalThis as any).chrome; }
     expect((await readGroup(f))!).toMatchObject({ funnel, automations });
     expect(storage.set).not.toHaveBeenCalled();

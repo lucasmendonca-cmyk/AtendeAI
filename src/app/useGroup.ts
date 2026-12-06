@@ -1,9 +1,10 @@
-// Leitura periódica e edição do grupo na página do app (só gerente). Sem client de sincronização: usa a pasta salva direto.
+// Leitura periódica e edição do grupo na página do app (só gerente). Lê a pasta salva direto; as edições vão ao painel do
+// gerente no WhatsApp Web (único escritor do estado.json), nunca direto para a pasta.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { collectHwRaw } from '../license/hwid';
 import { computeStatus } from '../license/status';
 import { FolderOfflineError, openSavedFolder, type FolderLike } from '../sync/folder';
-import { GroupMissingError, managerSeller, type GroupOp } from '../sync/manage';
+import { GroupMissingError, type GroupOp } from '../sync/manage';
 import { dispatchGroupOp, type DispatchDeps } from './groupOp';
 import { MAX_PCS, readJoins, type JoinRequest } from '../sync/membership';
 import { readGroup, readPcLicense, readPresences, type GroupState, type PcLicense, type Presence } from '../sync/protocol';
@@ -63,26 +64,18 @@ export function useGroup(opts: UseGroupOpts = {}) {
   const optsRef = useRef(opts);
   optsRef.current = opts;
   const alive = useRef(true);
-  const ensuring = useRef(false);
-  const deps = (): DispatchDeps => ({ folder: optsRef.current.folder ?? openSavedFolder, send: optsRef.current.send, timeoutMs: optsRef.current.opTimeoutMs });
+  const deps = (): DispatchDeps => ({ send: optsRef.current.send, timeoutMs: optsRef.current.opTimeoutMs });
 
   const load = useCallback(async () => {
     try {
       const o = optsRef.current;
       const f = await (o.folder ?? openSavedFolder)();
       if (!f) throw new Error('sem_pasta');
-      const got = await chrome.storage.local.get(['pcId', 'userName']);
+      const got = await chrome.storage.local.get(['pcId']);
       const pcId = (got.pcId as string | undefined) ?? '';
       const state = await readGroup(f);
       if (!state) throw new GroupMissingError();
-      // Cadastro do próprio gerente: pedido único (pela mesma via das demais edições), nunca a cada leitura.
-      if (pcId && state.pcs[pcId]?.role === 'gerente' && !managerSeller(state) && !ensuring.current) {
-        ensuring.current = true;
-        void dispatchGroupOp({ t: 'ensureManagerSeller', pcId, name: ((got.userName as string | undefined) ?? '').trim() }, deps()).then((r) => {
-          if (!r.ok) ensuring.current = false;
-          else void load();
-        });
-      }
+      // O cadastro do próprio gerente como vendedor é feito pelo painel a cada sincronização (client.ts).
       const presences = await readPresences(f);
       const all = await readJoins(f, isPcId);
       const removed = state.removed ?? {};
@@ -106,7 +99,7 @@ export function useGroup(opts: UseGroupOpts = {}) {
     return () => { alive.current = false; clearInterval(id); };
   }, [load, opts.pollMs]);
 
-  /** Envia uma edição do gerente (painel ou pasta) e atualiza a tela. */
+  /** Envia uma edição do gerente ao painel e atualiza a tela. Se não salvou, a tela mantém a edição para tentar de novo. */
   const update = useCallback(async (op: GroupOp): Promise<boolean> => {
     const r = await dispatchGroupOp(op, deps());
     if (!r.ok) setView((v) => ({ ...v, error: r.error || 'Não foi possível salvar a alteração.' }));

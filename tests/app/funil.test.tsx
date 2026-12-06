@@ -1,3 +1,7 @@
+import 'fake-indexeddb/auto';
+import { AtendeAIDb } from '../../src/crm/db';
+import { createSyncClient, type SyncClient } from '../../src/sync/client';
+import type { GroupOp } from '../../src/sync/manage';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -25,12 +29,24 @@ async function setup(patch: (g: GroupState) => void = () => {}): Promise<FolderL
   g.leads = { [L1]: lead(L1, 'aguardando') };
   patch(g);
   await writeGroup(f, g);
+  await startPanel(f);
   return f;
 }
-const opts = (f: FolderLike) => ({ opts: { folder: async () => f, selfLicense: async () => null, pollMs: 60_000 } });
+
+/** Painel do gerente no WhatsApp Web (o único que grava o estado.json); a página envia as edições a ele. */
+const pdb = new AtendeAIDb('AtendeAI-funil-painel');
+const panels = new Map<FolderLike, SyncClient>();
+async function startPanel(f: FolderLike) {
+  const c = createSyncClient({ folder: async () => f, role: 'gerente', pcId: GPC, sellerId: null, intervalMs: 3000, now: () => new Date(), db: pdb, userName: async () => 'Lia', onState() {}, onStatus() {} });
+  await c.tick();
+  panels.set(f, c);
+}
+const sendToPanel = (f: FolderLike) => (op: GroupOp) => panels.get(f)!.applyOp(op);
+const opts = (f: FolderLike) => ({ opts: { folder: async () => f, selfLicense: async () => null, pollMs: 60_000, send: sendToPanel(f) } });
 const stages = async (f: FolderLike) => funnelOf(await readGroup(f));
 
-beforeEach(() => {
+beforeEach(async () => {
+  await Promise.all([pdb.leads.clear(), pdb.kv.clear(), pdb.outbox.clear()]);
   (globalThis as any).chrome = { storage: { local: { get: vi.fn(async () => ({ pcId: GPC, userName: 'Lia', role: 'gerente' })), set: vi.fn(async () => {}) } } };
 });
 afterEach(cleanup);

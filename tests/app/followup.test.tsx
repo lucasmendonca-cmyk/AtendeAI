@@ -92,7 +92,7 @@ describe('página Follow-up', () => {
     const cap = await screen.findByLabelText('Limite por hora');
     await user.clear(cap); await user.type(cap, '15');
     await user.click(screen.getByRole('button', { name: 'Salvar' }));
-    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ t: 'group:op', op: { t: 'setFollowupCap', perHour: 15 } }));
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledWith({ t: 'group:op', op: expect.objectContaining({ t: 'setFollowupCap', perHour: 15 }) }));
     await user.click(screen.getByRole('button', { name: 'Enviar como sugestão' }));
     const dlg = screen.getByRole('dialog');
     expect(within(dlg).queryByText('Gê')).toBeNull();
@@ -172,7 +172,7 @@ describe('funil na página Follow-up', () => {
     await user.selectOptions(within(box).getByLabelText('Etapa quando o cliente responde'), 'novo');
     await user.click(within(box).getByRole('button', { name: 'Salvar automações' }));
     await waitFor(() => expect(sendMessage).toHaveBeenCalledWith({
-      t: 'group:op', op: { t: 'setAutomations', automations: { lostStageId: 'frio', exhaustedStageId: 'sem_retorno', replyStageId: 'novo' } },
+      t: 'group:op', op: expect.objectContaining({ t: 'setAutomations', automations: { lostStageId: 'frio', exhaustedStageId: 'sem_retorno', replyStageId: 'novo' } }),
     }));
     expect(await within(box).findByText('Automações salvas.')).toBeTruthy();
   });

@@ -49,6 +49,8 @@ export interface GroupState {
   funnel?: FunnelStage[];
   /** Etapas usadas pelas automações do follow-up (gerente). Ausente: os padrões. */
   automations?: FunnelAutomations;
+  /** Últimas edições do gerente já aplicadas (GroupOp.opId): reaplicar uma delas não faz nada. */
+  opIds?: string[];
 }
 
 export type SyncRequest = {

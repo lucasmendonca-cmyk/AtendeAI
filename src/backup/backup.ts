@@ -160,7 +160,7 @@ export async function restoreBackup(raw: BackupFile, opts: RestoreOpts): Promise
   const role = opts.role !== undefined ? opts.role : await localRole(d);
 
   if (b.group && role === 'gerente') {
-    const dispatch = opts.dispatch ?? ((o: GroupOp) => dispatchGroupOp(o, { folder: async () => opts.folder }));
+    const dispatch = opts.dispatch ?? ((o: GroupOp) => dispatchGroupOp(o));
     const r = await dispatch({ t: 'replaceGroup', state: b.group });
     if (!r.ok) {
       if (opts.folder) throw new Error(r.error ?? 'Não foi possível restaurar o grupo.');

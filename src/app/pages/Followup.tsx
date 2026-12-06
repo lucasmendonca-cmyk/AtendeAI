@@ -49,7 +49,7 @@ function Automations({ data, folder, onSaved }: { data: Loaded; folder: () => Pr
   const set = (p: Partial<FunnelAutomations>) => { setA((x) => ({ ...x, ...p })); setMsg(null); };
   async function save() {
     if (!(await folder().catch(() => null))) { setMsg({ ok: false, text: 'Conecte a pasta de trabalho para mudar as automações.' }); return; }
-    const r = await dispatchGroupOp({ t: 'setAutomations', automations: a }, { folder });
+    const r = await dispatchGroupOp({ t: 'setAutomations', automations: a });
     setMsg(r.ok ? { ok: true, text: 'Automações salvas.' } : { ok: false, text: r.error ?? 'Não foi possível salvar.' });
     if (r.ok) onSaved();
   }
@@ -190,7 +190,7 @@ export function Followup({ opts = {} }: { opts?: FollowupPageOpts }) {
     setList(next); setDraft(c);
     // Sem pasta (um só PC) não há grupo: vale o limite desta campanha.
     if (gerente && c.perHour !== data!.cap && (await folder().catch(() => null))) {
-      const r = await dispatchGroupOp({ t: 'setFollowupCap', perHour: c.perHour }, { folder });
+      const r = await dispatchGroupOp({ t: 'setFollowupCap', perHour: c.perHour });
       if (!r.ok) { setMsg({ ok: false, text: `Salvo neste computador, mas o limite por hora não chegou aos vendedores: ${r.error ?? 'tente de novo.'}` }); return; }
     }
     setMsg({ ok: true, text: problem ? `Salvo (desligado): ${problem}` : 'Salvo.' });

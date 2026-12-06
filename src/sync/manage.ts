@@ -1,14 +1,13 @@
-// Edições do gerente sobre o estado do grupo (vendedores, permissões, distribuição, PCs, funil). Funções puras + gravação na pasta.
-// Usado pela página do app, que não tem client de sincronização próprio: lê o estado.json, aplica a mudança e grava com rev + 1.
+// Edições do gerente sobre o estado do grupo (vendedores, permissões, distribuição, PCs, funil). Funções puras.
+// A página do app monta a edição (com ids e opId) e a envia ao painel do gerente, o único que grava o estado.json.
 import {
   addStage, automationsOf, funnelOf, hasStage, isClosedStage, moveStage, stageRules, updateStage, type FunnelAutomations,
 } from '../crm/funnel';
-import { newId, nowIso, shortId } from '../shared/ids';
+import { newId, shortId } from '../shared/ids';
 import type { DistributionConfig, FunnelStage, Perms, Seller } from '../shared/types';
 import { deleteSeller, deleteStage } from './authority';
-import type { FolderLike } from './folder';
 import { DEFAULT_PERMS, SELLER_COLORS, removePc } from './membership';
-import { readGroup, withManager, writeGroup, type GroupState } from './protocol';
+import { withManager, type GroupState } from './protocol';
 
 export const ALL_PERMS: Perms = {
   transferir: true, moverFunil: true, pegarFila: true, verOutros: true, etiquetas: true,
@@ -30,18 +29,21 @@ export const PERM_LABELS: Record<keyof Perms, string> = {
 
 /**
  * Edição do gerente sobre o estado do grupo, serializável: a página do app a envia ao painel do gerente (único escritor
- * do estado.json); sem painel aberto, a própria página aplica na pasta (nenhum outro escritor existe então).
+ * do estado.json). Sem painel aberto a edição não é salva (a página pede para abrir o WhatsApp Web).
+ * `opId`: identificador da edição; a mesma edição aplicada de novo não faz nada (ver `applyGroupOp`).
+ * `id` de addSeller/addStage: gerado na página, para que reaplicar nunca crie dois.
  */
-export type GroupOp =
+export type GroupOp = GroupOpBody & { opId?: string };
+type GroupOpBody =
   | { t: 'ensureManagerSeller'; pcId: string; name: string }
-  | { t: 'addSeller'; name: string }
+  | { t: 'addSeller'; name: string; id?: string }
   | { t: 'updateSeller'; id: string; patch: Partial<Pick<Seller, 'name' | 'color' | 'absent' | 'perms'>> }
   | { t: 'linkPc'; sellerId: string; pcId: string | null }
   | { t: 'deleteSeller'; sellerId: string; destino: string | null }
   | { t: 'removePc'; pcId: string; destino: string | null }
   | { t: 'setDistribution'; mode: DistributionConfig['mode']; members: string[]; weights: Record<string, number>; managerServes: boolean }
   | { t: 'setFollowupCap'; perHour: number }
-  | { t: 'addStage'; name: string; color: string; mark: FunnelStage['mark'] }
+  | { t: 'addStage'; name: string; color: string; mark: FunnelStage['mark']; id?: string }
   | { t: 'updateStage'; id: string; patch: Partial<Pick<FunnelStage, 'name' | 'color' | 'mark'>> }
   | { t: 'moveStage'; id: string; dir: -1 | 1 }
   /** `targetId`: para onde vão os leads da etapa; null só para etapa sem leads. */
@@ -50,23 +52,51 @@ export type GroupOp =
   | { t: 'replaceGroup'; state: GroupState }
   | { t: 'batch'; ops: GroupOp[] };
 
-/** Pura. Pode lançar (ex.: remover o PC do gerente) com mensagem em português. */
+/** Quantos opIds recentes o estado guarda (edições repetidas chegam em segundos, não depois de dezenas de outras). */
+export const OP_IDS_MAX = 50;
+
+/** Completa a edição na página: ids das entidades novas e o opId. Edição já carimbada fica como está. */
+export function stampOp(op: GroupOp): GroupOp {
+  const ids = (o: GroupOp): GroupOp => {
+    if (o.t === 'addSeller' && !o.id) return { ...o, id: newId() };
+    if (o.t === 'addStage' && !o.id) return { ...o, id: shortId() };
+    if (o.t === 'batch') return { ...o, ops: o.ops.map(ids) };
+    return o;
+  };
+  return { ...ids(op), opId: op.opId ?? newId() };
+}
+
+/** A edição `opId` já está no estado. */
+export const hasOp = (s: GroupState, opId: string | undefined) => !!opId && (s.opIds ?? []).includes(opId);
+
+/**
+ * Pura. Pode lançar (ex.: remover o PC do gerente) com mensagem em português.
+ * Com `opId`: edição já aplicada devolve o estado como está; senão aplica e guarda o opId (só os últimos OP_IDS_MAX).
+ */
 export function applyGroupOp(state: GroupState, op: GroupOp): GroupState {
+  if (hasOp(state, op.opId)) return state;
+  const next = applyBody(state, op);
+  return op.opId ? { ...next, opIds: [...(next.opIds ?? []), op.opId].slice(-OP_IDS_MAX) } : next;
+}
+
+function applyBody(state: GroupState, op: GroupOp): GroupState {
   switch (op.t) {
     case 'ensureManagerSeller': return ensureManagerSeller(state, op.pcId, op.name);
-    case 'addSeller': return addSeller(state, op.name);
+    case 'addSeller': return addSeller(state, op.name, op.id);
     case 'updateSeller': return updateSeller(state, op.id, op.patch);
     case 'linkPc': return linkPc(state, op.sellerId, op.pcId);
     case 'deleteSeller': return deleteSellerAndPc(state, op.sellerId, op.destino);
     case 'removePc': return removePc(state, op.pcId, op.destino);
     case 'setDistribution': return setDistribution(state, op);
     case 'setFollowupCap': return setFollowupCap(state, op.perHour);
-    case 'addStage': return withFunnel(state, addStage(funnelOf(state), { id: freshStageId(state), name: op.name, color: op.color, mark: op.mark }));
+    case 'addStage':
+      if (op.id && hasStage(funnelOf(state), op.id)) return state;
+      return withFunnel(state, addStage(funnelOf(state), { id: op.id ?? freshStageId(state), name: op.name, color: op.color, mark: op.mark }));
     case 'updateStage': return withFunnel(state, updateStage(funnelOf(state), op.id, op.patch));
     case 'moveStage': return withFunnel(state, moveStage(funnelOf(state), op.id, op.dir));
     case 'deleteStage': return deleteStage(state, op.id, op.targetId);
     case 'setAutomations': return setAutomations(state, op.automations);
-    case 'replaceGroup': return { ...structuredClone(op.state), rev: state.rev + 1 };
+    case 'replaceGroup': return restoreGroup(state, op.state);
     case 'batch': return op.ops.reduce(applyGroupOp, state);
     default: throw new Error('Alteração desconhecida.');
   }
@@ -77,17 +107,31 @@ export class GroupMissingError extends Error {
 }
 
 /**
- * Lê o estado da pasta, aplica `mutator` e grava com rev + 1.
- * Se o painel do gerente (outro documento, mesmo PC) gravar entre a leitura e a escrita, o painel adota o estado mais novo
- * no tique seguinte (baseRev) e preserva os leads sujos do banco local; a janela é de milissegundos.
+ * Restauração de backup: configuração e leads vêm do backup; as vagas (`pcs`), os PCs removidos, as respostas aos
+ * pedidos (`acks`) e os opIds continuam os atuais (voltar com eles reaplicaria pedidos já respondidos e traria PCs antigos).
+ * Vendedores ligados a PCs atuais que o backup não conhece são mantidos; o vendedor do gerente no backup passa a ser
+ * o do gerente atual quando o atual não está no backup (restaurar em PC novo).
  */
-export async function updateGroupInFolder(f: FolderLike, mutator: (s: GroupState) => GroupState, now: string = nowIso()): Promise<GroupState> {
-  const cur = await readGroup(f);
-  if (!cur) throw new GroupMissingError();
-  const next = mutator(structuredClone(cur));
-  const written: GroupState = { ...next, rev: cur.rev + 1, updatedAt: now };
-  await writeGroup(f, written);
-  return written;
+export function restoreGroup(current: GroupState, snapshot: GroupState): GroupState {
+  const s = structuredClone(snapshot);
+  s.pcs = structuredClone(current.pcs);
+  s.acks = structuredClone(current.acks);
+  if (current.removed) s.removed = { ...current.removed }; else delete s.removed;
+  if (current.opIds) s.opIds = [...current.opIds]; else delete s.opIds;
+  s.rev = current.rev + 1;
+  const known = (id: string | null) => !!id && s.sellers.some((x) => x.id === id);
+  const snapMgr = managerSeller(snapshot)?.id ?? null;
+  const linked = (id: string) => Object.values(s.pcs).some((p) => p.sellerId === id);
+  for (const pc of Object.values(s.pcs)) {
+    if (known(pc.sellerId)) continue;
+    const cur = pc.sellerId ? current.sellers.find((x) => x.id === pc.sellerId) : undefined;
+    if (pc.role === 'gerente' && snapMgr && known(snapMgr) && !linked(snapMgr)) pc.sellerId = snapMgr;
+    else if (cur) s.sellers.push(structuredClone(cur));
+    else pc.sellerId = null;
+  }
+  // Cada vendedor aponta para o PC que o tem na vaga (ou para nenhum).
+  for (const x of s.sellers) x.pcId = Object.entries(s.pcs).find(([, p]) => p.sellerId === x.id)?.[0] ?? null;
+  return s;
 }
 
 /** Vendedor ligado ao PC do gerente (a vaga com role 'gerente'). */
@@ -114,9 +158,10 @@ export function ensureManagerSeller(state: GroupState, pcId: string, name: strin
   return withManager(s, pcId, seller.id);
 }
 
-export function addSeller(state: GroupState, name: string): GroupState {
+export function addSeller(state: GroupState, name: string, id: string = newId()): GroupState {
+  if (state.sellers.some((x) => x.id === id)) return state;
   const s = structuredClone(state);
-  s.sellers.push({ id: newId(), name: name.trim().slice(0, 60) || 'Vendedor', color: nextColor(s), pcId: null, absent: false, perms: { ...DEFAULT_PERMS } });
+  s.sellers.push({ id, name: name.trim().slice(0, 60) || 'Vendedor', color: nextColor(s), pcId: null, absent: false, perms: { ...DEFAULT_PERMS } });
   return s;
 }
 

@@ -1,3 +1,7 @@
+import 'fake-indexeddb/auto';
+import { AtendeAIDb } from '../../src/crm/db';
+import { createSyncClient, type SyncClient } from '../../src/sync/client';
+import type { GroupOp } from '../../src/sync/manage';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -34,19 +38,31 @@ async function setup(patch: (g: GroupState) => void = () => {}): Promise<FolderL
   g.leads = { '5531900000001@c.us': lead('5531900000001@c.us', 's2'), '5531900000002@c.us': lead('5531900000002@c.us', 's2', 'concluido') };
   patch(g);
   await writeGroup(f, g);
+  await startPanel(f);
   return f;
 }
-const opts = (f: FolderLike) => ({ opts: { folder: async () => f, selfLicense: async () => null, pollMs: 60_000 } });
+
+/** Painel do gerente no WhatsApp Web (o único que grava o estado.json); a página envia as edições a ele. */
+const pdb = new AtendeAIDb('AtendeAI-vendedores-painel');
+const panels = new Map<FolderLike, SyncClient>();
+async function startPanel(f: FolderLike) {
+  const c = createSyncClient({ folder: async () => f, role: 'gerente', pcId: GPC, sellerId: null, intervalMs: 3000, now: () => new Date(), db: pdb, userName: async () => 'Lia', onState() {}, onStatus() {} });
+  await c.tick();
+  panels.set(f, c);
+}
+const sendToPanel = (f: FolderLike) => (op: GroupOp) => panels.get(f)!.applyOp(op);
+const opts = (f: FolderLike) => ({ opts: { folder: async () => f, selfLicense: async () => null, pollMs: 60_000, send: sendToPanel(f) } });
 
 let role = 'gerente';
-beforeEach(() => {
+beforeEach(async () => {
+  await Promise.all([pdb.leads.clear(), pdb.kv.clear(), pdb.outbox.clear()]);
   role = 'gerente';
   (globalThis as any).chrome = { storage: { local: { get: vi.fn(async () => ({ pcId: GPC, userName: 'Lia', role })), set: vi.fn(async () => {}) } } };
 });
 afterEach(cleanup);
 
 describe('Vendedores', () => {
-  test('o gerente também vira vendedor na primeira abertura, com as cores e o contador de PCs', async () => {
+  test('o gerente também vira vendedor (pelo painel), com as cores e o contador de PCs', async () => {
     const f = await setup();
     render(<Vendedores {...opts(f)} />);
     expect(await screen.findByText('Lia (gerente)')).toBeTruthy();
@@ -140,16 +156,36 @@ describe('Vendedores', () => {
   });
 });
 
-describe('cadastro do gerente', () => {
-  test('o pedido ensureManagerSeller sai uma vez só, mesmo com várias leituras, e vai pelo painel quando ele responde', async () => {
-    const f = await setup();
-    const send = vi.fn(async () => ({ ok: true }));
+describe('página sem o painel do gerente (WhatsApp Web fechado)', () => {
+  test('ao abrir, a página não pede nada ao painel e nunca grava na pasta', async () => {
+    const f = memoryFolder();
+    await initFolder(f, 'Loja', GPC);
+    const before = JSON.stringify([...(f as ReturnType<typeof memoryFolder>).files]);
+    const send = vi.fn(async () => undefined);
     render(<Vendedores opts={{ folder: async () => f, selfLicense: async () => null, pollMs: 20, send }} />);
-    await screen.findByText('PCs: 3 de 4');
-    await new Promise((r) => setTimeout(r, 150));
-    expect(send).toHaveBeenCalledTimes(1);
-    expect(send).toHaveBeenCalledWith({ t: 'ensureManagerSeller', pcId: GPC, name: 'Lia' });
-    expect((await readGroup(f))!.sellers).toHaveLength(2); // a página não gravou: quem grava é o painel
+    await screen.findByText('PCs: 1 de 4');
+    await new Promise((r) => setTimeout(r, 100));
+    expect(send).not.toHaveBeenCalled();
+    expect(JSON.stringify([...(f as ReturnType<typeof memoryFolder>).files])).toBe(before);
+  });
+
+  test('Adicionar sem painel: pede para abrir o WhatsApp Web, mantém o nome e salva ao tentar de novo com o painel aberto', async () => {
+    const f = await setup();
+    const user = userEvent.setup();
+    let panelOpen = false;
+    const send = vi.fn(async (op: GroupOp) => (panelOpen ? panels.get(f)!.applyOp(op) : undefined));
+    render(<Vendedores opts={{ folder: async () => f, selfLicense: async () => null, pollMs: 60_000, send }} />);
+    await user.click(await screen.findByRole('button', { name: /Adicionar vendedor/ }));
+    await user.type(screen.getByLabelText('Nome'), 'Caio');
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('Abra o WhatsApp Web neste computador para salvar esta alteração.');
+    expect((screen.getByLabelText('Nome') as HTMLInputElement).value).toBe('Caio');
+    expect((await readGroup(f))!.sellers.map((x) => x.name)).not.toContain('Caio');
+    panelOpen = true;
+    await user.click(screen.getByRole('button', { name: 'Adicionar' }));
+    await waitFor(async () => expect((await readGroup(f))!.sellers.filter((x) => x.name === 'Caio')).toHaveLength(1));
+    // A mesma edição foi reenviada (mesmo id e opId): se a primeira tivesse chegado atrasada, não haveria dois.
+    expect(send.mock.calls[1][0]).toEqual(send.mock.calls[0][0]);
   });
 });
 

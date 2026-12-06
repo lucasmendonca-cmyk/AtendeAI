@@ -1,4 +1,5 @@
 import type { GroupOp } from '../sync/manage';
+import type { WriterCall } from '../sync/writer';
 
 /** Única origem com quem o painel (iframe) conversa. */
 export const WA_ORIGIN = 'https://web.whatsapp.com';
@@ -27,7 +28,9 @@ export interface ChatSummary {
 }
 
 /** Mensagens da extensão para o service worker. */
-export type RuntimeMsg = { t: 'license:status' } | { t: 'app:open'; page: AppPage } | { t: 'group:op'; op: GroupOp };
+export type RuntimeMsg = { t: 'license:status' } | { t: 'app:open'; page: AppPage } | { t: 'group:op'; op: GroupOp }
+  /** Painel sem a trava de escritor → painel escritor (outra aba). */
+  | { t: 'sync:call'; call: WriterCall };
 
 export type RuntimeReply<T extends RuntimeMsg> = T extends { t: 'group:op' }
   ? { ok: boolean; error?: string }

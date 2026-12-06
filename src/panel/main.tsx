@@ -9,6 +9,7 @@ import { getSettings } from '../shared/settings';
 import type { Role } from '../shared/types';
 import { createSyncClient, FolderPermissionError, syncInterval } from '../sync/client';
 import { fsFolder, getSavedFolder, type FolderLike } from '../sync/folder';
+import { acquireWriterLock, createReaderClient, runWriterCall, singleWriter, type WriterCall } from '../sync/writer';
 import { Panel, readLicense, type PanelSync, type SyncView } from './Panel';
 
 
@@ -41,27 +42,46 @@ async function startSync(): Promise<PanelSync> {
   const listeners = new Set<() => void>();
   const set = (patch: Partial<SyncView>) => { view = { ...view, ...patch }; listeners.forEach((fn) => fn()); };
 
-  const client = role && pcId ? createSyncClient({
-    folder: savedFolder, role, pcId, sellerId, intervalMs: syncInterval(settings), now: () => new Date(),
+  const userName = async () => ((await chrome.storage.local.get('userName')).userName as string | undefined)?.trim() ?? null;
+  const onState = (state: SyncView['state']) => set({ state });
+  const onStatus = (status: SyncView['status']) => set({ status });
+  const onResult = (result: NonNullable<SyncView['result']>) => { if (!result.ok) set({ result }); };
+  const intervalMs = syncInterval(settings);
+  const writer = role && pcId ? createSyncClient({
+    folder: savedFolder, role, pcId, sellerId, intervalMs, now: () => new Date(),
     version: chrome.runtime.getManifest().version,
     license: cachedLicense,
+    userName,
     identity: async () => {
-      const name = ((await chrome.storage.local.get('userName')).userName as string | undefined)?.trim();
+      const name = await userName();
       return name ? { name, machineKey: await machineKeyFromRaw(await collectHwRaw()) } : null;
     },
-    onState: (state) => set({ state }),
-    onStatus: (status) => set({ status }),
-    onResult: (result) => { if (!result.ok) set({ result }); },
+    onState, onStatus, onResult,
+  }) : null;
+  // Uma aba do WhatsApp Web por vez sincroniza (trava do navegador); as outras só leem e repassam as ações a ela.
+  const client = writer && role ? singleWriter({
+    writer,
+    reader: createReaderClient({
+      role, intervalMs, now: () => new Date(), onState, onStatus, onResult,
+      forward: (call: WriterCall) => chrome.runtime.sendMessage({ t: 'sync:call', call } satisfies RuntimeMsg),
+    }),
+    acquire: acquireWriterLock,
+    onWriter: () => {
+      chrome.runtime.onMessage.addListener((msg: RuntimeMsg, _sender, sendResponse) => {
+        // Edições do gerente vindas da página do app: só o escritor responde (o único que grava o estado.json).
+        if (msg?.t === 'group:op' && role === 'gerente') {
+          writer.applyOp(msg.op).then(sendResponse, () => sendResponse({ ok: false, error: 'Não foi possível aplicar a alteração.' }));
+          return true;
+        }
+        if (msg?.t === 'sync:call') {
+          runWriterCall(writer, msg.call).then(sendResponse, () => sendResponse(undefined));
+          return true;
+        }
+        return false;
+      });
+    },
   }) : null;
   client?.start();
-  // Edições do gerente vindas da página do app: este painel é o único escritor do estado.json.
-  if (client && role === 'gerente') {
-    chrome.runtime.onMessage.addListener((msg: RuntimeMsg, _sender, sendResponse) => {
-      if (msg?.t !== 'group:op') return false;
-      client.applyOp(msg.op).then(sendResponse, () => sendResponse({ ok: false, error: 'Não foi possível aplicar a alteração.' }));
-      return true;
-    });
-  }
   window.addEventListener('pagehide', () => client?.stop());
 
   return {

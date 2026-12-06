@@ -9,7 +9,7 @@ import type { Lead, Perms, Role, Seller } from '../shared/types';
 import { autoBackup } from '../backup/backup';
 import { applyRequests } from './authority';
 import { FolderOfflineError, type FolderLike } from './folder';
-import { applyGroupOp, type GroupOp } from './manage';
+import { applyGroupOp, ensureManagerSeller, hasOp, type GroupOp } from './manage';
 import { purgeSuggestions } from './suggestions';
 import { admitJoins, checkAccess, readJoins, requestJoin, type Access } from './membership';
 import {
@@ -33,6 +33,8 @@ export type SyncStatus = {
   access?: Access;
 };
 export type SyncResult = { reqId: string; ok: boolean; message: string };
+/** kv: situação da sincronização que o escritor guarda para os painéis de outras abas (writer.ts). */
+export const STATUS_KEY = 'syncStatus';
 export type NewRequest = Omit<SyncRequest, 'reqId' | 'seq' | 'at'>;
 
 export interface SyncDeps {
@@ -54,6 +56,8 @@ export interface SyncDeps {
    * `blocked`: licença vencida, inválida ou ausente — a presença sai como offline e o PC não recebe leads.
    */
   license?: () => Promise<{ expires: string | null; state: string; blocked?: boolean } | null>;
+  /** Gerente: nome da pessoa (onboarding), usado ao criar o vendedor do próprio gerente. */
+  userName?: () => Promise<string | null>;
   /** Banco local (padrão: o do app). */
   db?: AtendeAIDb;
   version?: string;
@@ -223,7 +227,11 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
   const emitStatus = async () => {
     status.pendingLocal = gerente ? dirtyLeads.size + (sync.metaDirty ? 1 : 0) : await unsentCount();
     const key = JSON.stringify(status);
-    if (key !== lastEmitted) { lastEmitted = key; deps.onStatus({ ...status }); }
+    if (key !== lastEmitted) {
+      lastEmitted = key;
+      deps.onStatus({ ...status });
+      await d.kv.put({ key: STATUS_KEY, value: { ...status } }).catch(() => {});
+    }
   };
   const emitState = () => { if (state) deps.onState(state); };
 
@@ -510,6 +518,14 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
       base = withManager(base, deps.pcId, mySellerId() ?? mine?.sellerId ?? null);
       sync.metaDirty = true;
     }
+    // O gerente também é vendedor: o cadastro dele é conferido a cada sincronização até existir e estar na vaga dele.
+    const linked = base.pcs[deps.pcId]?.sellerId;
+    if (!linked || !base.sellers.some((x) => x.id === linked && x.pcId === deps.pcId)) {
+      let name = '';
+      try { name = (await deps.userName?.())?.trim() ?? ''; } catch { /* sem nome: "Gerente" */ }
+      const next = ensureManagerSeller(base, deps.pcId, name);
+      if (next !== base) { base = next; sync.metaDirty = true; }
+    }
     state = base;
     const inSync = !!remote && (useRemote || remote.rev === sync.baseRev);
     if (useRemote) sync = { ...sync, groupId: gid, baseRev: remote!.rev };
@@ -580,8 +596,8 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     emitState();
   }
 
-  /** Mudança do próprio gerente sobre o estado: espelha, marca como suja e tenta gravar. */
-  async function commitGerente(base: GroupState, next: GroupState) {
+  /** Mudança do próprio gerente sobre o estado (em memória e no banco local), marcada para gravar. */
+  async function commitLocal(base: GroupState, next: GroupState) {
     await mirrorChanged(base, next);
     for (const [id, l] of Object.entries(next.leads)) {
       const b = Object.hasOwn(base.leads, id) ? base.leads[id] : undefined;
@@ -590,26 +606,18 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     sync.metaDirty = true;
     state = next;
     await mirrorMeta(state);
+  }
+
+  /** Mudança do próprio gerente sobre o estado: espelha, marca como suja e tenta gravar. */
+  async function commitGerente(base: GroupState, next: GroupState) {
+    await commitLocal(base, next);
     await withFolder((f) => syncFolder(f, false));
   }
 
-  async function applyOpGerente(op: GroupOp): Promise<{ ok: boolean; error?: string }> {
-    await ensureState();
-    // Estado mais novo da pasta primeiro; com a pasta fora do ar vale o último conhecido e a mudança fica pendente.
-    await withFolder((f) => syncFolder(f, false));
-    // Restauração de backup: o estado inteiro é substituído; leads sujos e resumos do estado antigo não podem sobrescrevê-lo.
-    if (op.t === 'replaceGroup') return replaceGroupGerente(op);
-    await absorbLocal();
-    const s = state!;
-    let next: GroupState;
-    try { next = applyGroupOp(s, op); } catch (e) { return { ok: false, error: (e as Error).message || 'Não foi possível aplicar a alteração.' }; }
-    if (next !== s) await commitGerente(s, next);
-    emitState();
-    return { ok: true };
-  }
-
-  async function replaceGroupGerente(op: Extract<GroupOp, { t: 'replaceGroup' }>): Promise<{ ok: boolean; error?: string }> {
+  /** Restauração de backup: o estado inteiro é substituído; leads sujos e resumos do estado antigo não podem sobrescrevê-lo. */
+  async function replaceLocal(op: Extract<GroupOp, { t: 'replaceGroup' }>) {
     const next = applyGroupOp(state!, op);
+    if (next === state) return;
     dirtyLeads.clear();
     snap.clear();
     // Os leads restaurados são o novo "local": todos seguem para a pasta e o banco passa a espelhar exatamente o estado.
@@ -622,9 +630,55 @@ export function createSyncClient(deps: SyncDeps): SyncClient {
     sync.metaDirty = true;
     state = next;
     await mirrorMeta(state);
-    await withFolder((f) => syncFolder(f, false));
-    emitState();
-    return { ok: true };
+  }
+
+  /** Aplica a edição sobre o estado local (sem gravar). Devolve a mensagem de erro, se a edição for recusada. */
+  async function applyLocal(op: GroupOp): Promise<string | null> {
+    if (op.t === 'replaceGroup') { await replaceLocal(op); return null; }
+    await absorbLocal();
+    const s = state!;
+    let next: GroupState;
+    try { next = applyGroupOp(s, op); } catch (e) { return (e as Error).message || 'Não foi possível aplicar a alteração.'; }
+    if (next !== s) await commitLocal(s, next);
+    return null;
+  }
+
+  const FOLDER_UNREACHABLE = 'A pasta de trabalho está fora do alcance. Tente de novo em instantes.';
+
+  /**
+   * Edição vinda da página do app. Só responde ok depois de gravar na pasta um estado que contém a edição (opId);
+   * se a gravação adotou um estado mais novo da pasta sem ela, aplica de novo (até 3 vezes). Sem pasta (um só PC),
+   * o estado local é o oficial.
+   */
+  async function applyOpGerente(op0: GroupOp): Promise<{ ok: boolean; error?: string }> {
+    await ensureState();
+    const op: GroupOp = op0.opId ? op0 : { ...op0, opId: newId() };
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const f = await openFolder();
+      if (!f) {
+        if (hasFolder) return { ok: false, error: FOLDER_UNREACHABLE };
+        const error = await applyLocal(op);
+        emitState();
+        return error ? { ok: false, error } : { ok: true };
+      }
+      let error: string | null = null;
+      try {
+        // Estado mais novo da pasta primeiro; depois a edição; depois a gravação.
+        await syncFolder(f, false);
+        error = await applyLocal(op);
+        if (!error) await syncFolder(f, false);
+        status.folder = 'ok';
+        status.lastSyncAt = iso();
+      } catch (e) {
+        if (!(e instanceof FolderOfflineError)) throw e;
+        status.folder = 'offline';
+        return { ok: false, error: FOLDER_UNREACHABLE };
+      }
+      emitState();
+      if (error) return { ok: false, error };
+      if (hasOp(state!, op.opId) && sync.baseRev === state!.rev && !sync.metaDirty) return { ok: true };
+    }
+    return { ok: false, error: 'Não foi possível salvar a alteração. Tente de novo.' };
   }
 
   let lastPurge = 0;
