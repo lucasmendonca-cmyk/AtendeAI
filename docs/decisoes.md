@@ -1,0 +1,76 @@
+# Decisões tomadas durante a construção (AtendeAI v1.0.0)
+
+Decisões que o Claude tomou no lugar do Lucas, em ordem, com o custo se estiverem erradas. Revise e peça mudança do que não concordar.
+
+- | 2 × 8 | RuntimeMsg version:check | T2 lista, T8 remove | Ruling: T2 NÃO inclui version:check — loja atualiza sozinha — custo: nenhum |
+- | 4 × 13 | startTrial grava na pasta | T13 vem depois | Ruling: startTrial aceita `extraSources`/`writeToFolder?` opcional injetado; T13 liga — custo: pequeno refactor |
+- | 8 × 13 | pickFolder | depois | Ruling: passo de pasta oculto até T13 (já no plano) |
+- | 11 × 10 | rajada de mensagens | teste exige 1 resposta por passo; fila serial sozinha geraria fallback | Ruling: runner descarta inbound que chega enquanto o chat está em processamento (flag busy por chat); vars iniciais `{ nome: msg.senderName }` — custo: msg legítima em <5s pode ser ignorada |
+- | 3 | fixture + PUBLIC_KEY | implementer sem Drive | Ruling: controller já copiou fixture e chave pública (acima) |
+- Task 4: Ruling: teste grátis = 10 dias incluindo o dia do clique → trialExpiry = addDays(start, 9) (último dia válido); bloqueia no 11º. Plano dizia addDays(start,10) (dariam 11 dias) — spec 'bloqueia ao fim do 10º dia' vence — custo se errado: 1 dia a menos de teste
+- Task 9: Ruling: 'nível de menu' = menor número de menus que o cliente atravessa do início até o bloco (BFS 0-1, polinomial); rejeita se algum menu tem nível ≥4. Caminho simples máximo é NP-difícil e explode; o objetivo do spec (fluxo não confuso: cliente nunca precisa passar por mais de 3 menus) é atendido pelo nível mínimo; opções 'voltar' não aumentam o nível — custo se errado: fluxo com caminho alternativo longo passa
+- Task 11: Ruling: chaves de idempotência deixam de usar msg.id: passam a ser `${leadId}:${session.stepSeq}:${blockId}:${n}` com stepSeq persistido na sessão e incrementado só quando o passo termina; refazer o mesmo passo reutiliza as mesmas chaves; timeout = entrega incerta → chave MANTIDA (nunca reenviar); só falha definitiva apaga a chave; pendingStart limpo quando a sessão termina; claim atômico com sentKeys.add — prioridade do spec é nunca duplicar, mesmo ao custo de raramente faltar uma mensagem
+- Task 13: Ruling: showDirectoryPicker/requestPermission não funcionam em iframe de origem cruzada → escolha/reautorização da pasta só no app.html (aba própria); o painel (iframe) usa o handle salvo em IndexedDB (mesma origem da extensão) e, se permissão != granted, mostra "Reconectar pasta" que abre app.html#config — custo se errado: um clique a mais
+- Task 14: Ruling: eligibleMembers exclui membros com presença online=false (PC desligado) ou sem presença; se ninguém elegível, lead fica sem dono (fila) — evita lead parado com vendedor ausente; horário individual não existe no spec (horário é da empresa) — custo se errado: vendedor que deixa o PC ligado sempre recebe mais
+- Task 15: Ruling: intervalo de sync lido de settings.syncIntervalMs (padrão 3000); T19 expõe na Config com opção 'Google Drive (15 s)' — sem detecção automática de Drive
+- Task 15: Ruling: reconciliação por baseRev em vez de rev local: estado local guarda {groupId, baseRev = último rev lido/escrito na pasta}; conjunto 'dirtyLeads' persistido em kv (leads tocados desde a última escrita bem-sucedida). Ao reconectar: se nunca sincronizou com este groupId OU remote.rev > baseRev → base = remoto; senão base = local. Depois reaplica os dirtyLeads do db local sobre a base (merge por campo), rev = max(base.rev)+1, grava e limpa dirtyLeads. Estrutura (sellers/distribuição) nunca vem de um estado local que não viu a pasta.
+- Task 15: Ruling: lead sujo de PC que nunca sincronizou com esta pasta, quando o lead já existe na pasta: mantém do remoto ownerId, stage, tags, name, provisional; do local só campos de atividade (lastInboundAt/lastOutboundAt = max, firstResponseMs se remoto null, followup*) + união do histórico. Lead que não existe na pasta entra inteiro. Para PC já sincronizado, regra atual (local vence nos campos sujos).
+- Task 15b: Ruling: PC removido recebe tela 'Este computador foi removido do grupo pelo gerente.' com botão 'Pedir para entrar de novo'; só esse clique regrava entrada.json (com rejoin) — recarregar não reentra; gerente com pasta configurada fica com bot pausado até ler companyNumber (cache em kv('group')); PC com número ≠ companyNumber não é admitido
+- Task 16: Ruling: escritor único de estado.json no gerente = cliente do painel. App page manda operações tipadas e serializáveis (GroupOp: updateSeller/deleteSeller/removePc/setDistribution/setManagerServes/setAbsent/ensureManagerSeller) via chrome.runtime.sendMessage {t:'group:op', op}; o painel (iframe, página da extensão) aplica com commitGerente e responde. Sem painel aberto (nenhuma resposta em 2 s) → app page aplica direto na pasta (sem concorrente). Painel também relê o remoto antes de gravar e remescla se o rev mudou (defesa).
+- Task 18: Ruling: backup ganha campo opcional activeFlowIndex (índice em flows, null se não há ativo); flows deduplicados só se idênticos; restauração reativa exatamente o fluxo ativo do backup e nunca promove rascunho. Backup na pasta compartilhada contém respostas/notas do PC — aceito (dados da empresa, pedido explícito do Lucas); registrar em limitações (T20).
+- Task 19: Ruling: sábado 08–12 aberto é o padrão do spec — mantido (Important #1 era só aviso de mudança); role padrão null inerte
+- Ruling: follow-up automações viram etapas escolhidas (lostStageId/exhaustedStageId/replyStageId, campanha.stageId); padrões Perdido/Sem retorno/Em atendimento — porque Lucas pediu "perdido em aberto, escolhe etapa" mas o ciclo automático precisa de destinos — custo se errado: rework das configs de follow-up.
+- Ruling: funil padrão ganha "Sem retorno" (perdido) separado de "Concluído" (ganho) para a conversão não contar sem-retorno como venda — custo: uma etapa a mais no padrão, removível.
+- Ruling: ids do funil padrão iguais aos antigos (sem migração de dados) — v1 não lançada — custo: nenhum se não houver dados reais.
+- Ruling: transferência→atendimento (fallback replyStage), conclusão→concluido (fallback 1ª ganho) — razoável — custo: destinos trocáveis.
+- Ruling: zerar tentativas em qualquer troca de etapa — cada ciclo de etapa recomeça — custo: lead movido manualmente perde contagem.
+- Task 21: parked — A→B→A conta tentativa adiantada — Ruling: aceitável, nunca duplica envio; distinguir exigiria comparação de tempo (bug original)
+- Ruling: manter 7º ícone "Conversas" (lista filtrada por etapa/etiqueta) — é ação rápida de atuar — custo: um ícone a mais, removível.
+- Ruling: remover nível vermelho (licença bloqueada já toma o painel inteiro) e corrigir manual — custo: nenhum.
+- Ruling: usar optional_permissions ['browsingData'] pedida no clique (sem aviso na instalação); chrome.browsingData.remove({origins:['https://web.whatsapp.com']}, {cacheStorage, indexedDB, localStorage, serviceWorkers, cookies}); confirmar antes (desconecta, precisa ler QR de novo; dados do AtendeAI não são apagados); depois recarregar abas do WhatsApp. Entra no fix wave final após o agente atual (sem implementadores em paralelo) — custo: revisão da loja questionar browsingData (justificativa no guia).
+- Ruling: distribuir lead novo fora do horário mesmo com fluxo ativo (bot só manda ausência) — só vai para membros online — custo: nenhum relevante.
+- Ruling: R1 e R2 são regressões da própria onda e bloqueiam uso real — menor mudança: R1 encaminhar setWaNumber ao escritor via sync:call + teste; R2 reler presenças antes de otherGerentes, "sem snapshot" = não ausente, limiar = max(5 min, 6×intervalo) — exceção consciente à regra de onda única por pedido do Lucas de não quebrar nada — custo: troca de PC do gerente espera ≥5 min.
+
+## Pendências menores registradas (não bloqueiam)
+
+- Task 1: minor (deferred): react/react-dom e fflate em devDeps/deps fora do convencional
+- Task 1: minor (deferred): sem action/default_popup — abrir app.html via action.onClicked em T8
+- Task 2: minor (deferred): logger SECRET_KEYS substring over-redacts (typing, keywords); phone numérico não mascarado; Error vira {}; sem guarda de ciclo
+- Task 2: minor (deferred): contacts.ts identidade 'verbo'; testes ids/contacts dentro de crypto.test.ts
+- Task 3: minor (deferred): assinatura malformada retorna 'formato' em vez de 'assinatura' (ambos rejeitam); ed.hashes.sha512 talvez desnecessário; payload null lança TypeError (igual ao gerador)
+- Task 4: minor (deferred): validDate aceita 2026-02-31; licença inválida presente não cai para trial válido (T8 só salva código válido); vencida retorna expires null; startTrial Promise.all falha se sync falhar (usar allSettled); faltam testes WebGL ok/readFolder falhando
+- Task 5: minor (deferred): CSV CR-only, aspas não fechadas sem erro, 12-13 dígitos sem checar 55; addTag órfão; findByShortcut('') casa vazio; tipos placeholder no db
+- Task 6: minor (deferred): injected.ts:47 x.id sem guarda (x?.id); TTL 15s < timeout 30s; anexo sem nome/legenda não casa antes do retorno; wa:openChat só por clique não aplicável; relay não valida campos extras
+- Task 7: minor (deferred): setSending fora de finally; Notes load stale; cor do dono vazia até existir store de vendedores (T16); @lid phone não é telefone; writePalette grava settings parcial em db.kv (alinhar em T19); duplicate shortcuts aceitos; Enter em IME
+- Task 8: minor (deferred, PRIORIZAR na revisão final): Comprar/Renovar habilitados com machineKey '' → desabilitar até ter chave; copy() sem catch; sem testes de background/rotas; wizard não retoma
+- Task 9: minor (deferred): doc diz "entre início e cada bloco" mas conta o menu destino; ciclo_sem_saida nunca emitido; recursão/limites ok
+- Task 10: minor (deferred): teste 'vazio' com yes/no iguais; key case-sensitive; field vazio/Stage cast sem checagem (schema já valida etapa); sem RED registrado
+- Task 11: minor (deferred): redo chama IA de novo (cachear texto em pending); pending.input guarda texto do cliente mesmo sem consentimento (limpar); passo pendente refeito semanas depois; mensagens descartadas na rajada não entram em handled; bridge.send exceção tratada como falha certa
+- Task 12: minor (deferred): escrita do rascunho a cada evento de arrasto (debounce); import só aceita fluxo válido; sem indicador rascunho≠ativo; @xyflow/react 13.0.3 (NodeChangeset/EdgeChangeset)
+- Task 13: minor (deferred): memoryFolder não imita TypeMismatchError; put em caminho com arquivo no lugar de pasta vira FolderOfflineError; .tmp órfão se cair entre escrita e move; pcId sem validação de path; botão "Escolher depois" adicionado
+- Task 14: minor (deferred): acks[pcId]/results[reqId] em objeto simples (usar hasOwn); seq não numérico; managerOnline não usado; etiqueta/csv/ausente sem LeadEvent (tipo não tem kind)
+- Task 15: minor (deferred): kv('group') com snap gravado a cada tick ocioso; DB pré-snap marca tudo sujo; acks.results cresce sem fim; mesmo campo alterado por pedido e localmente → pedido vence
+- Task 15b: minor (deferred): leitura null de atendeai.json zera número em memória; relógios diferentes no rejoin; rejoin com grupo cheio mostra 'removido'; cache em kv('company')
+- Task 16: minor (deferred, PRIORIZAR na revisão final): addSeller duplicado se painel >2 s (id gerado na página); applyOp pode responder ok com op descartada quando remoto avançou (reaplicar após commit); ensureManagerSeller não reenvia após descarte; applyOp ignora access.ok; testes com variáveis sobrando
+- Task 17: minor (deferred): load() do dashboard sem try/catch (fica "Carregando…"); testid duplicado; rótulos longos sobrepõem
+- Task 18: minor (deferred): só flow:active sem rascunho vira rascunho no restore; gerente sem pasta grava espelho do grupo antes da transação local
+- Task 19: minor (deferred, PRIORIZAR): distributeLocal usa settings.managerServes, que nada grava (Distribuição grava no grupo) → ramo inalcançável; horário vazio passa na validação; ausência vazia restaura antiga sem mostrar; Testar pede permissão depois do PBKDF2; sem testes de Trocar pasta
+- Task 19b: minor (deferred): respondeu a cada mensagem (coalescer); lead perdido sem nenhuma referência fica devido (dados legados); histórico pode ficar fora de ordem cronológica após reabrir; lead só vira perdido se o gerente tiver campanha de follow-up ligada (avisar no manual)
+- Task 20: minor (deferred): README/manual citam "Licença -> Já tenho licença" (label só existe no Onboarding)
+- Task 20: minor (deferred): chrome-web-store.md rótulo "guardar conversas" ≠ "Guardar o texto das conversas neste PC"
+- Task 20: minor (deferred): privacidade.html seção 5 não cita estado da licença/nome do PC na pasta
+- Task 20: minor (deferred): vendedor sem "Início" no menu (intencional pela ruling)
+- Task 20: minor (deferred, PRIORIZAR verificar): limitacoes.md/README afirmam "vale o pedido do vendedor"/"nunca duplicado"/pedido mais antigo vence — confirmar no sync
+- Task 20: minor (deferred, PRIORIZAR): re-shoot 02-construtor.png após ajustar layout do exemplo
+- Task 20: minor (deferred): manual não descreve "Pasta existente conectada"; teste spreadIfStacked não cobre condição sim/não
+- Task 21: minor (deferred): resposta vista só pelo gerente antes de envio deixa lead na etapa da campanha do vendedor (documentar)
+- Task 21: minor (deferred, PRIORIZAR): absorbLocal no gerente não valida etapa contra o funil (etapa órfã após deleteStage)
+- Task 21: minor (deferred): backup não valida leads/automations contra funil restaurado
+- Task 21: minor (deferred, PRIORIZAR): teste flaky tests/panel/suggestions.test.tsx (findByText 1s)
+- Task 21: minor (deferred): Funil.tsx conta só s.leads (leads locais não absorvidos)
+- Task 21: minor (deferred): suggestions.test asyncUtilTimeout=5000 = testTimeout; considerar testTimeout maior
+- Task 21: minor (deferred): lastFollowup compara com etapa carimbada pelo gerente → janela curta de lag em que "sem resposta" pode puxar lead de campanha do vendedor em etapa aberta
+- Task 21: parked — A→B→A conta tentativa adiantada — Ruling: aceitável, nunca duplica envio; distinguir exigiria comparação de tempo (bug original)
+- Task 22: minor (deferred): chave do bot no topo lida só no load (inofensivo); painel sobrepõe borda direita; vendedor só desliga bot por lead; botão »/« removido
+- Task 22: minor (deferred, PRIORIZAR): #fluxos sem guarda de papel em App.tsx:97 (pré-existente) — vendedor pode abrir por URL
+- Task 22: minor (deferred): manual-cliente.md:148 "Se a licença vencer" — bloqueio também cobre inválida/sem licença/relógio
