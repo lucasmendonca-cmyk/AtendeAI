@@ -3053,14 +3053,36 @@ function ir() {
       { label: `Sem origem`, value: h.newByOrigin.sem ?? 0, color: er },
     ];
   return (0, Z.jsxs)(`main`, {
-    className: `mx-auto max-w-2xl space-y-5 p-6`,
+    className: `aa-dash space-y-4 p-6`,
     children: [
       (0, Z.jsxs)(`div`, {
-        className: `flex items-center justify-between`,
+        className: `flex flex-wrap items-center justify-between gap-3`,
         children: [
           (0, Z.jsx)(`h1`, {
             className: `text-xl font-semibold`,
             children: `Dashboard`,
+          }),
+          (0, Z.jsxs)(`div`, {
+            className: `flex flex-wrap items-center gap-3`,
+            children: [
+          (0, Z.jsxs)(`label`, {
+            className: `flex items-center gap-2 text-sm`,
+            children: [
+              `Origem`,
+              (0, Z.jsxs)(`select`, {
+                "aria-label": `Filtrar por origem`,
+                className: `rounded-md border border-gray-300 bg-white px-2 py-1 text-sm`,
+                value: d,
+                onChange: (e) => f(e.target.value),
+                children: [
+                  (0, Z.jsx)(`option`, { value: ``, children: `Todas as origens` }),
+                  l.map((e) =>
+                    (0, Z.jsx)(`option`, { value: e.id, children: e.name }, e.id),
+                  ),
+                  (0, Z.jsx)(`option`, { value: `sem`, children: `Sem origem` }),
+                ],
+              }),
+            ],
           }),
           (0, Z.jsx)(`div`, {
             role: `group`,
@@ -3080,23 +3102,6 @@ function ir() {
               ),
             ),
           }),
-        ],
-      }),
-      (0, Z.jsxs)(`label`, {
-        className: `flex items-center gap-2 text-sm`,
-        children: [
-          `Origem`,
-          (0, Z.jsxs)(`select`, {
-            "aria-label": `Filtrar por origem`,
-            className: `rounded-md border border-gray-300 bg-white px-2 py-1 text-sm`,
-            value: d,
-            onChange: (e) => f(e.target.value),
-            children: [
-              (0, Z.jsx)(`option`, { value: ``, children: `Todas as origens` }),
-              l.map((e) =>
-                (0, Z.jsx)(`option`, { value: e.id, children: e.name }, e.id),
-              ),
-              (0, Z.jsx)(`option`, { value: `sem`, children: `Sem origem` }),
             ],
           }),
         ],
@@ -3110,7 +3115,7 @@ function ir() {
       ...(h
         ? [
       (0, Z.jsxs)(`div`, {
-        className: `grid grid-cols-2 gap-3 sm:grid-cols-4`,
+        className: `aa-dash-4`,
         children: [
           (0, Z.jsx)(rr, { label: `Conversas`, value: String(h.total) }),
           (0, Z.jsx)(rr, {
@@ -3139,7 +3144,7 @@ function ir() {
             children: `Follow-up`,
           }),
           (0, Z.jsxs)(`div`, {
-            className: `grid grid-cols-3 gap-3`,
+            className: `aa-dash-4`,
             children: [
               (0, Z.jsx)(rr, {
                 label: `Follow-ups enviados`,
@@ -3153,12 +3158,21 @@ function ir() {
                 label: `Recuperados`,
                 value: `${Math.round(h.recoveryRate * 100)}%`,
               }),
+              (0, Z.jsx)(`div`, {
+                className: `aa-dash-ganho`,
+                children: (0, Z.jsx)(rr, {
+                  label: `Ganho no período`,
+                  value: te(h.wonValue),
+                }),
+              }),
             ],
           }),
         ],
       }),
-      (0, Z.jsx)(rr, { label: `Ganho no período`, value: te(h.wonValue) }),
-      (0, Z.jsx)(nr, { title: `Conversas por etapa`, bars: g }),
+      (0, Z.jsxs)(`div`, {
+        className: `aa-dash-2`,
+        children: [
+      (0, Z.jsx)(nr, { title: `Conversas por etapa (agora)`, bars: g }),
       (0, Z.jsxs)(`section`, {
         "aria-label": `Valor por etapa`,
         className: `rounded-lg border border-gray-200 bg-white p-4`,
@@ -3187,9 +3201,11 @@ function ir() {
           }),
         ],
       }),
-      (0, Z.jsx)(nr, { title: `Novos por origem`, bars: y }),
       p.kind === `all` &&
         (0, Z.jsx)(nr, { title: `Conversas por vendedor`, bars: _ }),
+      (0, Z.jsx)(nr, { title: `Conversas por origem`, bars: y }),
+        ],
+      }),
           ]
         : []),
     ],

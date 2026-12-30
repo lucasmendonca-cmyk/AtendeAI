@@ -291,3 +291,14 @@ textarea::placeholder {
   background: #fef2f2;
   color: #991b1b;
 }
+
+/* 1.1.0: Dashboard em largura total */
+.aa-dash { max-width: 80rem; margin-left: auto; margin-right: auto; }
+.aa-dash-4 { display: grid; gap: .75rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.aa-dash-2 { display: grid; gap: .75rem; grid-template-columns: minmax(0, 1fr); align-items: start; }
+@media (min-width: 900px) {
+  .aa-dash-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .aa-dash-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.aa-dash-2 > * { margin-top: 0 !important; height: 100%; }
+.aa-dash-ganho > * { height: 100%; background: #ecfdf5 !important; border-color: #6ee7b7 !important; }

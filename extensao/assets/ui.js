@@ -2470,11 +2470,24 @@ function gi(e) {
 }
 var _i = (e, t) => t == null || (e.origin ?? `sem`) === t,
   vi = (e, t) => t == null || e.tags.includes(t);
+function aaUltimaAtividade(e) {
+  let t = NaN;
+  for (let n of [e.lastInboundAt, e.lastOutboundAt, e.createdAt, e.updatedAt]) {
+    let r = typeof n == `string` ? Date.parse(n) : typeof n == `number` ? n : NaN;
+    Number.isFinite(r) && !(r <= t) && (t = r);
+  }
+  for (let n of e.history ?? []) {
+    let r = n && typeof n.at == `string` ? Date.parse(n.at) : NaN;
+    Number.isFinite(r) && !(r <= t) && (t = r);
+  }
+  return t;
+}
 function yi(e, t, n, r = g, i = {}) {
   let a = e.filter((e) => _i(e, i.origin) && vi(e, i.tag)),
     o = a.filter((e) => {
-      if (!e.lastInboundAt) return !1;
-      let r = Date.parse(e.lastInboundAt);
+      // 1.1.0: conta a conversa pela última atividade (mensagem recebida ou enviada, criação ou
+      // histórico), e não só pela última mensagem recebida: conversas iniciadas pelo vendedor sumiam.
+      let r = aaUltimaAtividade(e);
       if (!Number.isFinite(r)) return !1;
       let i = L(new Date(r));
       return i >= t.from && i <= t.to && (n === void 0 || e.ownerId === n);
@@ -2488,11 +2501,14 @@ function yi(e, t, n, r = g, i = {}) {
     m = Object.fromEntries(r.map((e) => [e.id, 0])),
     h = {},
     _ = new Map();
+  // 1.1.0: "por etapa" mostra a situação atual do funil (igual ao Kanban), sem filtro de período.
+  for (let e of a)
+    (n === void 0 || e.ownerId === n) &&
+      Object.hasOwn(p, e.stage) &&
+      (p[e.stage]++, (m[e.stage] += e.value ?? 0));
   for (let e of o) {
     let t = e.origin ?? `sem`;
-    ((h[t] = (h[t] ?? 0) + 1),
-      Object.hasOwn(p, e.stage) &&
-        (p[e.stage]++, (m[e.stage] += e.value ?? 0)));
+    h[t] = (h[t] ?? 0) + 1;
     let n = e.ownerId ?? null,
       i = _.get(n) ?? { sellerId: n, total: 0, concluded: 0 };
     (i.total++, f(r, e.stage) === `ganho` && i.concluded++, _.set(n, i));
