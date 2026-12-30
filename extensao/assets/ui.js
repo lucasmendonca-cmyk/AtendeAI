@@ -1206,6 +1206,17 @@ function Sn(e, t, n, r = A()) {
   let a = i.sellerId ? on(e, i.sellerId, n, r) : structuredClone(e);
   return (delete a.pcs[t], (a.removed = { ...a.removed, [t]: r }), pn(a, r), a);
 }
+// 1.1.0: compara números de WhatsApp do Brasil ignorando o 55 e o 9º dígito do celular.
+// O WhatsApp Web devolve muitos números antigos sem o 9 (5531 9798-0757 vira 553197980757),
+// e o número cadastrado da empresa costuma ter o 9: os dois são o mesmo telefone.
+function aaNumCanon(e) {
+  let t = String(e ?? ``).replace(/\D/g, ``);
+  return (
+    (t.length === 12 || t.length === 13) && t.startsWith(`55`) && (t = t.slice(2)),
+    t.length === 11 && t[2] === `9` && (t = t.slice(0, 2) + t.slice(3)),
+    t
+  );
+}
 function Cn(e) {
   let { state: t, pcId: n, waNumber: r, companyNumber: i } = e;
   if (i) {
@@ -1215,7 +1226,7 @@ function Cn(e) {
         reason: `sem_whatsapp`,
         message: `Entre no WhatsApp Web com o número da empresa para usar o AtendeAI.`,
       };
-    if (r.replace(/\D/g, ``) !== i.replace(/\D/g, ``))
+    if (aaNumCanon(r) !== aaNumCanon(i))
       return {
         ok: !1,
         reason: `numero_diferente`,
@@ -3462,7 +3473,7 @@ function Ba(e) {
       y !== u &&
       (await t.kv.put({ key: `company`, value: { number: u } }), (y = u));
   }
-  let R = (e) => e.replace(/\D/g, ``);
+  let R = (e) => aaNumCanon(e);
   async function z(e) {
     let { leads: r, ...i } = e,
       a = n
