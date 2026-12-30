@@ -21096,6 +21096,12 @@ var ke = o((e) => {
     chevronRight: `M9 18l6-6-6-6`,
     chevronDown: `M6 9l6 6 6-6`,
     chevronUp: `M18 15l-6-6-6 6`,
+    plus: `M12 5v14M5 12h14`,
+    trash: `M3 6h18M8 6V4h8v2M6 6l1 14h10l1-14M10 10v7M14 10v7`,
+    pencil: `M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4`,
+    x: `M18 6L6 18M6 6l12 12`,
+    arrowUp: `M12 19V5M5 12l7-7 7 7`,
+    arrowDown: `M12 5v14M19 12l-7 7-7-7`,
   };
 function Ne({ name: e, size: t = 20, className: n = `` }) {
   return (0, je.jsx)(`svg`, {
@@ -21114,7 +21120,7 @@ function Ne({ name: e, size: t = 20, className: n = `` }) {
   });
 }
 var Pe = {
-  primary: `bg-primary text-white hover:opacity-90`,
+  primary: `bg-primary aa-btn-primary text-white hover:opacity-90`,
   ghost: `bg-white text-ink border border-gray-300 hover:bg-gray-50`,
   danger: `bg-white text-red-700 border border-red-300 hover:bg-red-50`,
 };

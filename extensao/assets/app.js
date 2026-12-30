@@ -2099,7 +2099,10 @@ function Wn({ initial: t }) {
           (0, Z.jsx)(e, {
             disabled: v,
             onClick: () => void T(),
-            children: `Salvar chave`,
+            title: `Salvar chave`,
+            "aria-label": `Salvar chave`,
+            className: `aa-icon-btn`,
+            children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
           }),
           (0, Z.jsx)(e, {
             variant: `ghost`,
@@ -2261,7 +2264,9 @@ function Kn({ opts: t }) {
                   onClick: () => {
                     r({ t: `moveOrigin`, id: t.id, dir: -1 });
                   },
-                  children: `Subir`,
+                  title: `Subir`,
+                  className: `aa-icon-btn`,
+                  children: (0, Z.jsx)(N, { name: `arrowUp`, size: 16 }),
                 }),
                 (0, Z.jsx)(e, {
                   variant: `ghost`,
@@ -2270,7 +2275,9 @@ function Kn({ opts: t }) {
                   onClick: () => {
                     r({ t: `moveOrigin`, id: t.id, dir: 1 });
                   },
-                  children: `Descer`,
+                  title: `Descer`,
+                  className: `aa-icon-btn`,
+                  children: (0, Z.jsx)(N, { name: `arrowDown`, size: 16 }),
                 }),
                 s === t.id
                   ? (0, Z.jsxs)(Z.Fragment, {
@@ -2440,7 +2447,10 @@ function Jn({ opts: t }) {
       (0, Z.jsx)(`div`, {
         children: (0, Z.jsx)(e, {
           onClick: () => void b(),
-          children: `Salvar tempo de atendimento`,
+          title: `Salvar tempo de atendimento`,
+          "aria-label": `Salvar tempo de atendimento`,
+          className: `aa-icon-btn`,
+          children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
         }),
       }),
       (0, Z.jsx)(On, { msg: c }),
@@ -2626,7 +2636,10 @@ function Yn({ opts: t }) {
       (0, Z.jsx)(`div`, {
         children: (0, Z.jsx)(e, {
           onClick: () => void h(),
-          children: `Salvar mensagem de ocupados`,
+          title: `Salvar mensagem de ocupados`,
+          "aria-label": `Salvar mensagem de ocupados`,
+          className: `aa-icon-btn`,
+          children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
         }),
       }),
       (0, Z.jsx)(On, { msg: u }),
@@ -20989,7 +21002,10 @@ function A1({ data: t, folder: n, onSaved: r }) {
       (0, Z.jsx)(e, {
         variant: `ghost`,
         onClick: () => void l(),
-        children: `Salvar automações`,
+        title: `Salvar automações`,
+        "aria-label": `Salvar automações`,
+        className: `aa-icon-btn`,
+        children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
       }),
     ],
   });
@@ -21926,7 +21942,9 @@ function z1({ opts: t }) {
                           onClick: () => {
                             r({ t: `moveStage`, id: t.id, dir: -1 });
                           },
-                          children: `Subir`,
+                          title: `Subir`,
+                          className: `aa-icon-btn`,
+                          children: (0, Z.jsx)(N, { name: `arrowUp`, size: 16 }),
                         }),
                         (0, Z.jsx)(e, {
                           variant: `ghost`,
@@ -21935,7 +21953,9 @@ function z1({ opts: t }) {
                           onClick: () => {
                             r({ t: `moveStage`, id: t.id, dir: 1 });
                           },
-                          children: `Descer`,
+                          title: `Descer`,
+                          className: `aa-icon-btn`,
+                          children: (0, Z.jsx)(N, { name: `arrowDown`, size: 16 }),
                         }),
                         (0, Z.jsx)(e, {
                           variant: `danger`,
@@ -22262,13 +22282,19 @@ function K1({ opts: t }) {
                   (0, Z.jsx)(e, {
                     type: `submit`,
                     disabled: !f,
-                    children: `Salvar kit`,
+                    title: `Salvar kit`,
+                    "aria-label": `Salvar kit`,
+                    className: `aa-icon-btn`,
+                    children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
                   }),
                   (0, Z.jsx)(e, {
                     variant: `ghost`,
                     type: `button`,
                     onClick: () => a(null),
-                    children: `Cancelar`,
+                    title: `Cancelar`,
+                    "aria-label": `Cancelar`,
+                    className: `aa-icon-btn`,
+                    children: (0, Z.jsx)(N, { name: `x`, size: 16 }),
                   }),
                 ],
               }),
@@ -25041,7 +25067,10 @@ function M0({ reasons: t, onSave: n }) {
           }),
           (0, Z.jsx)(e, {
             onClick: () => void c(),
-            children: `Salvar motivos`,
+            title: `Salvar motivos`,
+            "aria-label": `Salvar motivos`,
+            className: `aa-icon-btn`,
+            children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
           }),
           a &&
             (0, Z.jsx)(`span`, {
