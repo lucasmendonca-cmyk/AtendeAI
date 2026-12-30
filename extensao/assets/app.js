@@ -145,6 +145,11 @@ import {
   aaHorarioBot,
   aaDentroHorarioBot,
   aaValidaDiasBot,
+  b as aaChamarIA,
+  L as aaSugListar,
+  F as aaSugAceitar,
+  R as aaSugRecusar,
+  P as aaSugFollowup,
 } from "./ui.js";
 var Tt = le(),
   X = _(n(), 1),
@@ -25466,6 +25471,7 @@ var N0 = [
   `bot`,
   `respostas`,
   `ia`,
+  `ideias`,
   `kanban`,
 ];
 function P0(e) {
@@ -25512,6 +25518,7 @@ var I0 = {
       [`vendedores`, `Vendedores`, `users`],
       [`bot`, `Bot`, `bot`],
       [`respostas`, `Respostas rápidas`, `bolt`],
+      [`ideias`, `Ideias`, `bulb`],
       [`followup`, `Follow-up`, `repeat`],
       [`kits`, `Kits de documentos`, `list`],
       [`ia`, `IA`, `bulb`],
@@ -25521,6 +25528,7 @@ var I0 = {
     ],
     vendedor: [
       [`config`, `Geral`, `sliders`],
+      [`ideias`, `Ideias`, `bulb`],
       [`followup`, `Follow-up`, `repeat`],
       [`backup`, `Backup`, `archive`],
       [`licenca`, `Licença`, `key`],
@@ -26449,6 +26457,12 @@ function aaBotPagina() {
         children: (0, Z.jsx)(aaBotGeral, { s: e, salvar: c, fluxo: n, feriados: i }),
       }),
       (0, Z.jsx)(aaSecao, {
+        titulo: `Prompt do bot`,
+        colunas: 1,
+        resumo: (e.botPrompt ?? ``).trim() ? `${(e.botPrompt ?? ``).trim().length} caracteres` : `Vazio (a IA usa só a instrução de cada bloco)`,
+        children: (0, Z.jsx)(aaBotPrompt, { s: e, salvar: c }),
+      }),
+      (0, Z.jsx)(aaSecao, {
         titulo: `Horário do bot`,
         resumo: aaResumoHorario(e, i),
         children: (0, Z.jsx)(aaBotHorario, { s: e, salvar: c, feriados: i }),
@@ -26473,6 +26487,12 @@ function aaBotPagina() {
         colunas: 1,
         resumo: `Simula o fluxo aqui, sem enviar nada ao WhatsApp`,
         children: (0, Z.jsx)(aaBotTestar, { s: e, feriados: i }),
+      }),
+      (0, Z.jsx)(aaSecao, {
+        titulo: `Área de testes da IA`,
+        colunas: 1,
+        resumo: `Converse com a IA usando o prompt do bot`,
+        children: (0, Z.jsx)(aaTesteIA, { s: e }),
       }),
     ],
   });
@@ -26975,6 +26995,439 @@ function aaIaPagina() {
       : null
   );
 }
+// 1.1.0: prompt geral do bot. Vai antes da instrução de cada bloco de IA (vazio = como antes).
+var aaPromptExemplo = `Você é o atendente virtual da [nome da empresa], que vende [produtos/serviços] em [cidade].
+Fale de forma simpática, curta e em português do Brasil.
+Horário de atendimento: segunda a sexta, das 8h às 18h.
+Formas de pagamento: Pix, cartão e boleto.
+Não invente preços, prazos ou estoque. Se não souber, diga que um atendente vai confirmar.
+Se o cliente pedir para falar com uma pessoa, diga que vai passar para um atendente.`;
+function aaBotPrompt({ s: e, salvar: t }) {
+  let [n, r] = (0, X.useState)(e.botPrompt ?? ``),
+    [i, a] = (0, X.useState)(``),
+    o = n !== (e.botPrompt ?? ``);
+  return (0, Z.jsxs)(`div`, {
+    className: `space-y-2`,
+    children: [
+      (0, Z.jsx)(`p`, {
+        className: `text-xs text-gray-600`,
+        children: `Conte para a IA sobre o seu negócio e como ela deve responder. Esse texto vale para todas as respostas da IA no bot e vem antes da instrução de cada bloco. Você pode usar {{nome}}, {{primeiro_nome}} e {{saudacao}}.`,
+      }),
+      (0, Z.jsx)(`textarea`, {
+        "aria-label": `Contexto do negócio e instruções`,
+        className: `${An} w-full`,
+        rows: 9,
+        maxLength: 4e3,
+        placeholder: `Ex.: Você é o atendente da Loja X. Vendemos... Horário... Não invente preços...`,
+        value: n,
+        onChange: (e) => (r(e.target.value), a(``)),
+      }),
+      (0, Z.jsxs)(`div`, {
+        className: `flex flex-wrap items-center gap-2 text-sm`,
+        children: [
+          (0, Z.jsx)(aaBotao, {
+            disabled: !o,
+            title: `Salvar o prompt`,
+            "aria-label": `Salvar o prompt`,
+            className: `aa-icon-btn`,
+            onClick: async () => {
+              try {
+                (await t({ botPrompt: n.trim() }), r(n.trim()), a(`Salvo.`));
+              } catch {
+                a(`Não foi possível salvar. Tente de novo.`);
+              }
+            },
+            children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+          }),
+          o &&
+            (0, Z.jsx)(aaBotao, {
+              variant: `ghost`,
+              title: `Desfazer`,
+              "aria-label": `Desfazer`,
+              className: `aa-icon-btn`,
+              onClick: () => (r(e.botPrompt ?? ``), a(``)),
+              children: (0, Z.jsx)(N, { name: `x`, size: 16 }),
+            }),
+          (0, Z.jsx)(`button`, {
+            type: `button`,
+            className: `text-xs underline text-gray-600`,
+            onClick: () => (r(n.trim() ? `${n.trim()}\n\n${aaPromptExemplo}` : aaPromptExemplo), a(``)),
+            children: `Usar exemplo`,
+          }),
+          (0, Z.jsxs)(`span`, {
+            className: `ml-auto text-xs text-gray-500`,
+            children: [n.length, ` / 4000`],
+          }),
+          i && (0, Z.jsx)(`span`, { role: `status`, className: `text-xs text-gray-600`, children: i }),
+        ],
+      }),
+    ],
+  });
+}
+// 1.1.0: área de testes da IA. Conversa com o provedor real usando o prompt salvo; nada vai ao WhatsApp
+// e nada fica gravado. A chave é aberta com o PIN e fica só na memória desta tela.
+function aaTesteIA({ s: e }) {
+  let [t, n] = (0, X.useState)(null),
+    [r, i] = (0, X.useState)(``),
+    [a, o] = (0, X.useState)([]),
+    [s, c] = (0, X.useState)(``),
+    [l, u] = (0, X.useState)(!1),
+    [d, f] = (0, X.useState)(``),
+    [p, m] = (0, X.useState)(`Cliente Teste`),
+    h = (0, X.useRef)(null);
+  (0, X.useEffect)(() => {
+    h.current && (h.current.scrollTop = h.current.scrollHeight);
+  }, [a, l]);
+  let g = e.ai ?? {};
+  if (!g.provider || !g.keyEnc)
+    return (0, Z.jsxs)(`p`, {
+      className: `text-sm text-gray-600`,
+      children: [
+        `Configure a IA primeiro: `,
+        (0, Z.jsx)(`a`, { href: `#ia`, className: `underline`, children: `abrir a página IA` }),
+        `.`,
+      ],
+    });
+  async function _() {
+    (f(``), u(!0));
+    try {
+      let e = await I(r);
+      (n(e), i(``));
+    } catch {
+      f(`PIN incorreto.`);
+    } finally {
+      u(!1);
+    }
+  }
+  async function v() {
+    let n = s.trim();
+    if (!n || !t || l) return;
+    let r = [...a, { de: `cliente`, texto: n }],
+      // pede a permissão do site da IA ainda dentro do clique/Enter (o navegador exige o gesto)
+      aaPerm = jn(g.provider);
+    (o(r), c(``), f(``), u(!0));
+    try {
+      let i = await Y(),
+        a = i.ai ?? {};
+      if (!(await aaPerm)) throw Error(`O navegador não liberou o acesso à IA.`);
+      let s = p.trim(),
+        l = new Date().getHours(),
+        d = { nome: s, primeiro_nome: s.split(/\s+/)[0] ?? ``, saudacao: l < 12 ? `Bom dia` : l < 18 ? `Boa tarde` : `Boa noite` },
+        m = aaInterpola((i.botPrompt ?? ``).trim(), d),
+        h = `${m ? `${m}\n\n` : ``}Responda à última mensagem do cliente, de forma curta, como numa conversa de WhatsApp.`,
+        g = r
+          .filter((e) => e.de !== `info`)
+          .slice(-20)
+          .map((e) => `${e.de === `cliente` ? `Cliente` : `Atendente`}: ${e.texto}`)
+          .join(`\n`),
+        _ = (await aaChamarIA(a.provider, t, h, g, a.model)).trim();
+      if (!_) throw Error(`A IA não respondeu. Confira a chave, o modelo e a conexão, e tente de novo.`);
+      o((e) => [...e, { de: `bot`, texto: _ }]);
+    } catch (e) {
+      (o((e) => e.slice(0, -1)), c(n), f(e?.message || `Não funcionou. Confira a chave e a conexão.`));
+    } finally {
+      u(!1);
+    }
+  }
+  return (0, Z.jsxs)(`div`, {
+    className: `space-y-3`,
+    children: [
+      (0, Z.jsx)(`p`, {
+        className: `text-xs text-gray-600`,
+        children: `Converse como se fosse um cliente para ver como a IA responde com o prompt do bot. Nada é enviado ao WhatsApp e nada fica salvo. Cada mensagem de teste usa a sua chave de IA, como uma conversa real.`,
+      }),
+      !t
+        ? (0, Z.jsxs)(`form`, {
+            className: `flex flex-wrap items-end gap-2 text-sm`,
+            onSubmit: (e) => (e.preventDefault(), void _()),
+            children: [
+              (0, Z.jsxs)(`label`, {
+                className: `space-y-1`,
+                children: [
+                  (0, Z.jsx)(`span`, { className: `block text-xs font-medium`, children: `PIN da IA` }),
+                  (0, Z.jsx)(`input`, {
+                    type: `password`,
+                    autoComplete: `off`,
+                    className: An,
+                    value: r,
+                    onChange: (e) => i(e.target.value),
+                  }),
+                ],
+              }),
+              (0, Z.jsxs)(aaBotao, {
+                type: `submit`,
+                disabled: !r || l,
+                children: [(0, Z.jsx)(N, { name: `key`, size: 16 }), ` Desbloquear`],
+              }),
+            ],
+          })
+        : (0, Z.jsxs)(Z.Fragment, {
+            children: [
+              (0, Z.jsxs)(`div`, {
+                className: `flex flex-wrap items-end gap-2 text-sm`,
+                children: [
+                  (0, Z.jsxs)(`label`, {
+                    className: `space-y-1`,
+                    children: [
+                      (0, Z.jsx)(`span`, { className: `block text-xs font-medium`, children: `Nome do contato` }),
+                      (0, Z.jsx)(`input`, { className: An, value: p, onChange: (e) => m(e.target.value) }),
+                    ],
+                  }),
+                  (0, Z.jsxs)(aaBotao, {
+                    variant: `ghost`,
+                    onClick: () => (o([]), c(``), f(``)),
+                    children: [(0, Z.jsx)(N, { name: `play`, size: 16 }), ` Reiniciar`],
+                  }),
+                ],
+              }),
+              (0, Z.jsxs)(`div`, {
+                ref: h,
+                className: `aa-teste-conversa`,
+                "aria-live": `polite`,
+                children: [
+                  a.length
+                    ? a.map((e, t) => (0, Z.jsx)(`p`, { className: `aa-teste-${e.de}`, children: e.texto }, t))
+                    : (0, Z.jsx)(`p`, { className: `aa-teste-info`, children: `Escreva a primeira mensagem do cliente.` }),
+                  l && (0, Z.jsx)(`p`, { className: `aa-teste-info`, children: `digitando…` }),
+                ],
+              }),
+              (0, Z.jsxs)(`form`, {
+                className: `flex gap-2`,
+                onSubmit: (e) => (e.preventDefault(), void v()),
+                children: [
+                  (0, Z.jsx)(`textarea`, {
+                    "aria-label": `Mensagem do cliente para a IA`,
+                    className: `${An} min-w-0 flex-1`,
+                    rows: 2,
+                    placeholder: `Escreva como o cliente (Enter envia, Shift+Enter quebra a linha)`,
+                    value: s,
+                    onChange: (e) => c(e.target.value),
+                    onKeyDown: (e) => {
+                      e.key === `Enter` && !e.shiftKey && (e.preventDefault(), void v());
+                    },
+                  }),
+                  (0, Z.jsx)(aaBotao, {
+                    type: `submit`,
+                    disabled: l || !s.trim(),
+                    title: `Enviar para a IA`,
+                    "aria-label": `Enviar para a IA`,
+                    className: `aa-icon-btn`,
+                    children: (0, Z.jsx)(N, { name: `send`, size: 16 }),
+                  }),
+                ],
+              }),
+            ],
+          }),
+      d && (0, Z.jsx)(`p`, { role: `alert`, className: `text-sm text-red-700`, children: d }),
+    ],
+  });
+}
+// 1.1.0: Ideias no painel geral. O vendedor aceita ou recusa o que o gerente enviou (respostas rápidas e
+// follow-ups); o gerente vê o retorno do que enviou. Mesmas funções do antigo menu do mini painel.
+function aaIdeiasPagina() {
+  let [e, t] = (0, X.useState)(null),
+    [n, r] = (0, X.useState)([]),
+    [i, a] = (0, X.useState)([]),
+    [o, s] = (0, X.useState)({}),
+    [c, l] = (0, X.useState)(null),
+    [u, d] = (0, X.useState)(``),
+    [f, p] = (0, X.useState)([]),
+    m = (0, X.useCallback)(async () => {
+      try {
+        let [n, i] = await Promise.all([Y(), chrome.storage.local.get([`role`, `pcId`])]),
+          o = await Le().catch(() => null),
+          s = { role: i.role ?? null, sellerId: n.sellerId ?? null, pcId: i.pcId ?? ``, pasta: !!o };
+        if ((t(s), !o)) return;
+        if (s.role === `gerente`) {
+          let e = (await R.kv.get(`group`))?.value?.sellers ?? [];
+          (r(e.map((e) => ({ id: e.id, name: e.name }))), p(await aaStatusSugestoes(o)));
+        } else if (s.sellerId) {
+          let e = await aaSugListar(o, s.sellerId);
+          (r(e), e.some((e) => e.kind === `followup`) && a(await bt()));
+        }
+      } catch {}
+    }, []);
+  (0, X.useEffect)(() => {
+    m();
+    let e = setInterval(() => void m(), 3e4);
+    return () => clearInterval(e);
+  }, [m]);
+  async function h(t, n) {
+    (l(t.id), d(``));
+    try {
+      let r = await Le();
+      if (!r) throw Error(`sem pasta`);
+      (n && t.kind === `followup`
+        ? await aaSugFollowup(r, t, e.pcId, o[t.id] ?? { campaignId: i[0]?.id ?? null, mode: `add` })
+        : n
+          ? await aaSugAceitar(r, t, e.pcId)
+          : await aaSugRecusar(r, t, e.pcId),
+        await m());
+    } catch (e) {
+      d(n ? `Não foi possível aceitar: ${e.message}` : `Não foi possível recusar. Tente de novo.`);
+    } finally {
+      l(null);
+    }
+  }
+  let g = (e) =>
+    (0, Z.jsxs)(`div`, {
+      className: `mt-2 flex gap-2`,
+      children: [
+        (0, Z.jsx)(aaBotao, {
+          disabled: c !== null,
+          onClick: () => void h(e, !0),
+          title: `Aceitar`,
+          "aria-label": `Aceitar ${e.shortcut}`,
+          className: `aa-icon-btn`,
+          children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+        }),
+        (0, Z.jsx)(aaBotao, {
+          variant: `ghost`,
+          disabled: c !== null,
+          onClick: () => void h(e, !1),
+          title: `Recusar`,
+          "aria-label": `Recusar ${e.shortcut}`,
+          className: `aa-icon-btn`,
+          children: (0, Z.jsx)(N, { name: `x`, size: 16 }),
+        }),
+      ],
+    });
+  let _ = `rounded-md border border-gray-200 bg-white p-3 text-sm`,
+    v;
+  if (!e) v = (0, Z.jsx)(`p`, { className: `text-sm text-gray-500`, children: `Carregando…` });
+  else if (!e.pasta)
+    v = (0, Z.jsx)(`p`, {
+      className: `text-sm text-gray-600`,
+      children: `As ideias do gerente passam pela pasta de trabalho do grupo. Conecte a pasta em Geral para usar.`,
+    });
+  else if (e.role === `gerente`)
+    v = (0, Z.jsxs)(Z.Fragment, {
+      children: [
+        (0, Z.jsxs)(`p`, {
+          className: `text-sm text-gray-600`,
+          children: [
+            `Para enviar uma resposta rápida a um vendedor, use o botão de envio em `,
+            (0, Z.jsx)(`a`, { href: `#respostas`, className: `underline`, children: `Respostas rápidas` }),
+            `. O vendedor aceita ou recusa aqui em Ideias, no painel dele.`,
+          ],
+        }),
+        f.length
+          ? (0, Z.jsx)(`ul`, {
+              className: `space-y-2`,
+              children: f.map((e, t) =>
+                (0, Z.jsxs)(
+                  `li`,
+                  {
+                    className: _,
+                    children: [
+                      (0, Z.jsx)(`p`, { className: `font-medium`, children: String(e.shortcut ?? `Sugestão`).replace(/^\//, ``) }),
+                      (0, Z.jsx)(`p`, {
+                        className: `text-xs text-gray-600`,
+                        children: Object.entries(e.status ?? {})
+                          .map(([e, t]) => `${n.find((t) => t.id === e)?.name ?? `Vendedor`}: ${t}`)
+                          .join(` · `),
+                      }),
+                    ],
+                  },
+                  e.id ?? t,
+                ),
+              ),
+            })
+          : (0, Z.jsx)(`p`, { className: `text-sm text-gray-500`, children: `Nenhuma ideia enviada ainda.` }),
+      ],
+    });
+  else if (!n.length)
+    v = (0, Z.jsx)(`p`, {
+      className: `text-sm text-gray-500`,
+      children: `Nenhuma ideia do gerente no momento. Quando ele enviar uma resposta rápida ou um follow-up, aparece aqui para você aceitar ou recusar.`,
+    });
+  else
+    v = (0, Z.jsx)(`ul`, {
+      className: `space-y-2`,
+      children: n.map((e) =>
+        e.kind === `followup`
+          ? (0, Z.jsxs)(
+              `li`,
+              {
+                className: _,
+                children: [
+                  (0, Z.jsx)(`p`, { className: `font-semibold`, children: `Follow-up: ${e.shortcut}` }),
+                  (e.messages ?? []).map((e, t) =>
+                    (0, Z.jsx)(`p`, { className: `line-clamp-2 text-xs text-gray-700`, children: e.text || `(só anexo)` }, t),
+                  ),
+                  (() => {
+                    let t = o[e.id] ?? { campaignId: i[0]?.id ?? null, mode: `add` },
+                      n = (n) => s((r) => ({ ...r, [e.id]: { ...t, ...n } }));
+                    return (0, Z.jsxs)(`div`, {
+                      className: `mt-2 space-y-1 text-xs`,
+                      children: [
+                        (0, Z.jsxs)(`label`, {
+                          className: `block`,
+                          children: [
+                            `Colocar em `,
+                            (0, Z.jsxs)(`select`, {
+                              "aria-label": `Campanha`,
+                              className: `rounded border border-gray-300`,
+                              value: t.campaignId ?? ``,
+                              onChange: (e) => n({ campaignId: e.target.value || null }),
+                              children: [
+                                i.map((e) => (0, Z.jsx)(`option`, { value: e.id, children: e.name }, e.id)),
+                                (0, Z.jsx)(`option`, { value: ``, children: `Criar campanha nova` }),
+                              ],
+                            }),
+                          ],
+                        }),
+                        t.campaignId &&
+                          (0, Z.jsxs)(`div`, {
+                            className: `flex gap-3`,
+                            children: [
+                              (0, Z.jsxs)(`label`, {
+                                children: [
+                                  (0, Z.jsx)(`input`, { type: `radio`, name: `aa-modo-${e.id}`, checked: t.mode === `add`, onChange: () => n({ mode: `add` }) }),
+                                  ` Adicionar às minhas (até 4)`,
+                                ],
+                              }),
+                              (0, Z.jsxs)(`label`, {
+                                children: [
+                                  (0, Z.jsx)(`input`, { type: `radio`, name: `aa-modo-${e.id}`, checked: t.mode === `replace`, onChange: () => n({ mode: `replace` }) }),
+                                  ` Substituir as minhas`,
+                                ],
+                              }),
+                            ],
+                          }),
+                      ],
+                    });
+                  })(),
+                  g(e),
+                ],
+              },
+              e.id,
+            )
+          : (0, Z.jsxs)(
+              `li`,
+              {
+                className: _,
+                children: [
+                  (0, Z.jsx)(`p`, { className: `font-semibold`, children: `Resposta rápida: ${String(e.shortcut ?? ``).replace(/^\//, ``)}` }),
+                  (0, Z.jsx)(`p`, { className: `whitespace-pre-wrap text-xs text-gray-700`, children: e.text }),
+                  (e.attachments ?? []).length > 0 &&
+                    (0, Z.jsxs)(`p`, { className: `text-xs text-gray-500`, children: [`Anexos: `, e.attachments.map((e) => e.name).join(`, `)] }),
+                  g(e),
+                ],
+              },
+              e.id,
+            ),
+      ),
+    });
+  return (0, Z.jsxs)(`main`, {
+    className: `mx-auto max-w-2xl space-y-4 p-6`,
+    children: [
+      (0, Z.jsx)(`h1`, { className: `text-xl font-semibold`, children: `Ideias` }),
+      v,
+      u && (0, Z.jsx)(`p`, { role: `alert`, className: `text-sm text-red-700`, children: u }),
+    ],
+  });
+}
 function W0({ page: e }) {
   return e === `inicio`
     ? (0, Z.jsx)(g0, {})
@@ -27010,6 +27463,8 @@ function W0({ page: e }) {
                             ? (0, Z.jsx)(F0, { children: (0, Z.jsx)(aaRespostasPagina, {}) })
                             : e === `ia`
                             ? (0, Z.jsx)(F0, { children: (0, Z.jsx)(aaIaPagina, {}) })
+                            : e === `ideias`
+                            ? (0, Z.jsx)(aaIdeiasPagina, {})
                             : (0, Z.jsx)(`main`, {
                                 className: `p-6 text-center text-sm text-gray-500`,
                                 children: `Em breve`,
