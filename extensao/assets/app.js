@@ -2896,49 +2896,103 @@ var rr = ({ label: e, value: t }) =>
       }),
     ],
   });
+// 1.1.0 (item 6): o Dashboard só aparecia depois de ler todos os leads (com o histórico inteiro de
+// cada um) e repetia essa leitura a cada 5 s mesmo com a aba escondida e sem esperar a anterior
+// terminar; cada volta também trocava funil/acesso por objetos novos e refazia o cálculo inteiro.
+// Agora: o acesso e o funil (pequenos) chegam primeiro e a página aparece; os leads chegam depois
+// com "Carregando…" sem bloquear; uma leitura por vez; pausa com a aba escondida; cache curto para
+// reabrir a página na hora. O cálculo (Re) é o mesmo, com os mesmos dados.
+var aaDashCache = null,
+  aaDashCacheMs = 6e4,
+  aaMesmo = (e, t) => e === t || JSON.stringify(e) === JSON.stringify(t);
 function ir() {
-  let [e, t] = (0, X.useState)(`7d`),
-    [n, r] = (0, X.useState)([]),
-    [i, o] = (0, X.useState)([]),
-    [s, c] = (0, X.useState)(() => v(null)),
-    [l, u] = (0, X.useState)(() => a()),
+  let aaC =
+      aaDashCache && Date.now() - aaDashCache.at < aaDashCacheMs
+        ? aaDashCache
+        : null,
+    [e, t] = (0, X.useState)(`7d`),
+    [n, r] = (0, X.useState)(() => aaC?.leads ?? null),
+    [i, o] = (0, X.useState)(() => aaC?.sellers ?? []),
+    [s, c] = (0, X.useState)(() => aaC?.funnel ?? v(null)),
+    [l, u] = (0, X.useState)(() => aaC?.origins ?? a()),
     [d, f] = (0, X.useState)(``),
-    [p, m] = (0, X.useState)({ kind: `loading` });
+    [p, m] = (0, X.useState)(() => aaC?.access ?? { kind: `loading` });
   (0, X.useEffect)(() => {
     let e = !0,
+      n = null,
+      i = !1,
+      cache = { ...(aaC ?? {}) },
       t = async () => {
-        let [{ role: t }, n, i, s] = await Promise.all([
-          chrome.storage.local.get(`role`),
-          Y(),
-          R.kv.get(`group`),
-          R.leads.toArray(),
-        ]);
-        if (!e) return;
-        let l = i?.value,
-          d = l?.sellers ?? [],
-          f = n.sellerId,
-          p = d.find((e) => e.id === f);
-        (o(d),
-          c(v(l)),
-          u(l?.origins ?? a()),
-          r(s),
-          t === `gerente` || p?.perms.dashGeral
-            ? m({ kind: `all` })
-            : p?.perms.dashProprio
-              ? m({ kind: `own`, sellerId: p.id })
-              : m({ kind: `none` }));
+        if (i || !e) return;
+        if (document.hidden) {
+          n = setTimeout(() => void t(), 5e3);
+          return;
+        }
+        i = !0;
+        try {
+          let [{ role: aaRole }, aaCfg, aaGrupo] = await Promise.all([
+            chrome.storage.local.get(`role`),
+            Y(),
+            R.kv.get(`group`),
+          ]);
+          if (!e) return;
+          let s = aaGrupo?.value,
+            l = s?.sellers ?? [],
+            d = aaCfg.sellerId,
+            f = l.find((e) => e.id === d),
+            h =
+              aaRole === `gerente` || f?.perms?.dashGeral
+                ? { kind: `all` }
+                : f?.perms?.dashProprio
+                  ? { kind: `own`, sellerId: f.id }
+                  : { kind: `none` },
+            g = v(s),
+            y = s?.origins ?? a();
+          ((cache.sellers = l),
+            (cache.funnel = g),
+            (cache.origins = y),
+            (cache.access = h),
+            o((e) => (aaMesmo(e, l) ? e : l)),
+            c((e) => (aaMesmo(e, g) ? e : g)),
+            u((e) => (aaMesmo(e, y) ? e : y)),
+            m((e) => (aaMesmo(e, h) ? e : h)));
+          if (h.kind === `none`) return;
+          // deixa a página aparecer antes da leitura grande dos leads
+          await new Promise((e) => setTimeout(e, 0));
+          if (!e) return;
+          let b = await R.leads.toArray();
+          if (!e) return;
+          ((cache.leads = b),
+            (cache.at = Date.now()),
+            (aaDashCache = { ...cache }),
+            r(b));
+        } catch {
+          console.warn(`[AtendeAI] dashboard: falha ao ler os dados`);
+        } finally {
+          ((i = !1),
+            e && (n = setTimeout(() => void t(), 5e3)));
+        }
+      },
+      h = () => {
+        !document.hidden && !i && (clearTimeout(n), t());
       };
-    t();
-    let n = setInterval(() => void t(), 5e3);
-    return () => {
-      ((e = !1), clearInterval(n));
-    };
+    return (
+      t(),
+      document.addEventListener(`visibilitychange`, h),
+      () => {
+        ((e = !1),
+          clearTimeout(n),
+          document.removeEventListener(`visibilitychange`, h));
+      }
+    );
   }, []);
   let h = (0, X.useMemo)(
     () =>
-      Re(n, mt(e), p.kind === `own` ? p.sellerId : void 0, s, {
-        origin: d || null,
-      }),
+      n === null || p.kind === `loading` || p.kind === `none`
+        ? null
+        : Re(n, mt(e), p.kind === `own` ? p.sellerId : void 0, s, {
+            origin: d || null,
+          }),
     [n, e, p, s, d],
   );
   if (p.kind === `loading`)
@@ -2952,12 +3006,16 @@ function ir() {
       className: `p-6 text-center text-sm text-gray-600`,
       children: tr,
     });
-  let g = s.map((e) => ({
+  let g =
+      h &&
+      s.map((e) => ({
       label: e.name,
       value: h.byStage[e.id] ?? 0,
       color: e.color,
     })),
-    _ = h.bySeller.map((e) => {
+    _ =
+      h &&
+      h.bySeller.map((e) => {
       let t = i.find((t) => t.id === e.sellerId);
       return e.sellerId === null
         ? { label: $n, value: e.total, color: er }
@@ -2967,7 +3025,7 @@ function ir() {
             color: t?.color ?? `#9CA3AF`,
           };
     }),
-    y = [
+    y = h && [
       ...l.map((e) => ({
         label: e.name,
         value: h.newByOrigin[e.id] ?? 0,
@@ -3024,6 +3082,14 @@ function ir() {
           }),
         ],
       }),
+      !h &&
+        (0, Z.jsx)(`p`, {
+          role: `status`,
+          className: `text-sm text-gray-500`,
+          children: `Carregando conversas…`,
+        }),
+      ...(h
+        ? [
       (0, Z.jsxs)(`div`, {
         className: `grid grid-cols-2 gap-3 sm:grid-cols-4`,
         children: [
@@ -3105,6 +3171,8 @@ function ir() {
       (0, Z.jsx)(nr, { title: `Novos por origem`, bars: y }),
       p.kind === `all` &&
         (0, Z.jsx)(nr, { title: `Conversas por vendedor`, bars: _ }),
+          ]
+        : []),
     ],
   });
 }
