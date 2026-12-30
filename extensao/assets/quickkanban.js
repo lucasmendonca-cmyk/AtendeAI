@@ -11,6 +11,7 @@ import {
   Z as l,
   bt as u,
   en as d,
+  en as aaIcone,
   hn as f,
   nn as p,
   s as m,
@@ -373,6 +374,7 @@ var q = (0, _.memo)(function ({
     onPin: y,
     onOpen: b,
     onOpenFull: x,
+    onOpenTab: aaAbrirAba,
   }) {
     let S = (0, _.useMemo)(() => new Set(m), [m]),
       C = (0, _.useMemo)(() => {
@@ -433,6 +435,15 @@ var q = (0, _.memo)(function ({
                 className: `${H} border-gray-300 bg-white`,
                 children: `Abrir Kanban completo`,
               }),
+              aaAbrirAba &&
+                (0, v.jsx)(`button`, {
+                  type: `button`,
+                  onClick: aaAbrirAba,
+                  title: `Abrir o Kanban completo em outra aba`,
+                  "aria-label": `Abrir o Kanban completo em outra aba`,
+                  className: `${H} border-gray-300 bg-white`,
+                  children: (0, v.jsx)(aaIcone, { name: `externalLink`, size: 12 }),
+                }),
             ],
           }),
           (0, v.jsx)(`div`, {

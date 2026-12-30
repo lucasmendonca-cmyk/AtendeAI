@@ -3077,13 +3077,12 @@ function ir({
   });
 }
 var ar = [
-  { id: `conversas`, label: `Conversas`, icon: `list` },
-  { id: `kanban`, label: `Kanban`, icon: `board` },
-  { id: `rapido`, label: `Kanban rápido`, icon: `grid` },
   { id: `lead`, label: `Lead`, icon: `user` },
+  { id: `conversas`, label: `Conversas`, icon: `list` },
+  { id: `rapido`, label: `Kanban rápido`, icon: `grid` },
+  { id: `notas`, label: `Anotações`, icon: `note` },
   { id: `pendencias`, label: `Pendências`, icon: `check` },
   { id: `respostas`, label: `Respostas rápidas`, icon: `bolt` },
-  { id: `notas`, label: `Anotações`, icon: `note` },
   { id: `transferir`, label: `Transferir`, icon: `transfer` },
   { id: `bot`, label: `Bot neste lead`, icon: `bot` },
   { id: `sugestoes`, label: `Sugestões`, icon: `bulb` },
@@ -4179,6 +4178,26 @@ function Ar({ sync: t }) {
       t?.ok || e(`recusado`);
     }, e);
   }, []);
+  let aaAbrirKanbanAba = (0, q.useCallback)(() => {
+    let e = (e) => {
+      (P.error(`Falha ao abrir o Kanban em outra aba`, { error: String(e) }),
+        O(!0));
+    };
+    O(!1);
+    try {
+      chrome.tabs
+        .create({ url: chrome.runtime.getURL(`app.html#kanban`) })
+        .catch(() =>
+          M({ t: `app:open`, page: `kanban` }).then((t) => {
+            t?.ok || e(`recusado`);
+          }, e),
+        );
+    } catch {
+      M({ t: `app:open`, page: `kanban` }).then((t) => {
+        t?.ok || e(`recusado`);
+      }, e);
+    }
+  }, []);
   (0, q.useEffect)(() => {
     if (!D) return;
     let e = setTimeout(() => O(!1), 6e3);
@@ -4418,6 +4437,7 @@ function Ar({ sync: t }) {
         pinned: b,
         onPin: Ot,
         onOpenFull: St,
+        onOpenTab: aaAbrirKanbanAba,
         onOpen: e ? jt : At,
       });
   return (0, $.jsxs)(`div`, {
