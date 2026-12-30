@@ -25331,7 +25331,9 @@ function G0() {
 }
 (ue(`brisa`),
   Y()
-    .then((e) => E(e.fontScale))
+    .then((e) => {
+      (ue(e.palette), E(e.fontScale));
+    })
     .catch(() => {}),
   (0, Tt.createRoot)(document.getElementById(`root`)).render(
     (0, Z.jsx)(G0, {}),
