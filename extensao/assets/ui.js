@@ -6199,4 +6199,6 @@ export {
   Zr as yt,
   ra as z,
   Dt as zt,
+  dn as aaPermsPadrao,
+  Tr as aaCorNova,
 };

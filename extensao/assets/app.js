@@ -131,6 +131,8 @@ import {
   yt as St,
   z as Ct,
   zt as wt,
+  aaPermsPadrao,
+  aaCorNova,
 } from "./ui.js";
 var Tt = le(),
   X = _(n(), 1),
@@ -24320,29 +24322,38 @@ function D0({ opts: t }) {
         ],
       }),
       i &&
-        (0, Z.jsxs)(ht, {
-          title: `Adicionar vendedor`,
+        (0, Z.jsx)(A0, {
+          seller: null,
+          state: D,
+          names: n.pcNames,
+          isManager: !1,
+          canCode: !1,
           onClose: () => a(!1),
-          children: [
-            (0, Z.jsx)(`label`, {
-              htmlFor: `aa-new-seller`,
-              className: `block text-sm font-medium`,
-              children: `Nome`,
-            }),
-            (0, Z.jsx)(`input`, {
-              id: `aa-new-seller`,
-              className: `mb-2 w-full rounded-md border border-gray-300 p-2 text-sm`,
-              value: o,
-              onChange: (e) => s(e.target.value),
-            }),
-            (0, Z.jsx)(e, {
-              disabled: !o.trim(),
-              onClick: async () => {
-                (await r({ t: `addSeller`, name: o })) && a(!1);
-              },
-              children: `Adicionar`,
-            }),
-          ],
+          onSave: async (e) => {
+            // Mesmo addSeller de antes, agora junto com os dados do cadastro (como no Editar).
+            let t = re(),
+              n = [
+                { t: `addSeller`, id: t, name: e.name },
+                {
+                  t: `editSeller`,
+                  sellerId: t,
+                  name: e.name,
+                  phone: e.phone,
+                  joinedAt: e.joinedAt,
+                },
+                {
+                  t: `updateSeller`,
+                  id: t,
+                  patch: {
+                    color: e.color,
+                    perms: e.perms,
+                    visibility: e.visibility,
+                  },
+                },
+              ];
+            (e.pcId && n.push({ t: `linkPc`, sellerId: t, pcId: e.pcId }),
+              (await r({ t: `batch`, ops: n })) && a(!1));
+          },
         }),
       c &&
         (0, Z.jsx)(A0, {
@@ -24645,6 +24656,53 @@ function k0({ target: t, state: n, onClose: r, onConfirm: i }) {
     ],
   });
 }
+// 1.1.0 (item 15): janela pequena (cerca de 520px), centralizada, com fundo escurecido e rodapé fixo.
+function aaJanela({ title: e, onClose: t, footer: n, children: r }) {
+  return (
+    (0, X.useEffect)(() => {
+      let e = (e) => {
+        e.key === `Escape` && t();
+      };
+      return (
+        document.addEventListener(`keydown`, e),
+        () => document.removeEventListener(`keydown`, e)
+      );
+    }, [t]),
+    (0, Z.jsx)(`div`, {
+      role: `dialog`,
+      "aria-modal": `true`,
+      "aria-label": e,
+      className: `aa-janela-fundo`,
+      onClick: t,
+      children: (0, Z.jsxs)(`div`, {
+        className: `aa-janela`,
+        onClick: (e) => e.stopPropagation(),
+        children: [
+          (0, Z.jsxs)(`div`, {
+            className: `aa-janela-topo`,
+            children: [
+              (0, Z.jsx)(`h2`, {
+                className: `text-base font-semibold`,
+                children: e,
+              }),
+              (0, Z.jsx)(`button`, {
+                type: `button`,
+                "aria-label": `Fechar`,
+                title: `Fechar`,
+                onClick: t,
+                className: `rounded-md p-1 hover:bg-gray-100`,
+                children: (0, Z.jsx)(N, { name: `x`, size: 16 }),
+              }),
+            ],
+          }),
+          (0, Z.jsx)(`div`, { className: `aa-janela-corpo`, children: r }),
+          n &&
+            (0, Z.jsx)(`div`, { className: `aa-janela-rodape`, children: n }),
+        ],
+      }),
+    })
+  );
+}
 function A0({
   seller: t,
   state: n,
@@ -24654,6 +24712,15 @@ function A0({
   onClose: o,
   onSave: s,
 }) {
+  // 1.1.0 (item 15): sem vendedor = janela "Adicionar vendedor", com o cadastro completo.
+  let aaNovo = !t;
+  t = t ?? {
+    name: ``,
+    color: aaCorNova(n),
+    perms: { ...aaPermsPadrao },
+    visibility: `meus_sem_dono`,
+    pcId: null,
+  };
   let [c, l] = (0, X.useState)(t.name),
     [u, d] = (0, X.useState)(t.phone ?? ``),
     [f, p] = (0, X.useState)(t.joinedAt ?? ``),
@@ -24668,9 +24735,47 @@ function A0({
         n.role !== `gerente` &&
         (!n.sellerId || n.sellerId === t.id),
     );
-  return (0, Z.jsx)(ht, {
-    title: `Editar ${t.name}`,
+  let aaSalvar = () =>
+    s({
+      name: c,
+      color: g,
+      perms: i ? null : v,
+      pcId:
+        i || t.deactivation || S === (t.pcId ?? ``) ? void 0 : S || null,
+      visibility: b,
+      phone: u,
+      joinedAt: f,
+      newCode: a && m,
+    });
+  return (0, Z.jsx)(aaJanela, {
+    title: aaNovo ? `Adicionar vendedor` : `Editar ${t.name}`,
     onClose: o,
+    footer: [
+      (0, Z.jsx)(
+        e,
+        {
+          disabled: !c.trim(),
+          onClick: aaSalvar,
+          title: aaNovo ? `Adicionar` : `Salvar`,
+          "aria-label": aaNovo ? `Adicionar` : `Salvar`,
+          className: `aa-icon-btn`,
+          children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+        },
+        `ok`,
+      ),
+      (0, Z.jsx)(
+        e,
+        {
+          variant: `ghost`,
+          onClick: o,
+          title: `Cancelar`,
+          "aria-label": `Cancelar`,
+          className: `aa-icon-btn`,
+          children: (0, Z.jsx)(N, { name: `x`, size: 16 }),
+        },
+        `cancelar`,
+      ),
+    ],
     children: (0, Z.jsxs)(`div`, {
       className: `space-y-3`,
       children: [
@@ -24683,6 +24788,7 @@ function A0({
             }),
             (0, Z.jsx)(`input`, {
               id: `aa-seller-name`,
+              autoFocus: aaNovo,
               className: `w-full rounded-md border border-gray-300 p-2 text-sm`,
               value: c,
               onChange: (e) => l(e.target.value),
@@ -24727,7 +24833,8 @@ function A0({
             }),
           ],
         }),
-        (0, Z.jsx)(`p`, {
+        !aaNovo &&
+          (0, Z.jsx)(`p`, {
           className: `text-xs text-gray-600`,
           children: `Trocou a pessoa no mesmo computador? Mude os dados aqui: o computador, os leads e o código continuam.`,
         }),
@@ -24809,7 +24916,9 @@ function A0({
                 className: `text-sm font-medium`,
                 children: `O que este vendedor pode fazer`,
               }),
-              Object.keys(ge)
+              (0, Z.jsx)(`div`, {
+                className: `aa-grid-2`,
+                children: Object.keys(ge)
                 .filter((e) => e !== `etiquetas`)
                 .map((e) =>
                   (0, Z.jsxs)(
@@ -24830,36 +24939,9 @@ function A0({
                     e,
                   ),
                 ),
+              }),
             ],
           }),
-        (0, Z.jsxs)(`div`, {
-          className: `flex gap-2`,
-          children: [
-            (0, Z.jsx)(e, {
-              disabled: !c.trim(),
-              onClick: () =>
-                s({
-                  name: c,
-                  color: g,
-                  perms: i ? null : v,
-                  pcId:
-                    i || t.deactivation || S === (t.pcId ?? ``)
-                      ? void 0
-                      : S || null,
-                  visibility: b,
-                  phone: u,
-                  joinedAt: f,
-                  newCode: a && m,
-                }),
-              children: `Salvar`,
-            }),
-            (0, Z.jsx)(e, {
-              variant: `ghost`,
-              onClick: o,
-              children: `Cancelar`,
-            }),
-          ],
-        }),
       ],
     }),
   });
