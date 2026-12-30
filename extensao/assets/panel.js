@@ -3632,7 +3632,7 @@ var kr = () => {
   try {
     return chrome.runtime.getManifest().version;
   } catch {
-    return `1.0.0`;
+    return `1.1.0`;
   }
 };
 function Ar({ sync: t }) {
@@ -4660,7 +4660,20 @@ function Ar({ sync: t }) {
           }),
           (0, $.jsxs)(`footer`, {
             className: `border-t border-gray-200 px-3 py-1 text-center text-xs text-gray-500`,
-            children: [`AtendeAI v`, kr(), ` · por Lucas Mendonça`],
+            children: [
+              `AtendeAI v`,
+              kr(),
+              ` · `,
+              (0, $.jsx)(`a`, {
+                href: `https://lucasmendonca.ia.br/atendeai/novidades/`,
+                target: `_blank`,
+                rel: `noopener noreferrer`,
+                className: `underline`,
+                title: `Ver o que mudou nesta versão`,
+                children: `O que mudou`,
+              }),
+              ` · por Lucas Mendonça`,
+            ],
           }),
         ],
       }),
