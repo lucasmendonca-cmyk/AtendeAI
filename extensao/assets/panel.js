@@ -732,6 +732,21 @@ function cn(e) {
         :
         (await t.kv.delete(i)));
   }
+  // 1.1.0 (item 17): pausa quando um humano escreve. humano:<contato> guarda a hora da última mensagem
+  // manual (celular ou WhatsApp Web). settings.botPausaMin: null (padrão, como na 1.0.0: o humano encerra
+  // a conversa do bot e ele só volta quando o contato retorna depois de retornoDias); número > 0: o bot
+  // fica parado X minutos e, depois disso, a próxima mensagem do cliente recomeça o fluxo; 0: só volta
+  // manualmente (ligar de novo "Bot neste contato" no mini painel apaga a marca).
+  async function aaPausaHumana(e, n, r) {
+    let i = n?.botPausaMin;
+    if (typeof i != `number` || !Number.isFinite(i) || i < 0) return null;
+    let a = (await t.kv.get(`humano:${e}`))?.value;
+    return typeof a != `string`
+      ? null
+      : i === 0 || r.getTime() - Date.parse(a) < i * 6e4
+        ? `pausado`
+        : `volta`;
+  }
   async function S(r) {
     let i = r.chatId,
       a = await e.getSettings(),
@@ -740,7 +755,16 @@ function cn(e) {
       l = await t.botSessions.get(i);
     if (l?.handled?.includes(r.id)) return;
     let f = !!l && !l.done,
-      p = st({ lead: c, msg: r, settings: a, now: o, hasActiveSession: f });
+      p = st({ lead: c, msg: r, settings: a, now: o, hasActiveSession: f }),
+      aaPausa = await aaPausaHumana(i, a, o);
+    aaPausa === `pausado`
+      ? (p = !1)
+      : aaPausa === `volta` &&
+        !f &&
+        a.botEnabled &&
+        !c?.noAutomation &&
+        !c?.botOff &&
+        (p = !0);
     await d(i, r.senderName);
     let m = s();
     if (z(r.body)) return C(i);
@@ -771,6 +795,7 @@ function cn(e) {
       return p
         ? aaAberto
           ? (await t.leads.update(i, { botActive: !0 }),
+            await t.kv.delete(`humano:${i}`),
             b(
               h,
               {
@@ -803,6 +828,9 @@ function cn(e) {
         i = s();
       n && Ie(n, i, r) && (await t.leads.put(Ee(n, i, r)));
     });
+  }
+  async function aaMarcaHumano(e, n) {
+    await t.kv.put({ key: `humano:${e}`, value: n });
   }
   async function T(e) {
     a.delete(e);
@@ -848,6 +876,7 @@ function cn(e) {
             !i ||
               a?.noAutomation ||
               a?.botOff ||
+              (await aaPausaHumana(r, await e.getSettings(), e.now())) === `pausado` ||
               ((await h(r, `busy:${r}:${i.w.openedAt}`, aaInterpola(i.message, { nome: a?.name ?? `` }), {
                 firstResponse: !1,
               })) &&
@@ -878,7 +907,8 @@ function cn(e) {
       return o(e.chatId, async () => {
         (await f(e.chatId, !e.fromBot),
           e.fromBot ||
-            (await T(e.chatId),
+            (await aaMarcaHumano(e.chatId, t),
+            await T(e.chatId),
             await l({ kind: `respondido`, leadId: e.chatId, sentAt: t })));
       });
     },
@@ -2856,7 +2886,9 @@ function ir({
     u = r !== `vendedor` || o === `editar`,
     d = r !== `vendedor`,
     f = async (n, o) => {
-      (await V(e, t),
+      // 1.1.0 (item 17): ligar o bot neste contato devolve a conversa ao bot (apaga a pausa do humano).
+      (n === `bot` && !o && (await E.kv.delete(`humano:${e}`).catch(() => {})),
+        await V(e, t),
         await lt({
           id: e,
           ...(s && !o

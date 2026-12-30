@@ -20990,6 +20990,10 @@ function Se() {
       ),
       feriados: !1,
     },
+    // 1.1.0 (item 17): pausa do bot quando um humano escreve na conversa. null = como na 1.0.0 (o bot
+    // sai da conversa e só volta quando o contato retorna depois de retornoDias); X > 0 = volta depois de
+    // X minutos sem mensagem do humano; 0 = só volta manualmente.
+    botPausaMin: null,
     storeContent: !1,
     distribution: {
       mode: `manual`,
