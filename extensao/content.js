@@ -345,7 +345,7 @@
       (t.onload = () => t.remove()),
       (document.head ?? document.documentElement).appendChild(t));
   }
-  function K() {
+  function K(aaAoSair) {
     let e = document.createElement("iframe");
     ((e.id = T.host),
       (e.src = chrome.runtime.getURL("panel.html")),
@@ -374,6 +374,9 @@
           (clearInterval(n),
           t.dispose(),
           e.remove(),
+          // 1.1.0 (item 20): desliga o observador da faixa; só remover o elemento não basta, porque o
+          // observador ainda tem os dados do lead e recolocaria a faixa na próxima mudança da página.
+          aaAoSair?.(),
           document.getElementById("aa-faixa")?.remove());
       }, 2e3);
     return {
@@ -391,8 +394,8 @@
         d.toString(16).padStart(2, "0"),
       ).join(""),
       t = L(window, e),
-      { iframe: n, setOpen: i, undock: l } = K(),
-      F = Fx(document);
+      F = Fx(document),
+      { iframe: n, setOpen: i, undock: l } = K(() => F.dispose());
     (D({
       win: window,
       iframe: n,
