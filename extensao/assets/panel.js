@@ -1313,7 +1313,10 @@ function hn({ leadId: t, ensure: n }) {
           onClick: async () => {
             a.trim() && (await he(t ?? (await n()), a.trim()), o(``), s());
           },
-          children: `Adicionar anotação`,
+          title: `Adicionar anotação`,
+          "aria-label": `Adicionar anotação`,
+          className: `aa-icon-btn`,
+          children: (0, $.jsx)(C, { name: `plus`, size: 16 }),
         }),
       ],
     })
@@ -2343,7 +2346,10 @@ function On({ wa: t, chatId: n, list: r, onChanged: i, team: a }) {
                             (0, $.jsx)(e, {
                               variant: `ghost`,
                               onClick: () => l(t),
-                              children: `Editar`,
+                              title: `Editar ${t.shortcut}`,
+                              "aria-label": `Editar ${t.shortcut}`,
+                              className: `aa-icon-btn`,
+                              children: (0, $.jsx)(C, { name: `pencil`, size: 16 }),
                             }),
                             (0, $.jsx)(e, {
                               variant: `danger`,
@@ -2351,7 +2357,9 @@ function On({ wa: t, chatId: n, list: r, onChanged: i, team: a }) {
                               onClick: async () => {
                                 (await it(t.id), i());
                               },
-                              children: `Excluir`,
+                              title: `Excluir ${t.shortcut}`,
+                              className: `aa-icon-btn`,
+                              children: (0, $.jsx)(C, { name: `trash`, size: 16 }),
                             }),
                           ],
                         }),
@@ -2375,7 +2383,10 @@ function On({ wa: t, chatId: n, list: r, onChanged: i, team: a }) {
       (0, $.jsx)(e, {
         variant: `ghost`,
         onClick: () => l(`new`),
-        children: `Nova resposta`,
+        title: `Nova resposta`,
+        "aria-label": `Nova resposta`,
+        className: `aa-icon-btn`,
+        children: (0, $.jsx)(C, { name: `plus`, size: 16 }),
       }),
       a &&
         u.length > 0 &&

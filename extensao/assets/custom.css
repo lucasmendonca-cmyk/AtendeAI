@@ -33,3 +33,15 @@ textarea::placeholder {
   padding: 0.375rem 0.5rem;
   line-height: 1.25rem;
 }
+
+/* Item 9: ícone de ação dentro de uma linha de texto (antes era link sublinhado). */
+.aa-icon-inline {
+  display: inline-flex;
+  vertical-align: middle;
+  border-radius: 0.25rem;
+  padding: 0.125rem;
+  color: #b91c1c;
+}
+.aa-icon-inline:hover {
+  background-color: #fef2f2;
+}
