@@ -2832,6 +2832,8 @@ async function na(e, t, n, r = I()) {
       text: t.text,
       attachments: i,
       at: A(),
+      // 1.1.0 (item 16): campo novo e opcional; versões antigas ignoram. Liga o envio à resposta do gerente.
+      ...(typeof t.id == `string` ? { replyId: t.id } : {}),
     };
   return (await e.writeText(k.sugestao(r), JSON.stringify(a)), r);
 }
@@ -2964,6 +2966,52 @@ async function da(e, t) {
     c.length && a.push({ ...s, pending: c });
   }
   return a.sort((e, t) => (e.at ?? ``).localeCompare(t.at ?? ``));
+}
+// 1.1.0 (item 16): gerente vê o retorno de cada envio de resposta rápida. Lê as mesmas respostas
+// (pcs/<pc>/respostas.json) que a limpeza e a lista de pendentes já leem; só leitura, nada é gravado.
+async function aaStatusSugestoes(pasta) {
+  let nomes = (await pasta.list(Qi)).filter(
+    (e) => e.endsWith(`.json`) && $i.test(e.slice(0, -5)),
+  );
+  if (!nomes.length) return [];
+  let retornos = new Map();
+  for (let pcId of await pasta.list(`pcs`)) {
+    let arq = await ea(pasta, k.respostas(pcId));
+    for (let item of Array.isArray(arq?.items) ? arq.items : []) {
+      if (
+        !item ||
+        typeof item.suggestionId != `string` ||
+        (item.result !== `aceita` && item.result !== `recusada`)
+      )
+        continue;
+      let chave = `${item.suggestionId}|${item.sellerId}`,
+        antes = retornos.get(chave);
+      (!antes || String(item.at ?? ``) >= String(antes.at ?? ``)) &&
+        retornos.set(chave, item);
+    }
+  }
+  let lista = [];
+  for (let nome of nomes) {
+    let id = nome.slice(0, -5),
+      texto = await pasta.readText(k.sugestao(id)),
+      meta = texto === null ? null : aa(id, texto);
+    if (meta?.kind !== `resposta`) continue;
+    let replyId = null;
+    try {
+      replyId = JSON.parse(texto).replyId;
+    } catch {}
+    lista.push({
+      id,
+      shortcut: meta.shortcut,
+      at: meta.at ?? null,
+      replyId: typeof replyId == `string` ? replyId : null,
+      to: meta.to,
+      status: Object.fromEntries(
+        meta.to.map((v) => [v, retornos.get(`${id}|${v}`)?.result ?? `pendente`]),
+      ),
+    });
+  }
+  return lista.sort((x, y) => (y.at ?? ``).localeCompare(x.at ?? ``));
 }
 async function fa(e, t, n, r) {
   let i = await ea(e, k.respostas(n)),
@@ -6234,4 +6282,5 @@ export {
   Dt as zt,
   dn as aaPermsPadrao,
   Tr as aaCorNova,
+  aaStatusSugestoes,
 };

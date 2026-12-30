@@ -2111,16 +2111,23 @@ function Dn({
                           (0, $.jsxs)(`div`, {
                             className: `mt-1 flex gap-2`,
                             children: [
+                              // 1.1.0 (item 16): ✓ aceitar e ✗ recusar
                               (0, $.jsx)(e, {
                                 disabled: u !== null,
                                 onClick: () => void b(t, !0),
-                                children: `Aplicar`,
+                                title: `Aceitar ${t.shortcut}`,
+                                "aria-label": `Aceitar ${t.shortcut}`,
+                                className: `aa-icon-btn`,
+                                children: (0, $.jsx)(C, { name: `check`, size: 16 }),
                               }),
                               (0, $.jsx)(e, {
                                 variant: `ghost`,
                                 disabled: u !== null,
                                 onClick: () => void b(t, !1),
-                                children: `Recusar`,
+                                title: `Recusar ${t.shortcut}`,
+                                "aria-label": `Recusar ${t.shortcut}`,
+                                className: `aa-icon-btn`,
+                                children: (0, $.jsx)(C, { name: `x`, size: 16 }),
                               }),
                             ],
                           }),

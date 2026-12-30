@@ -133,6 +133,11 @@ import {
   zt as wt,
   aaPermsPadrao,
   aaCorNova,
+  B as aaEnviarSugestao,
+  Q as aaListarRespostas,
+  nt as aaSalvarResposta,
+  q as aaExcluirResposta,
+  aaStatusSugestoes,
 } from "./ui.js";
 var Tt = le(),
   X = _(n(), 1),
@@ -25695,19 +25700,480 @@ function aaBotPagina() {
     ],
   });
 }
-// 1.1.0 (item 18): Respostas rápidas nas Configurações do gerente (a página completa vem em outro lote).
+// 1.1.0 (item 16): Respostas rápidas do gerente no painel geral. Mesmo armazenamento do mini painel
+// (tabela quickReplies, ordem pelo campo order), então a lista é a mesma nos dois lugares.
+// ➤ envia a resposta (texto e anexos) como sugestão pela pasta de sincronização (gerente/sugestoes),
+// o mesmo mecanismo do mini painel; o vendedor aceita ou recusa e o retorno aparece aqui.
+var aaRotuloEnvio = { pendente: `pendente`, aceita: `aceita`, recusada: `recusada` },
+  aaDataCurta = (v) => {
+    let d = v ? new Date(v) : null;
+    return d && Number.isFinite(d.getTime())
+      ? d.toLocaleString(`pt-BR`, {
+          day: `2-digit`,
+          month: `2-digit`,
+          hour: `2-digit`,
+          minute: `2-digit`,
+        })
+      : ``;
+  };
+function aaRespostaEditor({ inicial: ini, ordem: ordem, onSalvar: salvar, onFechar: fechar }) {
+  let [atalho, setAtalho] = (0, X.useState)(ini?.shortcut ?? ``),
+    [texto, setTexto] = (0, X.useState)(ini?.text ?? ``),
+    [anexos, setAnexos] = (0, X.useState)(ini?.attachments ?? []),
+    [aviso, setAviso] = (0, X.useState)(``),
+    [salvando, setSalvando] = (0, X.useState)(!1),
+    campo = `w-full rounded-md border border-gray-300 bg-white px-2 py-1 text-sm`,
+    ok = async () => {
+      if (salvando) return;
+      let limpo = atalho.trim().replace(/^\/+/, ``),
+        resp = {
+          ...(ini ?? {}),
+          id: ini?.id ?? re(),
+          shortcut: limpo ? `/${limpo}` : ``,
+          text: texto,
+          attachments: anexos,
+          order: ini?.order ?? ordem,
+        };
+      if (!resp.shortcut) return setAviso(`Digite um atalho, por exemplo /ola.`);
+      if (!resp.text.trim() && resp.attachments.length === 0)
+        return setAviso(`Escreva uma mensagem ou anexe um arquivo.`);
+      setSalvando(!0);
+      try {
+        (await aaSalvarResposta(resp), salvar());
+      } catch {
+        (setAviso(`Não foi possível salvar. Tente de novo.`), setSalvando(!1));
+      }
+    };
+  return (0, Z.jsx)(aaJanela, {
+    title: ini ? `Editar resposta rápida` : `Nova resposta rápida`,
+    onClose: fechar,
+    footer: (0, Z.jsxs)(Z.Fragment, {
+      children: [
+        (0, Z.jsx)(e, {
+          onClick: () => void ok(),
+          disabled: salvando,
+          title: `Salvar`,
+          "aria-label": `Salvar`,
+          className: `aa-icon-btn`,
+          children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+        }),
+        (0, Z.jsx)(e, {
+          variant: `ghost`,
+          onClick: fechar,
+          title: `Cancelar`,
+          "aria-label": `Cancelar`,
+          className: `aa-icon-btn`,
+          children: (0, Z.jsx)(N, { name: `x`, size: 16 }),
+        }),
+      ],
+    }),
+    children: (0, Z.jsxs)(`div`, {
+      className: `space-y-3`,
+      children: [
+        (0, Z.jsxs)(`label`, {
+          className: `block text-xs font-medium`,
+          children: [
+            `Atalho`,
+            (0, Z.jsx)(`input`, {
+              "aria-label": `Atalho`,
+              className: campo,
+              placeholder: `/ola`,
+              value: atalho,
+              onChange: (v) => setAtalho(v.target.value),
+            }),
+          ],
+        }),
+        (0, Z.jsxs)(`label`, {
+          className: `block text-xs font-medium`,
+          children: [
+            `Mensagem`,
+            (0, Z.jsx)(`textarea`, {
+              "aria-label": `Mensagem`,
+              className: campo,
+              rows: 5,
+              value: texto,
+              onChange: (v) => setTexto(v.target.value),
+            }),
+          ],
+        }),
+        anexos.length > 0 &&
+          (0, Z.jsx)(`ul`, {
+            "aria-label": `Anexos`,
+            className: `space-y-1`,
+            children: anexos.map((x) =>
+              (0, Z.jsxs)(
+                `li`,
+                {
+                  className: `flex items-center justify-between gap-2 text-xs`,
+                  children: [
+                    (0, Z.jsx)(`span`, { className: `truncate`, children: x.name }),
+                    (0, Z.jsx)(`button`, {
+                      type: `button`,
+                      title: `Remover ${x.name}`,
+                      "aria-label": `Remover ${x.name}`,
+                      className: `aa-icon-inline`,
+                      onClick: () => setAnexos((l) => l.filter((y) => y.id !== x.id)),
+                      children: (0, Z.jsx)(N, { name: `trash`, size: 14 }),
+                    }),
+                  ],
+                },
+                x.id,
+              ),
+            ),
+          }),
+        (0, Z.jsxs)(`label`, {
+          className: `block text-xs font-medium`,
+          children: [
+            `Anexar arquivos`,
+            (0, Z.jsx)(`input`, {
+              "aria-label": `Anexar arquivos`,
+              type: `file`,
+              multiple: !0,
+              className: `block w-full text-xs`,
+              onChange: (v) => {
+                let novos = Array.from(v.target.files ?? []).map((arq) => ({
+                  id: re(),
+                  name: arq.name,
+                  mime: arq.type,
+                  size: arq.size,
+                  blob: arq,
+                }));
+                (setAnexos((l) => [...l, ...novos]), (v.target.value = ``));
+              },
+            }),
+          ],
+        }),
+        aviso &&
+          (0, Z.jsx)(`p`, {
+            role: `alert`,
+            className: `text-xs text-red-700`,
+            children: aviso,
+          }),
+      ],
+    }),
+  });
+}
+function aaEnviarVendedores({ resposta: resp, vendedores: vend, onEnviado: enviado, onFechar: fechar }) {
+  let [marcados, setMarcados] = (0, X.useState)([]),
+    [aviso, setAviso] = (0, X.useState)(``),
+    [enviando, setEnviando] = (0, X.useState)(!1),
+    todos = vend.length > 0 && marcados.length === vend.length,
+    ok = async () => {
+      if (enviando || !marcados.length) return;
+      (setEnviando(!0), setAviso(``));
+      try {
+        let pasta = await Le().catch(() => null);
+        if (!pasta) throw Error(`sem pasta`);
+        (await aaEnviarSugestao(pasta, resp, marcados), enviado());
+      } catch {
+        (setAviso(`Não foi possível enviar. Confira a pasta de trabalho.`),
+          setEnviando(!1));
+      }
+    };
+  return (0, Z.jsx)(aaJanela, {
+    title: `Enviar ${resp.shortcut} a vendedores`,
+    onClose: fechar,
+    footer: (0, Z.jsxs)(Z.Fragment, {
+      children: [
+        (0, Z.jsx)(e, {
+          onClick: () => void ok(),
+          disabled: enviando || !marcados.length,
+          title: `Enviar`,
+          "aria-label": `Enviar`,
+          className: `aa-icon-btn`,
+          children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+        }),
+        (0, Z.jsx)(e, {
+          variant: `ghost`,
+          onClick: fechar,
+          title: `Cancelar`,
+          "aria-label": `Cancelar`,
+          className: `aa-icon-btn`,
+          children: (0, Z.jsx)(N, { name: `x`, size: 16 }),
+        }),
+      ],
+    }),
+    children: (0, Z.jsxs)(`div`, {
+      className: `space-y-2`,
+      children: [
+        vend.length === 0
+          ? (0, Z.jsx)(`p`, {
+              className: `text-sm text-gray-600`,
+              children: `Nenhum vendedor no grupo ainda.`,
+            })
+          : (0, Z.jsxs)(`fieldset`, {
+              className: `space-y-1`,
+              children: [
+                (0, Z.jsx)(`legend`, {
+                  className: `mb-1 text-sm`,
+                  children: `Para quem?`,
+                }),
+                (0, Z.jsxs)(`label`, {
+                  className: `flex items-center gap-2 text-sm font-medium`,
+                  children: [
+                    (0, Z.jsx)(`input`, {
+                      type: `checkbox`,
+                      checked: todos,
+                      onChange: (v) =>
+                        setMarcados(v.target.checked ? vend.map((x) => x.id) : []),
+                    }),
+                    `Todos`,
+                  ],
+                }),
+                vend.map((x) =>
+                  (0, Z.jsxs)(
+                    `label`,
+                    {
+                      className: `flex items-center gap-2 text-sm`,
+                      children: [
+                        (0, Z.jsx)(`input`, {
+                          type: `checkbox`,
+                          checked: marcados.includes(x.id),
+                          onChange: (v) =>
+                            setMarcados((l) =>
+                              v.target.checked
+                                ? [...l, x.id]
+                                : l.filter((y) => y !== x.id),
+                            ),
+                        }),
+                        x.name,
+                      ],
+                    },
+                    x.id,
+                  ),
+                ),
+              ],
+            }),
+        resp.attachments.length > 0 &&
+          (0, Z.jsxs)(`p`, {
+            className: `text-xs text-gray-500`,
+            children: [`Vai junto: `, resp.attachments.map((x) => x.name).join(`, `)],
+          }),
+        aviso &&
+          (0, Z.jsx)(`p`, {
+            role: `alert`,
+            className: `text-xs text-red-700`,
+            children: aviso,
+          }),
+      ],
+    }),
+  });
+}
 function aaRespostasPagina() {
+  let [lista, setLista] = (0, X.useState)(null),
+    [vend, setVend] = (0, X.useState)([]),
+    [envios, setEnvios] = (0, X.useState)([]),
+    [semPasta, setSemPasta] = (0, X.useState)(!1),
+    [editando, setEditando] = (0, X.useState)(null),
+    [enviandoPara, setEnviandoPara] = (0, X.useState)(null),
+    [aviso, setAviso] = (0, X.useState)(``),
+    carregar = (0, X.useCallback)(async () => {
+      setLista(await aaListarRespostas());
+    }, []),
+    carregarEnvios = (0, X.useCallback)(async () => {
+      try {
+        let pasta = await Le().catch(() => null);
+        if (!pasta) return setSemPasta(!0);
+        (setSemPasta(!1), setEnvios(await aaStatusSugestoes(pasta)));
+      } catch {
+        setSemPasta(!0);
+      }
+    }, []);
+  ((0, X.useEffect)(() => {
+    (carregar(),
+      Promise.all([Y(), R.kv.get(`group`)])
+        .then(([cfg, grupo]) => {
+          let g = grupo?.value ?? {};
+          setVend(
+            J(g.sellers ?? []).filter(
+              (x) =>
+                x.id !== cfg.sellerId && g.access?.sellers?.[x.id]?.active !== !1,
+            ),
+          );
+        })
+        .catch(() => {}),
+      carregarEnvios());
+    let id = setInterval(() => void carregarEnvios(), 3e4);
+    return () => clearInterval(id);
+  }, [carregar, carregarEnvios]));
+  let mover = async (de, para) => {
+      if (!lista || para < 0 || para >= lista.length) return;
+      let nova = [...lista],
+        [item] = nova.splice(de, 1);
+      nova.splice(para, 0, item);
+      let ordenada = nova.map((x, i) => ({ ...x, order: i }));
+      setLista(ordenada);
+      try {
+        for (let x of ordenada) await aaSalvarResposta(x);
+      } catch {
+        setAviso(`Não foi possível mudar a ordem. Tente de novo.`);
+      }
+      await carregar();
+    },
+    excluir = async (x) => {
+      if (!window.confirm(`Excluir a resposta ${x.shortcut}?`)) return;
+      try {
+        await aaExcluirResposta(x.id);
+      } catch {
+        setAviso(`Não foi possível excluir. Tente de novo.`);
+      }
+      await carregar();
+    },
+    nomeDe = (v) => vend.find((x) => x.id === v)?.name ?? `Vendedor removido`,
+    iconeBtn = (nome, rotulo, acao, extra = {}) =>
+      (0, Z.jsx)(e, {
+        variant: `ghost`,
+        onClick: acao,
+        title: rotulo,
+        "aria-label": rotulo,
+        className: `aa-icon-btn`,
+        ...extra,
+        children: (0, Z.jsx)(N, { name: nome, size: 16 }),
+      });
   return (0, Z.jsxs)(`main`, {
     className: `mx-auto max-w-2xl space-y-4 p-6`,
     children: [
-      (0, Z.jsx)(`h1`, {
-        className: `text-xl font-semibold`,
-        children: `Respostas rápidas`,
+      (0, Z.jsxs)(`div`, {
+        className: `flex items-center justify-between`,
+        children: [
+          (0, Z.jsx)(`h1`, {
+            className: `text-xl font-semibold`,
+            children: `Respostas rápidas`,
+          }),
+          iconeBtn(`plus`, `Nova resposta`, () => setEditando(`nova`)),
+        ],
       }),
       (0, Z.jsx)(`p`, {
-        className: `text-sm text-gray-500`,
-        children: `Em breve`,
+        className: `text-sm text-gray-600`,
+        children: `As mesmas respostas do mini painel. Use ➤ para mandar uma resposta aos vendedores: cada um aceita ou recusa, e quem aceita fica com uma cópia própria.`,
       }),
+      semPasta &&
+        (0, Z.jsx)(`p`, {
+          role: `status`,
+          className: `text-xs text-amber-800`,
+          children: `Pasta de trabalho fora do alcance: o envio aos vendedores e a situação dos envios voltam quando ela estiver disponível.`,
+        }),
+      aviso &&
+        (0, Z.jsx)(`p`, {
+          role: `alert`,
+          className: `text-sm text-red-700`,
+          children: aviso,
+        }),
+      lista === null
+        ? (0, Z.jsx)(`p`, {
+            role: `status`,
+            className: `text-sm text-gray-500`,
+            children: `Carregando…`,
+          })
+        : lista.length === 0
+          ? (0, Z.jsx)(`p`, {
+              className: `text-sm text-gray-500`,
+              children: `Nenhuma resposta rápida ainda.`,
+            })
+          : (0, Z.jsx)(`ul`, {
+              className: `space-y-2`,
+              children: lista.map((x, i) => {
+                // envios antigos (sem replyId) entram pelo atalho
+                let meus = envios.filter(
+                  (v) =>
+                    v.replyId === x.id ||
+                    (v.replyId === null && v.shortcut === x.shortcut),
+                );
+                return (0, Z.jsxs)(
+                  `li`,
+                  {
+                    className: `rounded-md border border-gray-200 bg-white p-3`,
+                    children: [
+                      (0, Z.jsxs)(`div`, {
+                        className: `flex items-start justify-between gap-2`,
+                        children: [
+                          (0, Z.jsxs)(`div`, {
+                            className: `min-w-0`,
+                            children: [
+                              (0, Z.jsx)(`strong`, {
+                                className: `text-sm`,
+                                children: x.shortcut,
+                              }),
+                              (0, Z.jsx)(`p`, {
+                                className: `mt-1 line-clamp-2 whitespace-pre-wrap text-xs text-gray-600`,
+                                children: x.text,
+                              }),
+                              x.attachments.length > 0 &&
+                                (0, Z.jsxs)(`p`, {
+                                  className: `text-xs text-gray-500`,
+                                  children: [
+                                    `Anexos: `,
+                                    x.attachments.map((y) => y.name).join(`, `),
+                                  ],
+                                }),
+                            ],
+                          }),
+                          (0, Z.jsxs)(`div`, {
+                            className: `aa-resposta-acoes`,
+                            children: [
+                              iconeBtn(`arrowUp`, `Subir ${x.shortcut}`, () => void mover(i, i - 1), { disabled: i === 0 }),
+                              iconeBtn(`arrowDown`, `Descer ${x.shortcut}`, () => void mover(i, i + 1), { disabled: i === lista.length - 1 }),
+                              iconeBtn(`send`, `Enviar ${x.shortcut} a vendedores`, () => setEnviandoPara(x), { disabled: semPasta }),
+                              iconeBtn(`pencil`, `Editar ${x.shortcut}`, () => setEditando(x)),
+                              iconeBtn(`trash`, `Excluir ${x.shortcut}`, () => void excluir(x), { variant: `danger` }),
+                            ],
+                          }),
+                        ],
+                      }),
+                      meus.length > 0 &&
+                        (0, Z.jsx)(`ul`, {
+                          "aria-label": `Envios de ${x.shortcut}`,
+                          className: `mt-2 space-y-1 border-t border-gray-200 pt-2`,
+                          children: meus.map((v) =>
+                            (0, Z.jsxs)(
+                              `li`,
+                              {
+                                className: `flex flex-wrap items-center gap-1 text-xs text-gray-600`,
+                                children: [
+                                  (0, Z.jsx)(`span`, {
+                                    className: `mr-1`,
+                                    children: `Enviada ${aaDataCurta(v.at)}`,
+                                  }),
+                                  v.to.map((p) =>
+                                    (0, Z.jsxs)(
+                                      `span`,
+                                      {
+                                        className: `aa-envio-status aa-envio-${v.status[p]}`,
+                                        children: [nomeDe(p), `: `, aaRotuloEnvio[v.status[p]]],
+                                      },
+                                      p,
+                                    ),
+                                  ),
+                                ],
+                              },
+                              v.id,
+                            ),
+                          ),
+                        }),
+                    ],
+                  },
+                  x.id,
+                );
+              }),
+            }),
+      editando &&
+        (0, Z.jsx)(aaRespostaEditor, {
+          inicial: editando === `nova` ? null : editando,
+          ordem: (lista ?? []).reduce((m, x) => Math.max(m, x.order ?? 0), -1) + 1,
+          onSalvar: () => {
+            (setEditando(null), carregar());
+          },
+          onFechar: () => setEditando(null),
+        }),
+      enviandoPara &&
+        (0, Z.jsx)(aaEnviarVendedores, {
+          resposta: enviandoPara,
+          vendedores: vend,
+          onEnviado: () => {
+            (setEnviandoPara(null), carregarEnvios());
+          },
+          onFechar: () => setEnviandoPara(null),
+        }),
     ],
   });
 }
