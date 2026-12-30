@@ -122,6 +122,10 @@ import {
   w as mt,
   xt as ht,
   zt as gt,
+  aaMotorIniciar as $t,
+  aaMotorPasso as en,
+  aaMotorPosIA as tn,
+  aaInterpola,
 } from "./ui.js";
 import {
   c as _t,
@@ -500,188 +504,8 @@ async function Yt(e, t) {
     r += String.fromCharCode(...n.subarray(e, e + 32768));
   return `data:${t || `application/octet-stream`};base64,${btoa(r)}`;
 }
-function X(e) {
-  return e.normalize(`NFD`).replace(/[̀-ͯ]/g, ``).toLowerCase().trim();
-}
-function Z(e, t) {
-  return e.replace(/\{([^{}]+)\}/g, (e, n) =>
-    Object.prototype.hasOwnProperty.call(t, n) ? t[n] : ``,
-  );
-}
-var Xt = (e) =>
-  ` ${X(e)
-    .split(/[^a-z0-9]+/)
-    .filter(Boolean)
-    .join(` `)} `;
-function Zt(e, t) {
-  let n = t.trim(),
-    r = e.options.find((e) => e.key === n);
-  if (r) return r;
-  if (e.wholeWords) {
-    let n = Xt(t),
-      r,
-      i = 1 / 0;
-    for (let t of e.options) {
-      if (n === Xt(t.key)) return t;
-      for (let e of [...t.keywords, t.label]) {
-        let a = Xt(e),
-          o = a.trim() ? n.indexOf(a) : -1;
-        o >= 0 && o < i && ((r = t), (i = o));
-      }
-    }
-    return r;
-  }
-  let i = X(t);
-  return e.options.find((e) =>
-    [...e.keywords, e.label].some((e) => {
-      let t = X(e);
-      return t !== `` && i.includes(t);
-    }),
-  );
-}
-function Qt(e, t) {
-  let n = t[e.variable] ?? ``;
-  return e.op === `vazio`
-    ? n.trim() === ``
-    : e.op === `igual`
-      ? X(n) === X(e.value)
-      : X(n).includes(X(e.value));
-}
-function Q(e, t, n, r) {
-  let i = { ...t, vars: { ...t.vars }, at: null },
-    a = new Map(e.blocks.map((e) => [e.id, e])),
-    o = (e) => (r.push(e), (i.done = !0), (i.at = null), i),
-    s = n;
-  for (let e = 0; e < 50; e++) {
-    let e = a.get(s);
-    if (!e)
-      return o({ kind: `transfer`, reason: `Fluxo inválido`, blockId: s });
-    let t = i.vars;
-    switch (e.type) {
-      case `mensagem`:
-        (r.push({ kind: `send`, text: Z(e.text, t), blockId: e.id }),
-          (s = e.next));
-        break;
-      case `menu`:
-      case `pergunta`:
-        return (
-          r.push({ kind: `send`, text: Z(e.text, t), blockId: e.id }),
-          (i.at = e.id),
-          i
-        );
-      case `condicao`:
-        s = Qt(e, t) ? e.yes : e.no;
-        break;
-      case `acao`:
-        (e.action === `etiqueta`
-          ? r.push({ kind: `tag`, value: Z(e.value, t) })
-          : e.action === `etapa`
-            ? r.push({ kind: `stage`, value: e.value })
-            : r.push({
-                kind: `field`,
-                field: e.field ?? ``,
-                value: Z(e.value, t),
-              }),
-          (s = e.next));
-        break;
-      case `ia`:
-        return (
-          r.push({ kind: `ai`, prompt: Z(e.prompt, t), blockId: e.id }),
-          (i.at = e.id),
-          i
-        );
-      case `transferencia`:
-        return (
-          e.text && r.push({ kind: `send`, text: Z(e.text, t), blockId: e.id }),
-          o({ kind: `transfer`, reason: e.reason, blockId: e.id })
-        );
-      case `conclusao`:
-        return (
-          e.text && r.push({ kind: `send`, text: Z(e.text, t), blockId: e.id }),
-          o({ kind: `conclude`, blockId: e.id })
-        );
-      case `encerrar`:
-        return (
-          e.text && r.push({ kind: `send`, text: Z(e.text, t), blockId: e.id }),
-          o({ kind: `end`, blockId: e.id })
-        );
-    }
-  }
-  return o({ kind: `transfer`, reason: `Fluxo em loop`, blockId: s });
-}
-function $t(e, t, n) {
-  let r = [];
-  return {
-    session: Q(
-      e,
-      {
-        leadId: t,
-        flowId: e.id,
-        at: null,
-        vars: { ...n },
-        misses: 0,
-        done: !1,
-      },
-      e.startId,
-      r,
-    ),
-    effects: r,
-  };
-}
-function en(e, t, n) {
-  if (t.done || !t.at) return { session: t, effects: [] };
-  let r = e.blocks.find((e) => e.id === t.at),
-    i = [];
-  if (!r)
-    return {
-      session: { ...t, at: null, done: !0 },
-      effects: [{ kind: `transfer`, reason: `Fluxo inválido`, blockId: t.at }],
-    };
-  if (r.type === `pergunta`)
-    return {
-      session: Q(
-        e,
-        { ...t, vars: { ...t.vars, [r.variable]: n.trim() }, misses: 0 },
-        r.next,
-        i,
-      ),
-      effects: i,
-    };
-  if (r.type === `menu`) {
-    let a = Zt(r, n);
-    if (a) return { session: Q(e, { ...t, misses: 0 }, a.next, i), effects: i };
-    let o = t.misses + 1,
-      s = { ...t, vars: { ...t.vars }, misses: o };
-    return o > e.fallback.repeat
-      ? ((s.done = !0),
-        (s.at = null),
-        i.push(
-          e.fallback.then === `concluir`
-            ? { kind: `conclude`, blockId: r.id }
-            : {
-                kind: `transfer`,
-                reason: `Não entendeu (fallback)`,
-                blockId: r.id,
-              },
-        ),
-        { session: s, effects: i })
-      : (i.push({
-          kind: `send`,
-          text: Z(e.fallback.message, t.vars),
-          blockId: r.id,
-        }),
-        i.push({ kind: `send`, text: Z(r.text, t.vars), blockId: r.id }),
-        { session: s, effects: i });
-  }
-  return { session: t, effects: [] };
-}
-function tn(e, t, n, r) {
-  let i = e.blocks.find((e) => e.id === n);
-  if (t.done || t.at !== n || !i || i.type !== `ia`)
-    return { session: t, effects: [] };
-  let a = [{ kind: `send`, text: r, blockId: n }];
-  return { session: Q(e, t, i.next, a), effects: a };
-}
+// 1.1.0 (item 17): o motor do fluxo (normalizar, variáveis, menu, iniciar/passo/IA) foi para o ui.js
+// (aaMotor*), para a página Bot simular o fluxo com o mesmo código. Os nomes locais continuam os mesmos.
 function nn(e, t) {
   if (t.managerOnline) return null;
   let n = t.now.toISOString();
@@ -1007,7 +831,7 @@ function cn(e) {
             !i ||
               a?.noAutomation ||
               a?.botOff ||
-              ((await h(r, `busy:${r}:${i.w.openedAt}`, i.message, {
+              ((await h(r, `busy:${r}:${i.w.openedAt}`, aaInterpola(i.message, { nome: a?.name ?? `` }), {
                 firstResponse: !1,
               })) &&
                 (await n.mark(r, i.w.openedAt)));
