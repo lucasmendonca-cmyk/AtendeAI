@@ -154,6 +154,7 @@
     onLayout: l,
     onSilent: d,
     silentMs: f = 1e4,
+    onFaixa: F,
   }) {
     let r = `chrome-extension://${n}`,
       o = (u) => t.contentWindow?.postMessage(u, r),
@@ -193,6 +194,10 @@
         typeof y == "boolean" && l?.(y, y && R === !0, A === !0);
         return;
       }
+      if (m.t === "aa-faixa") {
+        F?.(m.faixa && typeof m.faixa == "object" ? m.faixa : null);
+        return;
+      }
       if (!x.has(m.t)) return;
       let { reqId: P, ...M } = m;
       i.send(M).then((y) => {
@@ -211,6 +216,123 @@
         },
       }
     );
+  }
+  var Fc = /^#[0-9a-fA-F]{3,8}$/,
+    Fs = (e) => (typeof e == "string" ? e.trim().slice(0, 60) : "");
+  function Fx(e) {
+    let t = null,
+      n = null,
+      i = null,
+      l = !1,
+      d = null,
+      r = () => {
+        if (e.getElementById("aa-faixa-css")) return;
+        let s = e.createElement("style");
+        ((s.id = "aa-faixa-css"),
+          (s.textContent =
+            "#aa-faixa{display:flex;flex-wrap:nowrap;align-items:center;gap:4px;width:100%;margin-top:1px;overflow:hidden;white-space:nowrap;font-size:11px;line-height:15px;pointer-events:none;user-select:none}" +
+            "#aa-faixa .aa-faixa-tag{display:inline-flex;align-items:center;gap:4px;max-width:46%;overflow:hidden;text-overflow:ellipsis;padding:0 6px;border-radius:9px;border:1px solid rgba(134,150,160,.35);background:rgba(134,150,160,.12);color:#54656f}" +
+            "#aa-faixa .aa-faixa-bola{flex:none;width:7px;height:7px;border-radius:50%}" +
+            "#aa-faixa .aa-faixa-tag.aa-faixa-atraso{color:#b91c1c;border-color:rgba(220,38,38,.45);background:rgba(220,38,38,.1)}"),
+          (e.head ?? e.documentElement).appendChild(s));
+      },
+      o = () => e.getElementById("aa-faixa")?.remove(),
+      a = (s) => {
+        let g = s.querySelector('span[dir="auto"]');
+        if (!g) return null;
+        let p = g;
+        for (; p.parentElement && p.parentElement !== s && p.parentElement.childElementCount < 2; )
+          p = p.parentElement;
+        return p;
+      },
+      c = (s) =>
+        s ? (s.querySelector('span[dir="auto"]')?.textContent ?? "") : "",
+      u = (s, g) => {
+        let p = e.createElement("span");
+        return ((p.className = "aa-faixa-tag"), g && (p.textContent = g), s.appendChild(p), p);
+      },
+      v = (s) => {
+        let g = e.createElement("div");
+        ((g.id = "aa-faixa"), g.setAttribute("aria-hidden", "true"));
+        let p = Fs(s.vendedor),
+          E = u(g);
+        if (p) {
+          let I = e.createElement("span");
+          ((I.className = "aa-faixa-bola"),
+            (I.style.background = Fc.test(s.cor ?? "") ? s.cor : "#9CA3AF"),
+            E.appendChild(I),
+            E.appendChild(e.createTextNode(p)));
+        } else ((E.textContent = "Sem dono"), (E.style.fontStyle = "italic"));
+        let b = Fs(s.etapa);
+        if (b) {
+          let I = u(g, b);
+          Fc.test(s.corEtapa ?? "") &&
+            ((I.style.borderColor = s.corEtapa),
+            (I.style.background =
+              s.corEtapa.length === 7 ? s.corEtapa + "22" : "transparent"));
+        }
+        if (typeof s.minutos == "number" && Number.isFinite(s.minutos)) {
+          let I = u(g, `\u23F1 ${Math.max(0, Math.round(s.minutos))} min`);
+          s.atrasado === !0 && I.classList.add("aa-faixa-atraso");
+        }
+        return g;
+      },
+      f = () => {
+        let s = e.querySelector("#main header");
+        if (!t || !s) {
+          o();
+          return;
+        }
+        let g = c(s);
+        if (i !== null && g !== i) {
+          (o(),
+            l ||
+              ((l = !0),
+              clearTimeout(d),
+              (d = setTimeout(() => {
+                ((t = null), (i = null), (l = !1), o());
+              }, 1500))));
+          return;
+        }
+        let p = e.getElementById("aa-faixa");
+        if (p && s.contains(p)) return;
+        p?.remove();
+        let E = a(s);
+        if (!E) return;
+        (r(),
+          E.parentElement === s ? E.appendChild(v(t)) : E.after(v(t)),
+          i === null && (i = g));
+      },
+      y = "",
+      m = 0,
+      h = () => {
+        m || (m = requestAnimationFrame(() => ((m = 0), f())));
+      };
+    return {
+      set(s) {
+        let g = s ? JSON.stringify(s) : "";
+        if (s && t && !l && g === y) {
+          f();
+          return;
+        }
+        (clearTimeout(d), (l = !1), o(), (y = g));
+        if (!s) {
+          ((t = null), (i = null));
+          return;
+        }
+        ((t = s), (i = c(e.querySelector("#main header")) || null), f());
+        !n &&
+          e.body &&
+          typeof MutationObserver < "u" &&
+          ((n = new MutationObserver(() => {
+            t && h();
+          })),
+          n.observe(e.body, { childList: !0, subtree: !0, characterData: !0 }));
+      },
+      dispose() {
+        (clearTimeout(d), n?.disconnect(), (n = null), (t = null), o());
+      },
+    };
   }
   var T = { host: "atendeai-panel-host" },
     S = 360,
@@ -248,7 +370,11 @@
         } catch {
           i = !1;
         }
-        i || (clearInterval(n), t.dispose(), e.remove());
+        i ||
+          (clearInterval(n),
+          t.dispose(),
+          e.remove(),
+          document.getElementById("aa-faixa")?.remove());
       }, 2e3);
     return {
       iframe: e,
@@ -265,7 +391,8 @@
         d.toString(16).padStart(2, "0"),
       ).join(""),
       t = L(window, e),
-      { iframe: n, setOpen: i, undock: l } = K();
+      { iframe: n, setOpen: i, undock: l } = K(),
+      F = Fx(document);
     (D({
       win: window,
       iframe: n,
@@ -274,6 +401,7 @@
       onLayout: i,
       onSilent: l,
       silentMs: 1e4,
+      onFaixa: (r) => F.set(r),
     }),
       q(e));
   }

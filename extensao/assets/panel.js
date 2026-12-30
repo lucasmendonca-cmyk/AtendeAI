@@ -47,6 +47,7 @@ import {
   vn as aaPaletas,
   en as aaIcone,
   gn as aaTemas,
+  G as aaTempoAtend,
 } from "./shared.js";
 import {
   $ as oe,
@@ -4327,6 +4328,34 @@ function Ar({ sync: t }) {
       let e = typeof t == `string` && aaPaletas.includes(t) ? t : x(ie);
       (L(e), ae(e), await ee({ palette: e }));
     };
+  (0, q.useEffect)(() => {
+    let e = null;
+    if (B && z && B.id === z && $e(B, o, u) !== null) {
+      let t = B.ownerId ? (s.find((e) => e.id === B.ownerId) ?? null) : null,
+        n = c.find((e) => e.id === B.stage) ?? null,
+        i =
+          r.state?.waits && Object.hasOwn(r.state.waits, z)
+            ? r.state.waits[z]
+            : null,
+        a = i && !i.closedAt ? aaTempoAtend(i, at, r.state) : null,
+        l = a ? /(\d+) min/.exec(a.text) : null;
+      e = {
+        vendedor: t?.name ?? null,
+        cor: t?.color ?? null,
+        etapa: n?.name ?? null,
+        corEtapa: n?.color ?? null,
+        minutos: l ? Number(l[1]) : null,
+        atrasado: a?.tone === `late`,
+      };
+    }
+    try {
+      window.parent !== window &&
+        window.parent.postMessage(
+          { t: `aa-faixa`, faixa: e },
+          `https://web.whatsapp.com`,
+        );
+    } catch {}
+  }, [B, z, o, u, s, c, r.state, at]);
   if (R?.blocked)
     return (0, $.jsx)(bn, {
       status: R,
