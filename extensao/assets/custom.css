@@ -65,3 +65,17 @@ textarea::placeholder {
   outline: 2px solid var(--aa-text);
   outline-offset: 2px;
 }
+
+/* Item 18: página Bot com o editor de Fluxos ocupando o resto da altura. */
+.aa-bot-pagina {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+.aa-bot-fluxos {
+  flex: 1;
+  min-height: 0;
+}
+.aa-bot-fluxos > .h-screen {
+  height: 100%;
+}

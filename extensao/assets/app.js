@@ -2723,7 +2723,6 @@ function Zn({ groupOpts: e } = {}) {
         (0, Z.jsxs)(Z.Fragment, {
           children: [
             (0, Z.jsx)(Un, { initial: t }),
-            (0, Z.jsx)(Wn, { initial: t.ai }),
             (0, Z.jsx)(Kn, { opts: e }),
             (0, Z.jsx)(Jn, { opts: e }),
             (0, Z.jsx)(Yn, { opts: e }),
@@ -25155,10 +25154,14 @@ var N0 = [
   `atendimento`,
   `pendencias`,
   `kits`,
+  `bot`,
+  `respostas`,
+  `ia`,
 ];
 function P0(e) {
   let t = e.replace(/^#\/?/, ``);
-  return N0.includes(t) ? t : `inicio`;
+  // 1.1.0: Fluxos agora fica dentro da página Bot; o link antigo #fluxos continua valendo.
+  return t === `fluxos` ? `bot` : N0.includes(t) ? t : `inicio`;
 }
 function F0({ children: e }) {
   let [t, n] = (0, X.useState)(void 0);
@@ -25184,8 +25187,6 @@ var I0 = {
       [`dashboard`, `Dashboard`, `chart`],
       [`atendimento`, `Atendimento`, `clock`],
       [`pendencias`, `Pendências`, `check`],
-      [`fluxos`, `Fluxos`, `flow`],
-      [`followup`, `Follow-up`, `repeat`],
       [`distribuicao`, `Distribuição`, `shuffle`],
     ],
     vendedor: [
@@ -25193,22 +25194,26 @@ var I0 = {
       [`dashboard`, `Dashboard`, `chart`],
       [`atendimento`, `Atendimento`, `clock`],
       [`pendencias`, `Pendências`, `check`],
-      [`followup`, `Follow-up`, `repeat`],
     ],
   },
   L0 = {
     gerente: [
       [`config`, `Geral`, `sliders`],
-      [`licenca`, `Licença`, `key`],
       [`vendedores`, `Vendedores`, `users`],
-      [`funil`, `Funil`, `funnel`],
+      [`bot`, `Bot`, `bot`],
+      [`respostas`, `Respostas rápidas`, `bolt`],
+      [`followup`, `Follow-up`, `repeat`],
       [`kits`, `Kits de documentos`, `list`],
+      [`ia`, `IA`, `bulb`],
+      [`funil`, `Funil`, `funnel`],
       [`backup`, `Backup`, `archive`],
+      [`licenca`, `Licença`, `key`],
     ],
     vendedor: [
       [`config`, `Geral`, `sliders`],
-      [`licenca`, `Licença`, `key`],
+      [`followup`, `Follow-up`, `repeat`],
       [`backup`, `Backup`, `archive`],
+      [`licenca`, `Licença`, `key`],
     ],
   },
   R0 = (e) => L0.gerente.some(([t]) => t === e),
@@ -25371,6 +25376,62 @@ function U0({ page: e, children: t }) {
     ],
   });
 }
+// 1.1.0 (item 18): página Bot. Por enquanto só o editor de Fluxos (C1); o restante vem em outro lote.
+function aaBotPagina() {
+  return (0, Z.jsxs)(`div`, {
+    className: `aa-bot-pagina`,
+    children: [
+      (0, Z.jsx)(`header`, {
+        className: `border-b border-gray-200 bg-white px-3 pt-3 pb-2`,
+        children: (0, Z.jsx)(`h1`, {
+          className: `text-xl font-semibold`,
+          children: `Bot`,
+        }),
+      }),
+      (0, Z.jsx)(`div`, {
+        className: `aa-bot-fluxos`,
+        children: (0, Z.jsx)(C1, {}),
+      }),
+    ],
+  });
+}
+// 1.1.0 (item 18): Respostas rápidas nas Configurações do gerente (a página completa vem em outro lote).
+function aaRespostasPagina() {
+  return (0, Z.jsxs)(`main`, {
+    className: `mx-auto max-w-2xl space-y-4 p-6`,
+    children: [
+      (0, Z.jsx)(`h1`, {
+        className: `text-xl font-semibold`,
+        children: `Respostas rápidas`,
+      }),
+      (0, Z.jsx)(`p`, {
+        className: `text-sm text-gray-500`,
+        children: `Em breve`,
+      }),
+    ],
+  });
+}
+// 1.1.0 (item 18): provedor, modelo e chave da IA saem da página Geral e ficam aqui (mesmo componente Wn).
+function aaIaPagina() {
+  let [t, n] = (0, X.useState)(null);
+  return (
+    (0, X.useEffect)(() => {
+      Y().then(n);
+    }, []),
+    t
+      ? (0, Z.jsxs)(`main`, {
+          className: `mx-auto max-w-2xl space-y-4 p-6`,
+          children: [
+            (0, Z.jsx)(`h1`, {
+              className: `text-xl font-semibold`,
+              children: `IA`,
+            }),
+            (0, Z.jsx)(Wn, { initial: t.ai }),
+          ],
+        })
+      : null
+  );
+}
 function W0({ page: e }) {
   return e === `inicio`
     ? (0, Z.jsx)(g0, {})
@@ -25398,6 +25459,12 @@ function W0({ page: e }) {
                           ? (0, Z.jsx)(F0, { children: (0, Z.jsx)(z1, {}) })
                           : e === `kits`
                             ? (0, Z.jsx)(F0, { children: (0, Z.jsx)(K1, {}) })
+                            : e === `bot`
+                            ? (0, Z.jsx)(F0, { children: (0, Z.jsx)(aaBotPagina, {}) })
+                            : e === `respostas`
+                            ? (0, Z.jsx)(F0, { children: (0, Z.jsx)(aaRespostasPagina, {}) })
+                            : e === `ia`
+                            ? (0, Z.jsx)(F0, { children: (0, Z.jsx)(aaIaPagina, {}) })
                             : (0, Z.jsx)(`main`, {
                                 className: `p-6 text-center text-sm text-gray-500`,
                                 children: `Em breve`,
