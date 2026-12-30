@@ -607,7 +607,7 @@ function zt() {
       }),
       (0, Z.jsx)(`p`, {
         className: `text-sm text-gray-600`,
-        children: `Escolha o que vai para o backup e o que trazer de um arquivo. A licença não entra no backup.`,
+        children: `Escolha o que vai para o backup e o que trazer de um arquivo. No gerente, Configurações leva também a licença: restaurada, ela vale até o vencimento.`,
       }),
       (0, Z.jsxs)(`section`, {
         "aria-labelledby": `bk-fazer`,
