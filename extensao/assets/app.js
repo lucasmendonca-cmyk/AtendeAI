@@ -138,6 +138,13 @@ import {
   nt as aaSalvarResposta,
   q as aaExcluirResposta,
   aaStatusSugestoes,
+  aaInterpola,
+  aaMotorIniciar,
+  aaMotorPasso,
+  aaMotorPosIA,
+  aaHorarioBot,
+  aaDentroHorarioBot,
+  aaValidaDiasBot,
 } from "./ui.js";
 var Tt = le(),
   X = _(n(), 1),
@@ -2713,7 +2720,8 @@ function Xn({ value: e, onChange: t }) {
 }
 // 1.1.0 (item 19): seção sanfona das páginas de configuração. O conteúdo fechado continua montado
 // (só fica oculto), para não perder o que foi digitado nem recarregar os dados ao abrir de novo.
-function aaSecao({ titulo: e, aberta: t = !1, colunas: n = 2, children: r }) {
+// 1.1.0 (item 17): `resumo` opcional, uma linha mostrada ao lado do título quando a seção está fechada.
+function aaSecao({ titulo: e, aberta: t = !1, colunas: n = 2, resumo: aaResumo, children: r }) {
   let [i, a] = (0, X.useState)(t),
     o = (0, X.useId)();
   return (0, Z.jsxs)(`section`, {
@@ -2730,6 +2738,12 @@ function aaSecao({ titulo: e, aberta: t = !1, colunas: n = 2, children: r }) {
           className: `aa-secao-titulo`,
           children: [
             (0, Z.jsx)(`span`, { children: e }),
+            !i &&
+              aaResumo &&
+              (0, Z.jsx)(`span`, {
+                className: `aa-secao-resumo`,
+                children: aaResumo,
+              }),
             (0, Z.jsx)(N, { name: i ? `chevronUp` : `chevronDown`, size: 18 }),
           ],
         }),
@@ -20333,6 +20347,14 @@ function g1({
           onPaneClick: () => r(null),
           fitView: !0,
           deleteKeyCode: [`Delete`, `Backspace`],
+          // 1.1.0 (item 17): apagar blocos pelo teclado pede confirmação (ligações soltas não perguntam).
+          onBeforeDelete: async ({ nodes: e }) =>
+            !e.length ||
+            window.confirm(
+              e.length === 1
+                ? `Excluir o bloco selecionado?`
+                : `Excluir os ${e.length} blocos selecionados?`,
+            ),
           children: [
             (0, Z.jsx)(h_, {}),
             (0, Z.jsx)(k_, { showInteractive: !1 }),
@@ -20383,12 +20405,11 @@ function b1({
       }),
       (t.type === `mensagem` || t.type === `menu` || t.type === `pergunta`) &&
         (0, Z.jsx)(y1, {
-          label: `Texto que o cliente vai receber (use {nome} para o nome)`,
-          children: (0, Z.jsx)(`textarea`, {
-            className: v1,
+          label: `Texto que o cliente vai receber`,
+          children: (0, Z.jsx)(aaCampoTexto, {
             rows: 4,
             value: t.text,
-            onChange: (e) => s({ text: e.target.value }),
+            onChange: (e) => s({ text: e }),
           }),
         }),
       t.type === `menu` &&
@@ -20398,6 +20419,21 @@ function b1({
             (0, Z.jsx)(`p`, {
               className: `text-xs font-medium`,
               children: `Opções do menu`,
+            }),
+            (0, Z.jsx)(`p`, {
+              className: `text-xs text-gray-600`,
+              children: `O cliente pode responder com o número, o nome da opção (ou parte dele) ou uma das palavras.`,
+            }),
+            (0, Z.jsxs)(`label`, {
+              className: `flex items-center gap-2 text-xs`,
+              children: [
+                (0, Z.jsx)(`input`, {
+                  type: `checkbox`,
+                  checked: t.wholeWords !== !1,
+                  onChange: (e) => s({ wholeWords: e.target.checked ? !0 : !1 }),
+                }),
+                `Palavras só como palavra inteira ("preço" não casa com "apreço")`,
+              ],
             }),
             t.options.map((n, r) =>
               (0, Z.jsxs)(
@@ -20457,6 +20493,9 @@ function b1({
                       (0, Z.jsx)(e, {
                         variant: `danger`,
                         onClick: () =>
+                          window.confirm(
+                            `Remover a opção ${n.key}${n.label ? ` (${n.label})` : ``}?`,
+                          ) &&
                           s({ options: t.options.filter((e, t) => t !== r) }),
                         title: `Remover opção`,
                         "aria-label": `Remover opção`,
@@ -20647,11 +20686,10 @@ function b1({
             }),
             (0, Z.jsx)(y1, {
               label: `Mensagem ao cliente (opcional)`,
-              children: (0, Z.jsx)(`textarea`, {
-                className: v1,
+              children: (0, Z.jsx)(aaCampoTexto, {
                 rows: 3,
                 value: t.text ?? ``,
-                onChange: (e) => s({ text: e.target.value }),
+                onChange: (e) => s({ text: e }),
               }),
             }),
           ],
@@ -20659,11 +20697,10 @@ function b1({
       (t.type === `conclusao` || t.type === `encerrar`) &&
         (0, Z.jsx)(y1, {
           label: `Mensagem final (opcional)`,
-          children: (0, Z.jsx)(`textarea`, {
-            className: v1,
+          children: (0, Z.jsx)(aaCampoTexto, {
             rows: 3,
             value: t.text ?? ``,
-            onChange: (e) => s({ text: e.target.value }),
+            onChange: (e) => s({ text: e }),
           }),
         }),
       (0, Z.jsxs)(`div`, {
@@ -20703,7 +20740,9 @@ var x1 = {
 function S1(e, t, n) {
   return `${e} ${e === 1 ? t : n}`;
 }
-function C1() {
+// 1.1.0 (item 17): `embutido` (página Bot) esconde o liga/desliga do cabeçalho, que fica no cartão Geral;
+// `onAtivado` avisa a página quando um fluxo é ativado. Excluir bloco e trocar o fluxo em edição pedem confirmação.
+function C1({ embutido: aaEmbutido = !1, onAtivado: aaOnAtivado } = {}) {
   let [t, n] = (0, X.useState)(void 0),
     [r, i] = (0, X.useState)(x1),
     [a, o] = (0, X.useState)(!1),
@@ -20759,7 +20798,8 @@ function C1() {
     S.ok &&
       (await R.kv.put({ key: `flow:active`, value: S.flow }),
       f(!0),
-      m({ kind: `ok`, lines: [`Fluxo ativado.`] }));
+      m({ kind: `ok`, lines: [`Fluxo ativado.`] }),
+      aaOnAtivado?.(S.flow));
   }
   async function A(e) {
     (await G({ botEnabled: e }), u(e));
@@ -20769,6 +20809,11 @@ function C1() {
       t = document.createElement(`a`);
     ((t.href = e), (t.download = t1(r)), t.click(), URL.revokeObjectURL(e));
   }
+  let aaTrocaOk = () =>
+    !r.blocks.length ||
+    window.confirm(
+      `Isto substitui o fluxo em edição ("${r.name}"). O fluxo ativo só muda quando você clicar em Ativar fluxo. Continuar?`,
+    );
   async function M(e) {
     if (!e) return;
     let t = r1(await e.text(), x);
@@ -20801,6 +20846,13 @@ function C1() {
   let N = (e) =>
       b({ ...r, blocks: r.blocks.map((t) => (t.id === e.id ? e : t)) }),
     P = (e) => {
+      let aaB = r.blocks.find((t) => t.id === e);
+      if (
+        !window.confirm(
+          `Excluir o bloco "${aaB?.title || i1[aaB?.type] || e}"?`,
+        )
+      )
+        return;
       let t = r.blocks.filter((t) => t.id !== e);
       (b({
         ...r,
@@ -20809,13 +20861,13 @@ function C1() {
       }),
         c(null));
     };
-  return (0, Z.jsxs)(`main`, {
+  return (0, Z.jsxs)(aaEmbutido ? `div` : `main`, {
     className: `flex h-screen flex-col`,
     children: [
       (0, Z.jsxs)(`header`, {
         className: `flex flex-wrap items-center gap-3 border-b border-gray-200 bg-white p-3`,
         children: [
-          (0, Z.jsx)(`h1`, {
+          (0, Z.jsx)(aaEmbutido ? `h3` : `h1`, {
             className: `text-lg font-semibold`,
             children: `Fluxos de atendimento`,
           }),
@@ -20825,6 +20877,7 @@ function C1() {
             value: r.name,
             onChange: (e) => b({ ...r, name: e.target.value }),
           }),
+          !aaEmbutido &&
           (0, Z.jsxs)(`label`, {
             className: `flex items-center gap-1 text-sm`,
             children: [
@@ -20850,13 +20903,13 @@ function C1() {
               (0, Z.jsx)(e, {
                 variant: `ghost`,
                 onClick: () => {
-                  (b(We), c(null));
+                  aaTrocaOk() && (b(We), c(null));
                 },
                 children: `Carregar exemplo`,
               }),
               (0, Z.jsx)(e, {
                 variant: `ghost`,
-                onClick: () => _.current?.click(),
+                onClick: () => aaTrocaOk() && _.current?.click(),
                 children: `Importar`,
               }),
               (0, Z.jsx)(e, {
@@ -25681,21 +25734,729 @@ function aaKanbanPagina() {
     ],
   });
 }
-// 1.1.0 (item 18): página Bot. Por enquanto só o editor de Fluxos (C1); o restante vem em outro lote.
-function aaBotPagina() {
-  return (0, Z.jsxs)(`div`, {
-    className: `aa-bot-pagina`,
+// 1.1.0 (item 17): botão padrão (import `e` do shared), com nome próprio para não ser sombreado nas funções abaixo.
+var aaBotao = e;
+// 1.1.0 (item 17): campo de texto do bot com botões para inserir as variáveis no ponto do cursor.
+var aaVariaveisBot = [
+  { codigo: `{{nome}}`, nome: `nome do contato` },
+  { codigo: `{{primeiro_nome}}`, nome: `primeiro nome` },
+  { codigo: `{{saudacao}}`, nome: `saudação (bom dia, boa tarde, boa noite)` },
+];
+function aaCampoTexto({
+  value: e,
+  onChange: t,
+  rows: n = 3,
+  id: r,
+  className: i,
+  ...o
+}) {
+  let a = (0, X.useRef)(null),
+    s = e ?? ``;
+  function c(e) {
+    let n = a.current,
+      r = n ? (n.selectionStart ?? s.length) : s.length,
+      i = n ? (n.selectionEnd ?? r) : r;
+    (t(s.slice(0, r) + e + s.slice(i)),
+      requestAnimationFrame(() => {
+        n && (n.focus(), n.setSelectionRange(r + e.length, r + e.length));
+      }));
+  }
+  return (0, Z.jsxs)(Z.Fragment, {
     children: [
-      (0, Z.jsx)(`header`, {
-        className: `border-b border-gray-200 bg-white px-3 pt-3 pb-2`,
-        children: (0, Z.jsx)(`h1`, {
-          className: `text-xl font-semibold`,
-          children: `Bot`,
+      (0, Z.jsx)(`textarea`, {
+        ref: a,
+        id: r,
+        rows: n,
+        className: i ?? v1,
+        value: s,
+        onChange: (e) => t(e.target.value),
+        ...o,
+      }),
+      (0, Z.jsxs)(`span`, {
+        className: `aa-variaveis`,
+        children: [
+          (0, Z.jsx)(`span`, { className: `text-xs text-gray-600`, children: `Inserir:` }),
+          aaVariaveisBot.map((e) =>
+            (0, Z.jsx)(
+              `button`,
+              {
+                type: `button`,
+                className: `aa-variavel`,
+                title: `Inserir ${e.nome}`,
+                "aria-label": `Inserir ${e.nome}`,
+                onClick: () => c(e.codigo),
+                children: e.codigo,
+              },
+              e.codigo,
+            ),
+          ),
+        ],
+      }),
+    ],
+  });
+}
+// 1.1.0 (item 17): página Bot. Cartões sanfona com resumo de uma linha quando fechados:
+// Geral, Horário do bot, Atendimento humano, Menus e respostas (editor de Fluxos C1) e Testar.
+// Tudo grava nas mesmas settings que o motor lê (botEnabled, retornoDias, botHorario, awayMessage,
+// botPausaMin); o aviso de "todos ocupados" e os feriados continuam no grupo (pasta de trabalho).
+var aaDiaCurto = { 0: `Dom`, 1: `Seg`, 2: `Ter`, 3: `Qua`, 4: `Qui`, 5: `Sex`, 6: `Sáb` };
+function aaDiasDoHorario(e) {
+  let t = aaHorarioBot({ ...e, botHorario: { ...(e.botHorario ?? {}), modo: `proprio` } });
+  return Object.fromEntries(Object.entries(t.dias).map(([e, t]) => [e, t.map((e) => ({ ...e }))]));
+}
+function aaTextoDias(e) {
+  let t = Dn.filter(({ day: t }) => e[t]?.length).map(
+    ({ day: t }) =>
+      `${aaDiaCurto[t]} ${e[t].map((e) => `${e.open}–${e.close}`).join(`, `)}`,
+  );
+  return t.length ? t.join(` · `) : `nenhum dia aberto`;
+}
+function aaResumoHorario(e, t) {
+  let n = aaHorarioBot(e);
+  if (!n) return `24 horas`;
+  let r = n.modo === `proprio` ? `Horário próprio` : `Segue o horário de atendimento`;
+  return `${r}${n.feriados ? ` · fecha nos feriados` : ``} · agora ${aaDentroHorarioBot(e, t) ? `aberto` : `fechado`}`;
+}
+function aaResumoPausa(e) {
+  let t = e.botPausaMin;
+  return typeof t != `number` || t < 0
+    ? `Vendedor escreveu: o bot sai da conversa até o cliente voltar depois de ${e.retornoDias} dias`
+    : t === 0
+      ? `Vendedor escreveu: o bot só volta manualmente`
+      : `Vendedor escreveu: o bot pausa ${t} min`;
+}
+function aaBotGeral({ s: e, salvar: t, fluxo: n, feriados: r }) {
+  let [i, a] = (0, X.useState)(String(e.retornoDias)),
+    [o, s] = (0, X.useState)(null),
+    c = aaDentroHorarioBot(e, r),
+    l = !e.botEnabled
+      ? `Bot desligado: nenhum contato recebe resposta automática.`
+      : n
+        ? c
+          ? `Respondendo agora com o fluxo "${n.name}".`
+          : `Fluxo "${n.name}" ativo, mas agora está fora do horário do bot: contatos novos recebem só a mensagem de fora do horário.`
+        : `Bot ligado, mas sem fluxo ativo: nada é enviado. Ative um fluxo em Menus e respostas.`;
+  async function u() {
+    let e = Math.floor(Number(i));
+    !Number.isFinite(e) || e < 1
+      ? s({ kind: `erro`, text: `Informe um número de dias maior que zero.` })
+      : (await t({ retornoDias: e }), s({ kind: `ok`, text: `Salvo.` }));
+  }
+  return (0, Z.jsxs)(Z.Fragment, {
+    children: [
+      (0, Z.jsxs)(`div`, {
+        className: `space-y-2`,
+        children: [
+          (0, Z.jsxs)(`label`, {
+            className: `flex items-center gap-2 text-sm font-medium`,
+            children: [
+              (0, Z.jsx)(`input`, {
+                type: `checkbox`,
+                role: `switch`,
+                checked: !!e.botEnabled,
+                onChange: (e) => void t({ botEnabled: e.target.checked }),
+              }),
+              `Bot ligado`,
+            ],
+          }),
+          (0, Z.jsx)(`p`, {
+            role: `status`,
+            className: `text-sm ${e.botEnabled && n ? `text-gray-700` : `text-amber-800`}`,
+            children: l,
+          }),
+          (0, Z.jsx)(`p`, {
+            className: `text-xs text-gray-600`,
+            children: `É a mesma chave do mini painel. Para desligar o bot em um contato só, use "Bot neste lead" no mini painel.`,
+          }),
+        ],
+      }),
+      (0, Z.jsxs)(`div`, {
+        className: `space-y-2 text-sm`,
+        children: [
+          (0, Z.jsx)(`h3`, { className: `font-medium`, children: `Quando o bot entra` }),
+          (0, Z.jsxs)(`ul`, {
+            className: `aa-lista-bot`,
+            children: [
+              (0, Z.jsx)(`li`, {
+                children: `Contato novo: na primeira mensagem de quem ainda não conversou com você.`,
+              }),
+              (0, Z.jsxs)(`li`, {
+                children: [
+                  `Contato que volta: quando a última conversa foi há mais de `,
+                  (0, Z.jsx)(`input`, {
+                    type: `number`,
+                    min: 1,
+                    "aria-label": `Dias para o bot atender de novo quem volta`,
+                    className: `w-16 rounded-md border border-gray-300 p-1 text-sm`,
+                    value: i,
+                    onChange: (e) => {
+                      (s(null), a(e.target.value));
+                    },
+                  }),
+                  ` dias. `,
+                  (0, Z.jsx)(aaBotao, {
+                    onClick: () => void u(),
+                    title: `Salvar dias`,
+                    "aria-label": `Salvar dias`,
+                    className: `aa-icon-btn`,
+                    children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+                  }),
+                ],
+              }),
+              (0, Z.jsx)(`li`, {
+                children: `Conversa do bot em andamento: ele segue o fluxo até concluir ou transferir, mesmo fora do horário.`,
+              }),
+            ],
+          }),
+          (0, Z.jsx)(`p`, {
+            className: `text-xs text-gray-600`,
+            children: `Nunca em grupos, status, contatos com o bot desligado ou que pediram para sair.`,
+          }),
+          (0, Z.jsx)(On, { msg: o }),
+        ],
+      }),
+    ],
+  });
+}
+function aaBotHorario({ s: e, salvar: t, feriados: n }) {
+  let r = e.botHorario ?? {},
+    [i, a] = (0, X.useState)(
+      r.modo === `proprio` || r.modo === `sempre` ? r.modo : `atendimento`,
+    ),
+    [o, s] = (0, X.useState)(() => aaDiasDoHorario(e)),
+    [c, l] = (0, X.useState)(r.feriados === !0),
+    [u, d] = (0, X.useState)(e.awayMessage ?? ``),
+    [f, p] = (0, X.useState)(null),
+    m = (e, t) => {
+      (p(null), s((n) => ({ ...n, [e]: t })));
+    };
+  async function h() {
+    let n = i === `proprio` ? aaValidaDiasBot(o) : null;
+    if (n) {
+      p({ kind: `erro`, text: n });
+      return;
+    }
+    (await t({
+      botHorario: { modo: i, dias: o, feriados: c },
+      awayMessage: u.trim() || e.awayMessage,
+    }),
+      p({ kind: `ok`, text: `Horário do bot salvo.` }));
+  }
+  let g = (e, t, n) =>
+    (0, Z.jsxs)(`label`, {
+      className: `flex items-start gap-2 text-sm`,
+      children: [
+        (0, Z.jsx)(`input`, {
+          type: `radio`,
+          name: `aa-bot-modo`,
+          className: `mt-1`,
+          checked: i === e,
+          onChange: () => {
+            (p(null), a(e));
+          },
         }),
+        (0, Z.jsxs)(`span`, {
+          children: [
+            (0, Z.jsx)(`span`, { className: `font-medium`, children: t }),
+            (0, Z.jsx)(`span`, { className: `block text-xs text-gray-600`, children: n }),
+          ],
+        }),
+      ],
+    });
+  return (0, Z.jsxs)(Z.Fragment, {
+    children: [
+      (0, Z.jsxs)(`fieldset`, {
+        className: `space-y-2`,
+        children: [
+          (0, Z.jsx)(`legend`, { className: `text-sm font-medium`, children: `Quando o bot atende` }),
+          g(
+            `atendimento`,
+            `Segue o horário de atendimento`,
+            `O mesmo de Configurações > Geral > Atendimento e horários: ${aaTextoDias(aaHorarioBot({ ...e, botHorario: { modo: `atendimento` } }).dias)}.`,
+          ),
+          g(`proprio`, `Horário próprio do bot`, `Dias e intervalos só para o bot (até 3 por dia).`),
+          g(`sempre`, `24 horas`, `O bot atende a qualquer hora; a mensagem de fora do horário não é usada.`),
+          i === `proprio` &&
+            (0, Z.jsx)(`div`, {
+              className: `space-y-1`,
+              children: Dn.map(({ day: e, label: t }) =>
+                (0, Z.jsxs)(
+                  `div`,
+                  {
+                    className: `aa-bot-dia`,
+                    children: [
+                      (0, Z.jsx)(`span`, { className: `w-20 text-sm`, children: t }),
+                      (0, Z.jsxs)(`div`, {
+                        className: `flex flex-wrap items-center gap-2`,
+                        children: [
+                          (o[e] ?? []).length === 0 &&
+                            (0, Z.jsx)(`span`, { className: `text-sm text-gray-500`, children: `Fechado` }),
+                          (o[e] ?? []).map((n, r) =>
+                            (0, Z.jsxs)(
+                              `span`,
+                              {
+                                className: `flex items-center gap-1 text-sm`,
+                                children: [
+                                  (0, Z.jsx)(`input`, {
+                                    type: `time`,
+                                    "aria-label": `${t}, intervalo ${r + 1}: abre`,
+                                    className: An,
+                                    value: n.open,
+                                    onChange: (t) =>
+                                      m(e, o[e].map((e, n) => (n === r ? { ...e, open: t.target.value } : e))),
+                                  }),
+                                  `até`,
+                                  (0, Z.jsx)(`input`, {
+                                    type: `time`,
+                                    "aria-label": `${t}, intervalo ${r + 1}: fecha`,
+                                    className: An,
+                                    value: n.close,
+                                    onChange: (t) =>
+                                      m(e, o[e].map((e, n) => (n === r ? { ...e, close: t.target.value } : e))),
+                                  }),
+                                  (0, Z.jsx)(aaBotao, {
+                                    variant: `ghost`,
+                                    onClick: () => m(e, o[e].filter((e, t) => t !== r)),
+                                    title: `Remover intervalo`,
+                                    "aria-label": `Remover intervalo ${r + 1} de ${t}`,
+                                    className: `aa-icon-btn`,
+                                    children: (0, Z.jsx)(N, { name: `trash`, size: 16 }),
+                                  }),
+                                ],
+                              },
+                              r,
+                            ),
+                          ),
+                          (o[e] ?? []).length < 3 &&
+                            (0, Z.jsx)(aaBotao, {
+                              variant: `ghost`,
+                              onClick: () => {
+                                let t = o[e] ?? [],
+                                  n = t.at(-1);
+                                m(e, [
+                                  ...t,
+                                  n
+                                    ? { open: n.close, close: n.close < `18:00` ? `18:00` : `23:59` }
+                                    : { open: `08:00`, close: `18:00` },
+                                ]);
+                              },
+                              title: `Adicionar intervalo`,
+                              "aria-label": `Adicionar intervalo em ${t}`,
+                              className: `aa-icon-btn`,
+                              children: (0, Z.jsx)(N, { name: `plus`, size: 16 }),
+                            }),
+                        ],
+                      }),
+                    ],
+                  },
+                  e,
+                ),
+              ),
+            }),
+          i !== `sempre` &&
+            (0, Z.jsxs)(`label`, {
+              className: `flex items-center gap-2 text-sm`,
+              children: [
+                (0, Z.jsx)(`input`, {
+                  type: `checkbox`,
+                  checked: c,
+                  onChange: (e) => {
+                    (p(null), l(e.target.checked));
+                  },
+                }),
+                `Fechar nos feriados (${n.length} cadastrado${n.length === 1 ? `` : `s`} em Configurações > Geral > Atendimento e horários)`,
+              ],
+            }),
+        ],
+      }),
+      (0, Z.jsxs)(`div`, {
+        className: `space-y-2`,
+        children: [
+          (0, Z.jsx)(`label`, {
+            htmlFor: `aa-bot-fora`,
+            className: `block text-sm font-medium`,
+            children: `Mensagem fora do horário`,
+          }),
+          (0, Z.jsx)(aaCampoTexto, {
+            id: `aa-bot-fora`,
+            rows: 4,
+            className: `w-full ${An}`,
+            value: u,
+            disabled: i === `sempre`,
+            onChange: (e) => {
+              (p(null), d(e));
+            },
+          }),
+          (0, Z.jsx)(`p`, {
+            className: `text-xs text-gray-600`,
+            children: `Vai para contatos novos (ou que voltam) quando o bot está fechado, no máximo 1 vez por período fechado para o mesmo contato. É o mesmo texto de Configurações > Geral.`,
+          }),
+          (0, Z.jsx)(`div`, {
+            children: (0, Z.jsx)(aaBotao, {
+              onClick: () => void h(),
+              title: `Salvar horário do bot`,
+              "aria-label": `Salvar horário do bot`,
+              className: `aa-icon-btn`,
+              children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+            }),
+          }),
+          (0, Z.jsx)(On, { msg: f }),
+        ],
+      }),
+    ],
+  });
+}
+function aaBotHumano({ s: e, salvar: t }) {
+  let n = e.botPausaMin,
+    [r, i] = (0, X.useState)(
+      typeof n != `number` || n < 0 ? `retorno` : n === 0 ? `manual` : `minutos`,
+    ),
+    [a, o] = (0, X.useState)(String(typeof n == `number` && n > 0 ? n : 30)),
+    [s, c] = (0, X.useState)(null);
+  async function l() {
+    let e = null;
+    if (r === `manual`) e = 0;
+    else if (r === `minutos`) {
+      let t = Math.floor(Number(a));
+      if (!Number.isFinite(t) || t < 1 || t > 1440) {
+        c({ kind: `erro`, text: `Use de 1 a 1440 minutos.` });
+        return;
+      }
+      e = t;
+    }
+    (await t({ botPausaMin: e }), c({ kind: `ok`, text: `Salvo.` }));
+  }
+  let u = (e, t) =>
+    (0, Z.jsx)(`option`, { value: e, children: t });
+  return (0, Z.jsxs)(Z.Fragment, {
+    children: [
+      (0, Z.jsxs)(`div`, {
+        className: `space-y-2 text-sm`,
+        children: [
+          (0, Z.jsx)(`label`, {
+            htmlFor: `aa-bot-pausa`,
+            className: `block font-medium`,
+            children: `Quando um vendedor escreve na conversa (no celular ou no WhatsApp Web)`,
+          }),
+          (0, Z.jsxs)(`select`, {
+            id: `aa-bot-pausa`,
+            className: An,
+            value: r,
+            onChange: (e) => {
+              (c(null), i(e.target.value));
+            },
+            children: [
+              u(`retorno`, `O bot sai e só volta quando o cliente retornar depois de ${e.retornoDias} dias`),
+              u(`minutos`, `O bot pausa por alguns minutos`),
+              u(`manual`, `O bot sai e só volta manualmente`),
+            ],
+          }),
+          r === `minutos` &&
+            (0, Z.jsxs)(`label`, {
+              className: `flex items-center gap-2`,
+              children: [
+                `Pausar por`,
+                (0, Z.jsx)(`input`, {
+                  type: `number`,
+                  min: 1,
+                  max: 1440,
+                  "aria-label": `Minutos de pausa`,
+                  className: `w-20 rounded-md border border-gray-300 p-1 text-sm`,
+                  value: a,
+                  onChange: (e) => {
+                    (c(null), o(e.target.value));
+                  },
+                }),
+                `minutos sem mensagem do vendedor`,
+              ],
+            }),
+          (0, Z.jsx)(`p`, {
+            className: `text-xs text-gray-600`,
+            children:
+              r === `retorno`
+                ? `É o comportamento de sempre: a conversa do bot termina na hora e o bot só entra de novo como em "Contato que volta" (cartão Geral).`
+                : r === `minutos`
+                  ? `Depois da pausa, a próxima mensagem do cliente recomeça o fluxo do início.`
+                  : `Para devolver a conversa ao bot, ligue de novo "Bot neste lead" no mini painel daquele contato.`,
+          }),
+          (0, Z.jsx)(`p`, {
+            className: `text-xs text-gray-600`,
+            children: `Com um humano na conversa (pausa ativa ou bot desligado no contato), nada automático responde: nem o fluxo, nem a mensagem de fora do horário, nem o aviso de ocupados.`,
+          }),
+          (0, Z.jsx)(`div`, {
+            children: (0, Z.jsx)(aaBotao, {
+              onClick: () => void l(),
+              title: `Salvar atendimento humano`,
+              "aria-label": `Salvar atendimento humano`,
+              className: `aa-icon-btn`,
+              children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+            }),
+          }),
+          (0, Z.jsx)(On, { msg: s }),
+          (0, Z.jsx)(`h3`, { className: `pt-2 font-medium`, children: `Mensagens de transferência` }),
+          (0, Z.jsx)(`p`, {
+            className: `text-xs text-gray-600`,
+            children: `A mensagem que o cliente recebe ao ser passado para um atendente fica no bloco "Transferir" do fluxo (Menus e respostas). Ao lado, o aviso para quando ninguém responde.`,
+          }),
+        ],
+      }),
+      (0, Z.jsx)(Yn, {}),
+    ],
+  });
+}
+// Testar: roda o fluxo aqui com o mesmo motor do WhatsApp (aaMotor*), sem enviar nada e sem gravar nada.
+// A IA não é chamada: o passo de IA aparece como aviso e o fluxo segue.
+function aaBotTestar({ s: e, feriados: t }) {
+  let [n, r] = (0, X.useState)(`ativo`),
+    [i, a] = (0, X.useState)(`Cliente Teste`),
+    [o, s] = (0, X.useState)([]),
+    [c, l] = (0, X.useState)(null),
+    [u, d] = (0, X.useState)(``),
+    f = (0, X.useRef)(null);
+  (0, X.useEffect)(() => {
+    f.current && (f.current.scrollTop = f.current.scrollHeight);
+  }, [o]);
+  function p(e, t, n, r) {
+    let i = [],
+      a = t,
+      o = new Map(r.map((e) => [e.id, e.name]));
+    for (let t of n)
+      switch (t.kind) {
+        case `send`:
+          i.push({ de: `bot`, texto: t.text });
+          break;
+        case `tag`:
+          i.push({ de: `info`, texto: `Colocaria a etiqueta "${t.value}".` });
+          break;
+        case `stage`:
+          i.push({ de: `info`, texto: `Mudaria a etapa para "${o.get(t.value) ?? t.value}".` });
+          break;
+        case `field`:
+          ((a = { ...a, vars: { ...a.vars, [t.field]: t.value } }),
+            i.push({ de: `info`, texto: `Preencheria o campo "${t.field}".` }));
+          break;
+        case `transfer`:
+          i.push({ de: `info`, texto: `Passaria para um atendente (${t.reason}). Daqui em diante o bot não responde.` });
+          break;
+        case `conclude`:
+          i.push({ de: `info`, texto: `Concluiria o atendimento.` });
+          break;
+        case `end`:
+          i.push({ de: `info`, texto: `Encerraria a conversa do bot.` });
+          break;
+        case `ai`: {
+          i.push({ de: `info`, texto: `Aqui a IA responderia (no teste ela não é chamada).` });
+          let n = aaMotorPosIA(e, a, t.blockId, `[resposta da IA]`),
+            o = p(e, n.session, n.effects, r);
+          return { sessao: o.sessao, linhas: [...i, ...o.linhas] };
+        }
+      }
+    return { sessao: a, linhas: i };
+  }
+  async function m() {
+    d(``);
+    let [r, a, o] = await Promise.all([
+        R.kv.get(n === `ativo` ? `flow:active` : `flow:draft`),
+        R.kv.get(`group`),
+        Y(),
+      ]),
+      c = v(a?.value),
+      u = r ? Ke(r.value, c.map((e) => e.id)) : null;
+    if (!u || !u.ok) {
+      (l(null),
+        s([
+          {
+            de: `info`,
+            texto: r
+              ? `O fluxo ${n === `ativo` ? `ativo` : `em edição`} tem problemas. Corrija em Menus e respostas.`
+              : n === `ativo`
+                ? `Nenhum fluxo ativo. Ative um fluxo em Menus e respostas ou teste o fluxo em edição.`
+                : `Nenhum fluxo em edição.`,
+          },
+        ]));
+      return;
+    }
+    let f = u.flow,
+      h = [];
+    (o.botEnabled ||
+      h.push({ de: `info`, texto: `O bot está desligado: no WhatsApp ninguém receberia resposta. O teste mostra o fluxo mesmo assim.` }),
+      aaDentroHorarioBot(o, t) ||
+        h.push(
+          { de: `info`, texto: `Agora está fora do horário do bot. Um contato novo receberia só isto (1 vez por período):` },
+          { de: `bot`, texto: aaInterpola(o.awayMessage, { nome: i.trim() }) },
+          { de: `info`, texto: `Abaixo, como seria dentro do horário.` },
+        ));
+    let g = aaMotorIniciar(f, `teste`, { nome: i.trim() }),
+      _ = p(f, g.session, g.effects, c);
+    (l({ flow: f, funil: c, sessao: _.sessao }), s([...h, ..._.linhas]));
+  }
+  function h() {
+    let e = u.trim();
+    if (!e || !c) return;
+    d(``);
+    let t = [{ de: `cliente`, texto: e }];
+    if (c.sessao.done || !c.sessao.at) {
+      s((e) => [...e, ...t, { de: `info`, texto: `A conversa do bot já terminou. Clique em Recomeçar.` }]);
+      return;
+    }
+    let n = aaMotorPasso(c.flow, c.sessao, e),
+      r = p(c.flow, n.session, n.effects, c.funil);
+    (l({ ...c, sessao: r.sessao }), s((e) => [...e, ...t, ...r.linhas]));
+  }
+  return (0, Z.jsxs)(`div`, {
+    className: `space-y-3`,
+    children: [
+      (0, Z.jsx)(`p`, {
+        className: `text-xs text-gray-600`,
+        children: `Simula a conversa aqui mesmo, com o mesmo motor do WhatsApp. Nada é enviado e nada muda nos contatos.`,
+      }),
+      (0, Z.jsxs)(`div`, {
+        className: `flex flex-wrap items-end gap-2 text-sm`,
+        children: [
+          (0, Z.jsxs)(`label`, {
+            className: `space-y-1`,
+            children: [
+              (0, Z.jsx)(`span`, { className: `block text-xs font-medium`, children: `Fluxo` }),
+              (0, Z.jsxs)(`select`, {
+                className: An,
+                value: n,
+                onChange: (e) => r(e.target.value),
+                children: [
+                  (0, Z.jsx)(`option`, { value: `ativo`, children: `Fluxo ativo` }),
+                  (0, Z.jsx)(`option`, { value: `rascunho`, children: `Fluxo em edição` }),
+                ],
+              }),
+            ],
+          }),
+          (0, Z.jsxs)(`label`, {
+            className: `space-y-1`,
+            children: [
+              (0, Z.jsx)(`span`, { className: `block text-xs font-medium`, children: `Nome do contato` }),
+              (0, Z.jsx)(`input`, {
+                className: An,
+                value: i,
+                onChange: (e) => a(e.target.value),
+              }),
+            ],
+          }),
+          (0, Z.jsxs)(aaBotao, {
+            onClick: () => void m(),
+            children: [(0, Z.jsx)(N, { name: `play`, size: 16 }), c ? ` Recomeçar` : ` Começar`],
+          }),
+        ],
       }),
       (0, Z.jsx)(`div`, {
-        className: `aa-bot-fluxos`,
-        children: (0, Z.jsx)(C1, {}),
+        ref: f,
+        className: `aa-teste-conversa`,
+        "aria-live": `polite`,
+        children: o.length
+          ? o.map((e, t) =>
+              (0, Z.jsx)(
+                `p`,
+                { className: `aa-teste-${e.de}`, children: e.texto },
+                t,
+              ),
+            )
+          : (0, Z.jsx)(`p`, {
+              className: `aa-teste-info`,
+              children: `Clique em Começar para ver a primeira mensagem do bot.`,
+            }),
+      }),
+      (0, Z.jsxs)(`form`, {
+        className: `flex gap-2`,
+        onSubmit: (e) => {
+          (e.preventDefault(), h());
+        },
+        children: [
+          (0, Z.jsx)(`input`, {
+            "aria-label": `Mensagem do cliente`,
+            className: `${An} min-w-0 flex-1`,
+            placeholder: c ? `Escreva como o cliente` : `Comece o teste primeiro`,
+            disabled: !c,
+            value: u,
+            onChange: (e) => d(e.target.value),
+          }),
+          (0, Z.jsx)(aaBotao, {
+            type: `submit`,
+            disabled: !c || !u.trim(),
+            title: `Enviar no teste`,
+            "aria-label": `Enviar no teste`,
+            className: `aa-icon-btn`,
+            children: (0, Z.jsx)(N, { name: `send`, size: 16 }),
+          }),
+        ],
+      }),
+    ],
+  });
+}
+function aaBotPagina() {
+  let [e, t] = (0, X.useState)(null),
+    [n, r] = (0, X.useState)(null),
+    [i, a] = (0, X.useState)([]),
+    [o, s] = (0, X.useState)(0);
+  ((0, X.useEffect)(() => {
+    let e = !0;
+    return (
+      Promise.all([Y(), R.kv.get(`flow:active`), R.kv.get(`group`)])
+        .then(([n, i, o]) => {
+          e &&
+            (t(n),
+            r(i?.value && typeof i.value.name == `string` ? i.value : null),
+            a(Array.isArray(o?.value?.holidays) ? o.value.holidays : []));
+        })
+        .catch(() => {}),
+      () => {
+        e = !1;
+      }
+    );
+  }, []),
+    (0, X.useEffect)(() => {
+      let e = setInterval(() => s((e) => e + 1), 6e4);
+      return () => clearInterval(e);
+    }, []));
+  if (!e)
+    return (0, Z.jsx)(`main`, {
+      className: `p-6 text-sm text-gray-500`,
+      children: `Carregando…`,
+    });
+  let c = async (e) => {
+    t(await G(e));
+  };
+  return (0, Z.jsxs)(`main`, {
+    className: `aa-config-larga aa-bot-pagina space-y-4 p-6`,
+    children: [
+      (0, Z.jsx)(`h1`, { className: `text-xl font-semibold`, children: `Bot` }),
+      (0, Z.jsx)(aaSecao, {
+        titulo: `Geral`,
+        aberta: !0,
+        resumo: e.botEnabled ? (n ? `Ligado · fluxo "${n.name}"` : `Ligado, sem fluxo ativo`) : `Desligado`,
+        children: (0, Z.jsx)(aaBotGeral, { s: e, salvar: c, fluxo: n, feriados: i }),
+      }),
+      (0, Z.jsx)(aaSecao, {
+        titulo: `Horário do bot`,
+        resumo: aaResumoHorario(e, i),
+        children: (0, Z.jsx)(aaBotHorario, { s: e, salvar: c, feriados: i }),
+      }),
+      (0, Z.jsx)(aaSecao, {
+        titulo: `Atendimento humano`,
+        resumo: aaResumoPausa(e),
+        children: (0, Z.jsx)(aaBotHumano, { s: e, salvar: c }),
+      }),
+      (0, Z.jsx)(aaSecao, {
+        titulo: `Menus e respostas`,
+        aberta: !0,
+        colunas: 1,
+        resumo: n ? `Fluxo ativo: "${n.name}"` : `Nenhum fluxo ativo`,
+        children: (0, Z.jsx)(`div`, {
+          className: `aa-bot-fluxos`,
+          children: (0, Z.jsx)(C1, { embutido: !0, onAtivado: (e) => r(e) }),
+        }),
+      }),
+      (0, Z.jsx)(aaSecao, {
+        titulo: `Testar`,
+        colunas: 1,
+        resumo: `Simula o fluxo aqui, sem enviar nada ao WhatsApp`,
+        children: (0, Z.jsx)(aaBotTestar, { s: e, feriados: i }),
       }),
     ],
   });
