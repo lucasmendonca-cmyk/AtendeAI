@@ -44,6 +44,9 @@ import {
   xt as L,
   yn as ae,
   z as R,
+  vn as aaPaletas,
+  en as aaIcone,
+  gn as aaTemas,
 } from "./shared.js";
 import {
   $ as oe,
@@ -3245,13 +3248,33 @@ function sr({
             (0, $.jsxs)(`div`, {
               className: `flex flex-wrap gap-2`,
               children: [
-                (0, $.jsxs)(e, {
-                  variant: `ghost`,
-                  onClick: i,
-                  title: `Trocar as cores`,
-                  children: [`Cores: `, v[r]],
+                (0, $.jsx)(`div`, {
+                  role: `group`,
+                  "aria-label": `Cores`,
+                  className: `flex items-center gap-1`,
+                  children: aaPaletas.map((aaId) =>
+                    (0, $.jsx)(
+                      `button`,
+                      {
+                        type: `button`,
+                        title: `Cores: ${v[aaId]}`,
+                        "aria-label": `Cores: ${v[aaId]}`,
+                        "aria-pressed": aaId === r,
+                        onClick: () => i(aaId),
+                        className: `aa-swatch`,
+                        style: { background: aaTemas[aaId].primary },
+                      },
+                      aaId,
+                    ),
+                  ),
                 }),
-                (0, $.jsx)(e, { onClick: s, children: `Configurações` }),
+                (0, $.jsx)(e, {
+                  onClick: s,
+                  title: `Configurações`,
+                  "aria-label": `Configurações`,
+                  className: `aa-icon-btn`,
+                  children: (0, $.jsx)(C, { name: `gear`, size: 16 }),
+                }),
               ],
             }),
           ],
@@ -4281,8 +4304,8 @@ function Ar({ sync: t }) {
   let Kt = async (e) => {
       (j(e), await ee({ botEnabled: e }));
     },
-    qt = async () => {
-      let e = x(ie);
+    qt = async (t) => {
+      let e = typeof t == `string` && aaPaletas.includes(t) ? t : x(ie);
       (L(e), ae(e), await ee({ palette: e }));
     };
   if (R?.blocked)
@@ -4408,7 +4431,7 @@ function Ar({ sync: t }) {
             role: o,
             status: R,
             palette: ie,
-            onPalette: () => void qt(),
+            onPalette: (e) => void qt(e),
             botEnabled: te,
             onBot: (e) => void Kt(e),
             docked: _,
@@ -4497,7 +4520,9 @@ function Ar({ sync: t }) {
                 variant: `ghost`,
                 onClick: () => K(null),
                 title: `Recolher o painel`,
-                children: `Recolher`,
+                "aria-label": `Recolher o painel`,
+                className: `aa-icon-btn`,
+                children: (0, $.jsx)(aaIcone, { name: `chevronRight`, size: 16 }),
               }),
             ],
           }),
