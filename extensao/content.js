@@ -284,6 +284,9 @@
           return;
         }
         let g = c(s);
+        // Os dados do painel podem chegar antes de o WhatsApp redesenhar o cabeçalho da nova conversa:
+        // se o nome muda logo depois do envio (até 2 s), os dados são desta conversa nova.
+        if (i !== null && g !== i && !l && g && Date.now() - w < 2e3) i = g;
         if (i !== null && g !== i) {
           (o(),
             l ||
@@ -304,6 +307,7 @@
           i === null && (i = g));
       },
       y = "",
+      w = 0,
       m = 0,
       h = () => {
         m || (m = requestAnimationFrame(() => ((m = 0), f())));
@@ -320,7 +324,7 @@
           ((t = null), (i = null));
           return;
         }
-        ((t = s), (i = c(e.querySelector("#main header")) || null), f());
+        ((t = s), (w = Date.now()), (i = c(e.querySelector("#main header")) || null), f());
         !n &&
           e.body &&
           typeof MutationObserver < "u" &&
