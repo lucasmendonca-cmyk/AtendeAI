@@ -14262,26 +14262,37 @@ Error generating stack: ` +
   }),
   _ = {
     brisa: {
-      primary: `#5B8DEF`,
+      primary: `#3567D0`,
       accent: `#7FD1B9`,
       bg: `#F7F9FC`,
       text: `#1F2937`,
     },
     salvia: {
-      primary: `#6B9080`,
+      primary: `#4A7563`,
       accent: `#D9B98C`,
       bg: `#F6F8F6`,
       text: `#22302A`,
     },
     lavanda: {
-      primary: `#8B7FD4`,
+      primary: `#6A5DC0`,
       accent: `#F4B8A0`,
       bg: `#F8F7FD`,
       text: `#2B2540`,
     },
+    petroleo: {
+      primary: `#1F5F6B`,
+      accent: `#F2C48D`,
+      bg: `#F5F8F8`,
+      text: `#17323A`,
+    },
   },
-  v = [`brisa`, `salvia`, `lavanda`],
-  y = { brisa: `Brisa`, salvia: `Sálvia`, lavanda: `Lavanda` };
+  v = [`brisa`, `salvia`, `lavanda`, `petroleo`],
+  y = {
+    brisa: `Brisa`,
+    salvia: `Sálvia`,
+    lavanda: `Lavanda`,
+    petroleo: `Azul petróleo`,
+  };
 function b(e, t = document.documentElement) {
   let n = _[e] ?? _.brisa;
   (t.style.setProperty(`--aa-primary`, n.primary),

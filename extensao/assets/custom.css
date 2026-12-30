@@ -1,0 +1,21 @@
+/* AtendeAI 1.1.0: estilos próprios (prefixo aa-) e ajustes sobre o Tailwind pré-compilado. */
+
+/* Item 2: paleta padrão (Brisa) com primária mais escura, até o tema salvo ser aplicado. */
+:root {
+  --aa-primary: #3567d0;
+}
+
+/* Item 2: cinzas de texto mais escuros para leitura (contraste sobre branco). */
+.text-gray-400 {
+  color: #6b7280; /* era #9ca3af (2,54:1) -> 4,83:1 */
+}
+.text-gray-500 {
+  color: #4b5563; /* era #6b7280 (4,83:1) -> 7,56:1 */
+}
+.text-gray-600 {
+  color: #374151; /* era #4b5563 (7,56:1) -> 10,31:1 */
+}
+input::placeholder,
+textarea::placeholder {
+  color: #6b7280; /* era #9ca3af */
+}
