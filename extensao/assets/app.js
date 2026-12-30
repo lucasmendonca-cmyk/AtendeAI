@@ -1189,7 +1189,7 @@ function Mn({ value: t, onChange: n }) {
     }),
   });
 }
-function Nn() {
+function Nn({ som: aaSom = `suave`, onSom: aaOnSom } = {}) {
   let [t, n] = (0, X.useState)(null);
   return (
     (0, X.useEffect)(() => {
@@ -1213,10 +1213,36 @@ function Nn() {
                 `Tocar som nas notificações de avisos`,
               ],
             }),
-            (0, Z.jsx)(e, {
-              variant: `ghost`,
-              onClick: () => void _t(),
-              children: `Ouvir o alerta`,
+            (0, Z.jsxs)(`div`, {
+              className: `flex items-center gap-2`,
+              children: [
+                (0, Z.jsx)(`label`, {
+                  htmlFor: `aa-som-alerta`,
+                  className: `text-sm`,
+                  children: `Som do alerta`,
+                }),
+                (0, Z.jsxs)(`select`, {
+                  id: `aa-som-alerta`,
+                  className: An,
+                  value: aaSom === `alertante` ? `alertante` : `suave`,
+                  onChange: (e) => aaOnSom?.(e.target.value),
+                  children: [
+                    (0, Z.jsx)(`option`, { value: `suave`, children: `Suave` }),
+                    (0, Z.jsx)(`option`, {
+                      value: `alertante`,
+                      children: `Alertante`,
+                    }),
+                  ],
+                }),
+                (0, Z.jsx)(e, {
+                  variant: `ghost`,
+                  title: `Ouvir o alerta`,
+                  "aria-label": `Ouvir o alerta`,
+                  onClick: () =>
+                    void _t(aaSom === `alertante` ? `alertante` : `suave`),
+                  children: (0, Z.jsx)(N, { name: `play`, size: 16 }),
+                }),
+              ],
             }),
           ],
         })
@@ -2749,7 +2775,10 @@ function Zn({ groupOpts: e } = {}) {
               (E(e), a({ fontScale: e }));
             },
           }),
-          (0, Z.jsx)(Nn, {}),
+          (0, Z.jsx)(Nn, {
+            som: t.alertSound ?? `suave`,
+            onSom: (e) => a({ alertSound: e }),
+          }),
         ],
       }),
       (0, Z.jsxs)(aaSecao, {

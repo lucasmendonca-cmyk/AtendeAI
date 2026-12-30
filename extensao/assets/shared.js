@@ -20994,9 +20994,10 @@ function Se() {
     autoBackup: !0,
     ai: { provider: null, keyEnc: null },
     fontScale: 1,
+    alertSound: `suave`,
   };
 }
-var Ce = async (e) => (await e.kv.get(`settings`))?.value ?? {};
+var Ce =async (e) => (await e.kv.get(`settings`))?.value ?? {};
 async function D(e = le) {
   let t = Se(),
     n = await Ce(e);
@@ -21103,6 +21104,8 @@ var ke = o((e) => {
     arrowUp: `M12 19V5M5 12l7-7 7 7`,
     arrowDown: `M12 5v14M19 12l-7 7-7-7`,
     popout: `M8 8h12v12H8zM16 8V4H4v12h4`,
+    play: `M7 4l13 8-13 8z`,
+    externalLink: `M14 4h6v6M20 4l-9 9M18 14v6H4V6h6`,
   };
 function Ne({ name: e, size: t = 20, className: n = `` }) {
   return (0, je.jsx)(`svg`, {

@@ -4147,8 +4147,41 @@ async function Va(e = j) {
 async function Ha(e, t = j) {
   await t.kv.put({ key: `alertSound`, value: e });
 }
-async function Ua() {
+async function aaSomAlertante() {
+  let e = globalThis.AudioContext || globalThis.webkitAudioContext;
+  if (!e) return !1;
+  let t = new e();
+  if (
+    (t.state === `suspended` &&
+      (await Promise.race([
+        t.resume().catch(() => {}),
+        new Promise((e) => setTimeout(e, 300)),
+      ])),
+    t.state !== `running`)
+  )
+    return (t.close().catch(() => {}), !1);
+  let n = t.currentTime + 0.02;
+  [880, 1e3, 880].forEach((e, r) => {
+    let i = t.createOscillator(),
+      a = t.createGain(),
+      o = n + r * 0.2;
+    ((i.type = `square`),
+      (i.frequency.value = e),
+      a.gain.setValueAtTime(1e-4, o),
+      a.gain.exponentialRampToValueAtTime(0.35, o + 0.01),
+      a.gain.setValueAtTime(0.35, o + 0.12),
+      a.gain.exponentialRampToValueAtTime(1e-4, o + 0.15),
+      i.connect(a),
+      a.connect(t.destination),
+      i.start(o),
+      i.stop(o + 0.16));
+  });
+  return (setTimeout(() => void t.close().catch(() => {}), 1e3), !0);
+}
+async function Ua(e) {
   try {
+    let t = e === `suave` || e === `alertante` ? e : (await Ae()).alertSound;
+    if (t === `alertante` && (await aaSomAlertante())) return;
     await new Audio(chrome.runtime.getURL(`sounds/alerta.mp3`)).play();
   } catch {}
 }
