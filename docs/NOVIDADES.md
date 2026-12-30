@@ -16,12 +16,20 @@ Mais nova em cima. Escrito para o cliente.
 - Cadastro de vendedor numa janela compacta, já com todos os campos.
 - Botões mais limpos, com ícones (✓, ✗, +, lixeira, lápis, setas e engrenagem).
 - Link "O que mudou" ao lado da versão.
+- Prompt do bot: escreva sobre o seu negócio e como a IA deve responder. Vale para todas as respostas da IA no bot.
+- Área de testes da IA: converse com a IA como se fosse um cliente, sem enviar nada ao WhatsApp.
+- Ideias no painel geral: o vendedor aceita ou recusa as respostas rápidas e os follow-ups enviados pelo gerente, e o gerente vê o retorno de cada um.
+- O backup do gerente agora leva a licença. Ao restaurar em outro computador, ela continua valendo até o vencimento.
+- Mini painel com divisória depois do Kanban rápido e barra que rola quando não cabe na tela.
 
 **Correções**
 - A cor escolhida não volta mais para a padrão depois de atualizar a página (F5).
 - Cores e letras com mais contraste, mais fáceis de ler.
 - O Dashboard abre na hora e não fica mais lento quando há muitas conversas.
 - Toda exclusão no bot pede confirmação.
+- O aviso "Trocar o número da empresa?" não aparece mais à toa para números com o 9 a mais.
+- O Kanban dentro do painel geral abre direto, sem pedir para abrir o WhatsApp de novo.
+- O Dashboard conta todas as conversas do funil e mostra os números lado a lado, em telas largas.
 
 ## 1.0.0 — 29/12/2026 (lançamento)
 **Novidades**
