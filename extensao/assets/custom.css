@@ -302,3 +302,10 @@ textarea::placeholder {
 }
 .aa-dash-2 > * { margin-top: 0 !important; height: 100%; }
 .aa-dash-ganho > * { height: 100%; background: #ecfdf5 !important; border-color: #6ee7b7 !important; }
+
+/* 1.1.0: barra do mini painel rola quando não cabe na altura e tem divisor após o Kanban rápido */
+.aa-mini-nav { min-height: 0; max-height: 100%; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; }
+.aa-mini-nav::-webkit-scrollbar { width: 4px; }
+.aa-mini-nav::-webkit-scrollbar-thumb { background: rgba(0,0,0,.25); border-radius: 4px; }
+.aa-mini-nav > * { flex-shrink: 0; }
+.aa-mini-nav-div { width: 1.75rem; margin: .25rem 0; border: 0; border-top: 1px solid rgba(0,0,0,.18); flex-shrink: 0; }

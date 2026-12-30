@@ -21008,6 +21008,8 @@ function Se() {
     ai: { provider: null, keyEnc: null },
     fontScale: 1,
     alertSound: `suave`,
+    // 1.1.0: prompt geral do bot (contexto do negócio), somado à instrução de cada bloco de IA.
+    botPrompt: ``,
   };
 }
 var Ce =async (e) => (await e.kv.get(`settings`))?.value ?? {};

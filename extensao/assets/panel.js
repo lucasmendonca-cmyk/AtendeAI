@@ -2367,11 +2367,16 @@ function Fn() {
 async function In(e, t) {
   let n = kn;
   if (!n) return ``;
-  let { ai: r } = await I();
+  let { ai: r, botPrompt: aaGeral } = await I(),
+    // 1.1.0: prompt geral do bot vem antes da instrução do bloco (vazio = como antes).
+    aaSistema =
+      typeof aaGeral == `string` && aaGeral.trim()
+        ? `${aaGeral.trim()}\n\n${e}`
+        : e;
   return kn === n
     ? r.provider !== n.provider || r.keyEnc !== n.keyEnc
       ? (Fn(), ``)
-      : Be(n.provider, n.key, e, t, r.model)
+      : Be(n.provider, n.key, aaSistema, t, r.model)
     : ``;
 }
 var Ln = 3e4;
@@ -2966,7 +2971,7 @@ var ar = [
   { id: `respostas`, label: `Respostas rápidas`, icon: `bolt` },
   { id: `transferir`, label: `Transferir`, icon: `transfer` },
   { id: `bot`, label: `Bot neste lead`, icon: `bot` },
-  { id: `sugestoes`, label: `Sugestões`, icon: `bulb` },
+  // 1.1.0: Sugestões do gerente saiu do mini painel; o vendedor responde no painel geral.
 ];
 function or({
   active: e,
@@ -2982,7 +2987,7 @@ function or({
     role: `toolbar`,
     "aria-label": `Ações do AtendeAI`,
     "aria-orientation": `vertical`,
-    className: `flex w-12 shrink-0 flex-col items-center gap-1 border-l border-gray-200 bg-surface py-2`,
+    className: `aa-mini-nav flex w-12 shrink-0 flex-col items-center gap-1 border-l border-gray-200 bg-surface py-2`,
     children: [
       o &&
         (0, $.jsx)(`button`, {
@@ -3026,10 +3031,10 @@ function or({
             className: `block h-3.5 w-3.5 rounded-full bg-amber-500 ring-2 ring-white`,
           }),
         }),
-      ar.map((r) => {
+      ar.flatMap((r) => {
         let i = n[r.id] ?? 0,
           a = e === r.id;
-        return (0, $.jsxs)(
+        let aaBotao = (0, $.jsxs)(
           `button`,
           {
             type: `button`,
@@ -3050,6 +3055,17 @@ function or({
           },
           r.id,
         );
+        // 1.1.0: divisor entre os atalhos principais e os outros menus.
+        return r.id === `rapido`
+          ? [
+              aaBotao,
+              (0, $.jsx)(
+                `hr`,
+                { className: `aa-mini-nav-div`, "aria-hidden": `true` },
+                `aa-div-rapido`,
+              ),
+            ]
+          : [aaBotao];
       }),
     ],
   });
@@ -4626,25 +4642,6 @@ function Ar({ sync: t }) {
                     ),
                   ),
                 }),
-              (0, $.jsx)(`section`, {
-                "aria-label": `Sugestões`,
-                hidden: d !== `sugestoes`,
-                className: `p-3`,
-                children:
-                  u && t.folder
-                    ? (0, $.jsx)(Dn, {
-                        folder: t.folder,
-                        sellerId: u.id,
-                        pcId: t.pcId,
-                        onAccepted: Ge,
-                        onCount: F,
-                        empty: `Nenhuma sugestão do gerente no momento.`,
-                      })
-                    : (0, $.jsx)(`p`, {
-                        className: `text-sm text-gray-500`,
-                        children: `As sugestões do gerente aparecem aqui quando a pasta de trabalho do grupo estiver conectada.`,
-                      }),
-              }),
               d === `conversas` &&
                 (0, $.jsx)(pn, {
                   chats: ce.filter((e) => A(e.chatId) && st(e.chatId)),
@@ -4682,7 +4679,7 @@ function Ar({ sync: t }) {
         active: d,
         onPick: (e) => K(d === e ? null : e),
         onToggle: () => K(d === null ? h.current : null),
-        badges: { sugestoes: re, pendencias: Zt },
+        badges: { pendencias: Zt },
         bell: o
           ? { unread: Me, onClick: () => K(d === `avisos` ? null : `avisos`) }
           : void 0,
