@@ -2678,6 +2678,38 @@ function Xn({ value: e, onChange: t }) {
     ],
   });
 }
+// 1.1.0 (item 19): seção sanfona das páginas de configuração. O conteúdo fechado continua montado
+// (só fica oculto), para não perder o que foi digitado nem recarregar os dados ao abrir de novo.
+function aaSecao({ titulo: e, aberta: t = !1, colunas: n = 2, children: r }) {
+  let [i, a] = (0, X.useState)(t),
+    o = (0, X.useId)();
+  return (0, Z.jsxs)(`section`, {
+    "aria-label": e,
+    className: `aa-secao`,
+    children: [
+      (0, Z.jsx)(`h2`, {
+        className: `text-base font-semibold`,
+        children: (0, Z.jsxs)(`button`, {
+          type: `button`,
+          "aria-expanded": i,
+          "aria-controls": o,
+          onClick: () => a(!i),
+          className: `aa-secao-titulo`,
+          children: [
+            (0, Z.jsx)(`span`, { children: e }),
+            (0, Z.jsx)(N, { name: i ? `chevronUp` : `chevronDown`, size: 18 }),
+          ],
+        }),
+      }),
+      (0, Z.jsx)(`div`, {
+        id: o,
+        hidden: !i,
+        className: `aa-secao-corpo ${n === 2 ? `aa-secao-2col` : ``}`,
+        children: r,
+      }),
+    ],
+  });
+}
 function Zn({ groupOpts: e } = {}) {
   let [t, n] = (0, X.useState)(null),
     [r, i] = (0, X.useState)(void 0);
@@ -2693,46 +2725,70 @@ function Zn({ groupOpts: e } = {}) {
     (n({ ...t, ...e }), G(e));
   };
   return (0, Z.jsxs)(`main`, {
-    className: `mx-auto max-w-lg space-y-4 p-6`,
+    className: `aa-config-larga space-y-4 p-6`,
     children: [
       (0, Z.jsx)(`h1`, {
         className: `text-xl font-semibold`,
         children: `Configurações`,
       }),
-      (0, Z.jsx)(Mn, {
-        value: t.palette,
-        onChange: (e) => {
-          (ue(e), a({ palette: e }));
-        },
+      (0, Z.jsxs)(aaSecao, {
+        titulo: `Aparência e avisos`,
+        aberta: !0,
+        children: [
+          (0, Z.jsx)(Mn, {
+            value: t.palette,
+            onChange: (e) => {
+              (ue(e), a({ palette: e }));
+            },
+          }),
+          (0, Z.jsx)(Xn, {
+            value: t.fontScale ?? 1,
+            onChange: (e) => {
+              (E(e), a({ fontScale: e }));
+            },
+          }),
+          (0, Z.jsx)(Nn, {}),
+        ],
       }),
-      (0, Z.jsx)(Xn, {
-        value: t.fontScale ?? 1,
-        onChange: (e) => {
-          (E(e), a({ fontScale: e }));
-        },
-      }),
-      (0, Z.jsx)(Nn, {}),
-      r === `vendedor` && (0, Z.jsx)(Fn, {}),
-      (0, Z.jsx)(In, { role: r }),
-      (0, Z.jsx)(Rn, { role: r, opts: e }),
-      (0, Z.jsx)(Pn, {
-        value: t.syncIntervalMs ?? 3e3,
-        onChange: (e) => a({ syncIntervalMs: e }),
+      (0, Z.jsxs)(aaSecao, {
+        titulo: `Pasta de trabalho e empresa`,
+        children: [
+          r === `vendedor` && (0, Z.jsx)(Fn, {}),
+          (0, Z.jsx)(In, { role: r }),
+          (0, Z.jsx)(Rn, { role: r, opts: e }),
+          (0, Z.jsx)(Pn, {
+            value: t.syncIntervalMs ?? 3e3,
+            onChange: (e) => a({ syncIntervalMs: e }),
+          }),
+        ],
       }),
       r === `gerente` &&
         (0, Z.jsxs)(Z.Fragment, {
           children: [
-            (0, Z.jsx)(Un, { initial: t }),
-            (0, Z.jsx)(Kn, { opts: e }),
-            (0, Z.jsx)(Jn, { opts: e }),
-            (0, Z.jsx)(Yn, { opts: e }),
+            (0, Z.jsxs)(aaSecao, {
+              titulo: `Atendimento e horários`,
+              children: [
+                (0, Z.jsx)(Un, { initial: t }),
+                (0, Z.jsx)(Jn, { opts: e }),
+                (0, Z.jsx)(Yn, { opts: e }),
+              ],
+            }),
+            (0, Z.jsx)(aaSecao, {
+              titulo: `Origens dos leads`,
+              colunas: 1,
+              children: (0, Z.jsx)(Kn, { opts: e }),
+            }),
             (0, Z.jsx)(`p`, {
               className: `rounded-md border border-amber-300 bg-amber-100 p-3 text-sm text-amber-900`,
               children: `Automação não oficial pode levar ao bloqueio do número pelo WhatsApp. Para alto volume, use a API Oficial.`,
             }),
           ],
         }),
-      (0, Z.jsx)(Gn, {}),
+      (0, Z.jsx)(aaSecao, {
+        titulo: `Solução de problemas`,
+        colunas: 1,
+        children: (0, Z.jsx)(Gn, {}),
+      }),
     ],
   });
 }
