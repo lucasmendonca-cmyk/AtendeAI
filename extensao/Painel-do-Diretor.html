@@ -1,0 +1,3836 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'"
+    />
+    <title>Painel do Diretor · AtendeAI</title>
+    <style>
+      :root {
+        --bg: #f4f5f6;
+        --hd: #2b3540;
+        --ac: #3e7cb1;
+        --card: #ffffff;
+        --tx: #1f2933;
+        --mut: #4b5563;
+        --line: #e3e6eb;
+        --gb: #e9ecef;
+        --sh1: #d8dee5;
+        --sh2: #e3ded6;
+        --sh3: #dce3de;
+        --st0: #b8913a;
+        --st1: #3e5c76;
+        --st2: #4f7a5e;
+        --st3: #a34e4e;
+        --onac: #ffffff;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--tx);
+        font:
+          14px/1.45 system-ui,
+          -apple-system,
+          "Segoe UI",
+          Roboto,
+          sans-serif;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+      }
+      .wrap {
+        max-width: 1376px;
+        margin: 0 auto;
+        padding: 0 28px;
+      }
+      header.top {
+        background: var(--hd);
+        color: #fff;
+        padding: 22px 0;
+      }
+      header.top .wrap {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 18px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        min-width: 0;
+      }
+      .logo {
+        width: 54px;
+        height: 54px;
+        border-radius: 16px;
+        background: var(--ac);
+        color: var(--onac);
+        display: grid;
+        place-items: center;
+        font-size: 21px;
+        font-weight: 700;
+        flex: none;
+      }
+      .brand h1 {
+        margin: 0;
+        font-size: 30px;
+        letter-spacing: -0.02em;
+        line-height: 1.1;
+      }
+      .brand .meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 16px;
+        font-size: 13px;
+        opacity: 0.78;
+        margin-top: 6px;
+      }
+      .side {
+        margin-left: auto;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 8px;
+      }
+      .side .kicker {
+        font-size: 12px;
+        font-weight: 600;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        opacity: 0.7;
+      }
+      .side .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: center;
+        justify-content: flex-end;
+      }
+      .side small {
+        opacity: 0.78;
+        font-size: 13px;
+      }
+      .btn {
+        min-height: 40px;
+        padding: 0 16px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      .btn:hover {
+        background: rgba(255, 255, 255, 0.16);
+      }
+      .btn.primary {
+        background: var(--ac);
+        border-color: var(--ac);
+        color: var(--onac);
+      }
+      .side select {
+        min-height: 40px;
+        border-radius: 8px;
+        border: 1px solid rgba(255, 255, 255, 0.28);
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        padding: 0 10px;
+      }
+      .side select option {
+        color: #111;
+      }
+      .filters {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px;
+        padding: 18px 0;
+      }
+      .filters label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: var(--mut);
+        font-weight: 600;
+      }
+      .filters select {
+        min-height: 40px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--tx);
+        padding: 0 10px;
+        min-width: 150px;
+      }
+      .toggle {
+        min-height: 40px;
+        padding: 0 14px;
+        border-radius: 8px;
+        border: 1px solid var(--line);
+        background: var(--card);
+        color: var(--tx);
+        cursor: pointer;
+        font-weight: 600;
+      }
+      .toggle[aria-pressed="true"] {
+        border-color: var(--ac);
+        box-shadow: inset 0 0 0 1px var(--ac);
+      }
+      details.blk {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 6px 20px 18px;
+        margin-bottom: 18px;
+      }
+      details.blk > summary {
+        list-style: none;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 48px;
+        font-size: 18px;
+        font-weight: 700;
+      }
+      details.blk > summary::-webkit-details-marker {
+        display: none;
+      }
+      details.blk > summary::before {
+        content: "▸";
+        font-size: 14px;
+        color: var(--ac);
+        transition: transform 0.15s;
+      }
+      details.blk[open] > summary::before {
+        transform: rotate(90deg);
+      }
+      details.blk > summary .legend {
+        margin-left: auto;
+      }
+      .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 16px;
+        font-size: 13px;
+        font-weight: 500;
+        color: var(--tx);
+      }
+      .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .legend svg {
+        flex: none;
+      }
+      /* Vidro líquido (CSS + filtro SVG próprio) */
+      .glass-stage {
+        position: relative;
+        overflow: hidden;
+        border-radius: 24px;
+        padding: 18px;
+        background: var(--gb);
+      }
+      .glass-stage .blob {
+        position: absolute;
+        border-radius: 50%;
+        filter: blur(14px);
+        opacity: 0.9;
+      }
+      .glass-stage .grid {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+        gap: 14px;
+      }
+      .lg {
+        position: relative;
+        border-radius: 26px;
+        padding: 16px 18px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        -webkit-backdrop-filter: blur(4px) saturate(170%) brightness(1.1);
+        backdrop-filter: blur(4px) saturate(170%) brightness(1.1);
+        backdrop-filter: url(#lgRefract) blur(4px) saturate(170%)
+          brightness(1.1);
+        box-shadow:
+          inset 0 1.5px 0 rgba(255, 255, 255, 0.95),
+          inset 0 -1px 0 rgba(255, 255, 255, 0.5),
+          inset 1px 0 0 rgba(255, 255, 255, 0.18),
+          inset -1px 0 0 rgba(255, 255, 255, 0.18),
+          inset 0 0 22px rgba(255, 255, 255, 0.28),
+          0 16px 34px -16px rgba(16, 19, 42, 0.35);
+      }
+      .lg::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        border-radius: inherit;
+        pointer-events: none;
+        background: radial-gradient(
+          120% 70% at 20% 0%,
+          rgba(255, 255, 255, 0.4) 0%,
+          rgba(255, 255, 255, 0) 55%
+        );
+      }
+      .dark .lg {
+        -webkit-backdrop-filter: blur(4px) saturate(150%) brightness(1.35);
+        backdrop-filter: blur(4px) saturate(150%) brightness(1.35);
+        backdrop-filter: url(#lgRefract) blur(4px) saturate(150%)
+          brightness(1.35);
+        box-shadow:
+          inset 0 1px 0 rgba(255, 255, 255, 0.35),
+          inset 0 -1px 0 rgba(255, 255, 255, 0.12),
+          inset 0 0 22px rgba(255, 255, 255, 0.06),
+          0 16px 34px -16px rgba(0, 0, 0, 0.6);
+      }
+      .dark .lg::after {
+        background: radial-gradient(
+          120% 70% at 20% 0%,
+          rgba(255, 255, 255, 0.1) 0%,
+          rgba(255, 255, 255, 0) 55%
+        );
+      }
+      .lg .k {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--mut);
+      }
+      .lg .k i {
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        flex: none;
+      }
+      .lg strong {
+        position: relative;
+        font-size: 36px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        line-height: 1.15;
+      }
+      .lg {
+        min-width: 0;
+      }
+      .lg[data-kpi="valor"] {
+        grid-column: span 2;
+      }
+      .lg[data-kpi="valor"] strong {
+        font-size: clamp(22px, 2.6vw, 34px);
+        white-space: nowrap;
+        overflow-wrap: normal;
+      }
+      @media (max-width: 520px) {
+        .lg[data-kpi="valor"] {
+          grid-column: auto;
+        }
+        .lg[data-kpi="valor"] strong {
+          white-space: normal;
+          overflow-wrap: anywhere;
+        }
+      }
+      .lg small {
+        position: relative;
+        font-size: 12px;
+        color: var(--mut);
+      }
+      .charts {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 16px;
+      }
+      .chart {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 12px 14px;
+        position: relative;
+      }
+      .chart h3 {
+        margin: 0 0 6px;
+        font-size: 15px;
+      }
+      .chart svg {
+        width: 100%;
+        height: auto;
+        display: block;
+        overflow: visible;
+      }
+      .chart .axis {
+        font-size: 12px;
+        fill: var(--mut);
+      }
+      .chart .gridl {
+        stroke: var(--line);
+        stroke-width: 1;
+      }
+      .chart .xh {
+        stroke: var(--mut);
+        stroke-width: 1;
+        stroke-dasharray: 3 3;
+      }
+      .tip {
+        position: fixed;
+        z-index: 10;
+        pointer-events: none;
+        background: var(--card);
+        color: var(--tx);
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        padding: 8px 10px;
+        font-size: 12px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+        min-width: 150px;
+      }
+      .tip b {
+        display: block;
+        margin-bottom: 4px;
+      }
+      .tip div {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        justify-content: space-between;
+      }
+      .tip div span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .tip i {
+        width: 9px;
+        height: 9px;
+        border-radius: 50%;
+        display: inline-block;
+      }
+      .stages {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .stage-row {
+        display: grid;
+        grid-template-columns: 180px 1fr;
+        gap: 12px;
+        align-items: center;
+      }
+      .stage-row .name {
+        font-weight: 600;
+      }
+      .bars {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 12px;
+      }
+      .bar i {
+        height: 14px;
+        border-radius: 0 4px 4px 0;
+        min-width: 2px;
+      }
+      .bar span {
+        color: var(--mut);
+      }
+      table.t {
+        border-collapse: separate;
+        border-spacing: 0;
+        width: 100%;
+        font-size: 14px;
+      }
+      .t th,
+      .t td {
+        padding: 10px 12px;
+        border-bottom: 1px solid var(--line);
+        text-align: left;
+        vertical-align: middle;
+      }
+      .t thead th {
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--mut);
+        text-transform: uppercase;
+        letter-spacing: 0.03em;
+      }
+      .t td.n,
+      .t th.n {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .t tr:last-child td {
+        border-bottom: 0;
+      }
+      .dot {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+        border-radius: 50%;
+        margin-right: 8px;
+        vertical-align: middle;
+      }
+      .situ {
+        display: inline-block;
+        border-radius: 999px;
+        padding: 1px 9px;
+        font-size: 12px;
+        border: 1px solid var(--line);
+      }
+      .situ.on {
+        color: var(--st2);
+        border-color: var(--st2);
+      }
+      .situ.off {
+        color: var(--st3);
+        border-color: var(--st3);
+      }
+      .off td {
+        color: var(--mut);
+      }
+      details.sub {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        margin: 10px 0;
+        padding: 2px 16px 12px;
+      }
+      details.sub > summary {
+        cursor: pointer;
+        min-height: 40px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 700;
+        font-size: 16px;
+      }
+      .kv {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 22px;
+        font-size: 13px;
+        color: var(--mut);
+        margin: 4px 0 10px;
+      }
+      .kv b {
+        color: var(--tx);
+        font-weight: 600;
+      }
+      .empty {
+        padding: 60px 20px;
+        text-align: center;
+        color: var(--mut);
+      }
+      .empty h2 {
+        color: var(--tx);
+      }
+      .note {
+        font-size: 12px;
+        color: var(--mut);
+      }
+      .badge {
+        display: inline-block;
+        border-radius: 999px;
+        padding: 1px 9px;
+        font-size: 12px;
+        font-weight: 600;
+        margin-left: 8px;
+        color: var(--st0);
+        border: 1px solid var(--st0);
+        vertical-align: middle;
+      }
+      tr.warn td {
+        color: var(--mut);
+      }
+      tr.tot td {
+        font-weight: 600;
+        background: var(--gb);
+      }
+      ul.plain {
+        list-style: none;
+        padding: 0;
+        margin: 16px auto;
+        max-width: 560px;
+        text-align: left;
+      }
+      ul.plain li {
+        padding: 6px 0;
+        border-bottom: 1px solid var(--line);
+      }
+      .blk .t {
+        display: block;
+        overflow-x: auto;
+      }
+      @media (max-width: 720px) {
+        .stage-row {
+          grid-template-columns: 1fr;
+        }
+        .brand h1 {
+          font-size: 24px;
+        }
+        .side {
+          align-items: flex-start;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <svg width="0" height="0" aria-hidden="true" style="position: absolute">
+      <filter
+        id="lgRefract"
+        x="0"
+        y="0"
+        width="100%"
+        height="100%"
+        color-interpolation-filters="sRGB"
+      >
+        <feTurbulence
+          type="fractalNoise"
+          baseFrequency="0.005 0.008"
+          numOctaves="2"
+          seed="11"
+          result="noise"
+        />
+        <feGaussianBlur in="noise" stdDeviation="2.5" result="soft" />
+        <feDisplacementMap
+          in="SourceGraphic"
+          in2="soft"
+          scale="42"
+          xChannelSelector="R"
+          yChannelSelector="G"
+        />
+      </filter>
+    </svg>
+    <header class="top">
+      <div class="wrap">
+        <div class="brand">
+          <div class="logo" id="logo">AA</div>
+          <div>
+            <h1 id="empNome">Painel do Diretor</h1>
+            <div class="meta" id="empMeta">
+              <span>Escolha a pasta da empresa</span>
+            </div>
+          </div>
+        </div>
+        <div class="side">
+          <span class="kicker">Painel do Diretor · AtendeAI</span>
+          <div class="row">
+            <small id="folderInfo"></small>
+            <select id="palette" aria-label="Paleta de cores"></select>
+            <button class="btn" id="changeFolder" type="button">
+              Trocar pasta
+            </button>
+          </div>
+        </div>
+      </div>
+    </header>
+    <div class="wrap">
+      <div id="app">
+        <div class="empty">
+          <h2>Painel do Diretor</h2>
+          <p>Este painel só lê os dados. Ele não altera nada na pasta.</p>
+          <button class="btn primary" id="pickFirst" type="button">
+            Escolher pasta da empresa
+          </button>
+        </div>
+      </div>
+    </div>
+    <div class="tip" id="tip" hidden></div>
+    <script>
+      "use strict";
+      (() => {
+        var he = class extends Error {
+            constructor(t = "A pasta de trabalho não está acessível.", n) {
+              (super(t, n), (this.name = "FolderOfflineError"));
+            }
+          },
+          me = (e) => e.split("/").filter(Boolean);
+        var _e = (e) =>
+            ["NotFoundError", "TypeMismatchError"].includes(e?.name ?? ""),
+          Kn = () =>
+            typeof FileSystemFileHandle < "u" &&
+            "move" in FileSystemFileHandle.prototype;
+        function vt(e) {
+          async function t(a, s) {
+            let i = e;
+            for (let u of a)
+              try {
+                i = await i.getDirectoryHandle(u, { create: s });
+              } catch (l) {
+                if (_e(l)) return null;
+                throw l;
+              }
+            return i;
+          }
+          async function n(a) {
+            let s = me(a),
+              i = s.pop(),
+              u = await t(s, !1);
+            if (!u) return null;
+            try {
+              return await (await u.getFileHandle(i)).getFile();
+            } catch (l) {
+              if (_e(l)) return null;
+              throw l;
+            }
+          }
+          async function r(a, s) {
+            let i = me(a),
+              u = i.pop(),
+              l = await t(i, !0),
+              g = async (p) => {
+                let m = await p.createWritable();
+                (await m.write(s), await m.close());
+              };
+            if (!Kn()) {
+              await g(await l.getFileHandle(u, { create: !0 }));
+              return;
+            }
+            let d = await l.getFileHandle(u + ".tmp", { create: !0 });
+            await g(d);
+            try {
+              await d.move(u);
+            } catch {
+              (await g(await l.getFileHandle(u, { create: !0 })),
+                await l.removeEntry(u + ".tmp").catch(() => {}));
+            }
+          }
+          let o = async (a) => {
+            try {
+              return await a();
+            } catch (s) {
+              throw s instanceof he ? s : new he(void 0, { cause: s });
+            }
+          };
+          return {
+            readText: (a) => o(async () => (await n(a))?.text() ?? null),
+            readBlob: (a) => o(async () => (await n(a)) ?? null),
+            writeText: (a, s) => o(() => r(a, s)),
+            writeBlob: (a, s) => o(() => r(a, s)),
+            list: (a) =>
+              o(async () => {
+                let s = await t(me(a), !1);
+                if (!s) return [];
+                let i = [];
+                for await (let [u] of s.entries()) i.push(u);
+                return i;
+              }),
+            remove: (a) =>
+              o(async () => {
+                let s = me(a),
+                  i = s.pop(),
+                  u = await t(s, !1);
+                if (u)
+                  try {
+                    await u.removeEntry(i);
+                  } catch (l) {
+                    if (!_e(l)) throw l;
+                  }
+              }),
+          };
+        }
+        var B = [
+            {
+              n: "Sálvia",
+              dark: !1,
+              p: ["#EEF3F1", "#2F4A45", "#C47A6B"],
+              card: "#FFFFFF",
+              tx: "#1A2321",
+              mut: "#4A5754",
+              line: "#DCE5E2",
+              set: ["#4F8A86", "#C47A6B", "#7C86B8", "#A88F45"],
+              st: ["#CF9E48", "#4F8A86", "#5D9468", "#BD5E5E"],
+              gb: "#E2EBE8",
+              sh: ["#C9DDD8", "#EAD8D1", "#D6DAEC"],
+              onac: "#1A2321",
+            },
+            {
+              n: "Sóbria",
+              dark: !1,
+              p: ["#F4F5F6", "#2B3540", "#3E7CB1"],
+              card: "#FFFFFF",
+              tx: "#1F2933",
+              mut: "#4B5563",
+              line: "#E3E6EB",
+              set: ["#3E5C76", "#8A7A66", "#5E7C6B", "#7A6F8F"],
+              st: ["#B8913A", "#3E5C76", "#4F7A5E", "#A34E4E"],
+              gb: "#E9ECEF",
+              sh: ["#D8DEE5", "#E3DED6", "#DCE3DE"],
+              onac: "#FFFFFF",
+            },
+            {
+              n: "Neon",
+              dark: !0,
+              p: ["#0D0D1A", "#1C1C38", "#00E5FF"],
+              card: "#171730",
+              tx: "#F4F4FF",
+              mut: "#B4B4D6",
+              line: "#2B2B4D",
+              set: ["#00E5FF", "#FF3FD8", "#B6FF3B", "#9B6BFF"],
+              st: ["#FFB020", "#00E5FF", "#3DFF9A", "#FF4D6D"],
+              gb: "#121226",
+              sh: ["#00E5FF", "#FF3FD8", "#9B6BFF"],
+              onac: "#0D0D1A",
+            },
+            {
+              n: "Sóbria escura",
+              dark: !0,
+              p: ["#16191F", "#262B34", "#D4AE5A"],
+              card: "#1E222A",
+              tx: "#E8EAEE",
+              mut: "#A9AFBA",
+              line: "#323844",
+              set: ["#7FA2C4", "#C9A27E", "#93A889", "#A894B8"],
+              st: ["#D4AE5A", "#7FA2C4", "#8DB59A", "#D07A72"],
+              gb: "#1A1E25",
+              sh: ["#2C3644", "#3A332B", "#2E3A31"],
+              onac: "#16191F",
+            },
+            {
+              n: "Sóbria elegante",
+              dark: !1,
+              p: ["#F6F2EB", "#2A2622", "#B08D57"],
+              card: "#FFFFFF",
+              tx: "#1E1B17",
+              mut: "#5A534A",
+              line: "#E6DED2",
+              set: ["#2F4858", "#9A7550", "#6B5B7B", "#55705F"],
+              st: ["#B08D57", "#2F4858", "#4E6E58", "#9B4A4A"],
+              gb: "#EFE9E0",
+              sh: ["#E3D9C9", "#D9DFE2", "#E6DCE4"],
+              onac: "#1E1B17",
+            },
+            {
+              n: "Sóbria elegante escura",
+              dark: !0,
+              p: ["#141210", "#25211D", "#C9A46A"],
+              card: "#1D1A17",
+              tx: "#EDE6DA",
+              mut: "#B3A999",
+              line: "#332D27",
+              set: ["#7E98A8", "#B8906A", "#9787AA", "#849A88"],
+              st: ["#C9A46A", "#7E98A8", "#8FAE93", "#C77C70"],
+              gb: "#1A1714",
+              sh: ["#3A3128", "#2B3338", "#352E38"],
+              onac: "#141210",
+            },
+          ],
+          He = 1,
+          kt = "atendeai-painel-paleta";
+        function Et() {
+          try {
+            let e = Number(localStorage.getItem(kt) ?? He);
+            return Number.isInteger(e) && e >= 0 && e < B.length ? e : He;
+          } catch {
+            return He;
+          }
+        }
+        function Tt(e) {
+          try {
+            localStorage.setItem(kt, String(e));
+          } catch {}
+        }
+        function It(e) {
+          return {
+            bg: e.p[0],
+            hd: e.p[1],
+            ac: e.p[2],
+            card: e.card,
+            tx: e.tx,
+            mut: e.mut,
+            line: e.line,
+            gb: e.gb,
+            sh1: e.sh[0],
+            sh2: e.sh[1],
+            sh3: e.sh[2],
+            st0: e.st[0],
+            st1: e.st[1],
+            st2: e.st[2],
+            st3: e.st[3],
+            onac: e.onac,
+          };
+        }
+        function X(e = new Date()) {
+          let t = (n) => String(n).padStart(2, "0");
+          return `${e.getFullYear()}-${t(e.getMonth() + 1)}-${t(e.getDate())}`;
+        }
+        var qn = "ABCDEFGHJKMNPQRSTUVWXYZ23456789",
+          Wn = new Set(["MESTRE"]),
+          Be = `[${qn}]`,
+          jo = new RegExp(`^MESTRE-${Be}{4}-${Be}{4}$`),
+          $o = new RegExp(`^([A-Z0-9]{2,6})-GER-${Be}{8}$`);
+        var Vn = (e) => e.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        var Ne = (e) =>
+            Vn(String(e ?? ""))
+              .toUpperCase()
+              .replace(/\s+/g, ""),
+          Ft = (e) => /^[A-Z0-9]{2,6}$/.test(e) && !Wn.has(e);
+        var ie = Object.freeze(
+            [
+              { id: "novo", name: "Novo", color: "#5B8DEF", mark: "aberto" },
+              {
+                id: "atendimento",
+                name: "Em atendimento",
+                color: "#7FD1B9",
+                mark: "aberto",
+              },
+              {
+                id: "aguardando",
+                name: "Aguardando",
+                color: "#E5C07B",
+                mark: "aberto",
+              },
+              {
+                id: "perdido",
+                name: "Perdido",
+                color: "#E06C75",
+                mark: "perdido",
+              },
+              {
+                id: "sem_retorno",
+                name: "Sem retorno",
+                color: "#9CA3AF",
+                mark: "perdido",
+              },
+              {
+                id: "concluido",
+                name: "Concluído",
+                color: "#98C379",
+                mark: "ganho",
+              },
+            ].map((e) => Object.freeze(e)),
+          ),
+          Xn = Object.freeze({
+            lostStageId: "perdido",
+            exhaustedStageId: "sem_retorno",
+            replyStageId: "atendimento",
+          }),
+          Yn = { aberto: "Em aberto", ganho: "Ganho", perdido: "Perdido" },
+          Ko = Object.keys(Yn);
+        var Jn = /^#[0-9a-fA-F]{6}$/,
+          zn = (e) => typeof e == "string" && e.length > 0,
+          Zn = (e) => e === "aberto" || e === "ganho" || e === "perdido",
+          Qn = (e) => typeof e == "string" && Jn.test(e);
+        function er(e) {
+          let t = e;
+          return (
+            !!t &&
+            typeof t == "object" &&
+            zn(t.id) &&
+            typeof t.name == "string" &&
+            Qn(t.color) &&
+            Zn(t.mark)
+          );
+        }
+        function tr(e) {
+          return !Array.isArray(e) ||
+            !e.length ||
+            !e.every(er) ||
+            new Set(e.map((t) => t.id)).size !== e.length
+            ? null
+            : e.map((t) => ({
+                id: t.id,
+                name: t.name,
+                color: t.color,
+                mark: t.mark,
+              }));
+        }
+        function Y(e) {
+          return tr(e?.funnel) ?? ie.map((t) => ({ ...t }));
+        }
+        var ne = (e) => e[0]?.id ?? ie[0].id,
+          nr = (e, t) => e.find((n) => n.id === t);
+        var re = (e, t) => nr(e, t)?.mark ?? null;
+        var Jo = new TextEncoder();
+        function je() {
+          let e = { open: "08:00", close: "18:00" };
+          return {
+            0: null,
+            1: { ...e },
+            2: { ...e },
+            3: { ...e },
+            4: { ...e },
+            5: { ...e },
+            6: { open: "08:00", close: "12:00" },
+          };
+        }
+        var or = new Intl.NumberFormat("pt-BR", {
+          style: "currency",
+          currency: "BRL",
+        });
+        var ye = (e) => (e === null ? "—" : or.format(e / 100));
+        var le = (e, t) =>
+          e.state === "aberta" && Date.parse(e.dueAt) < t.getTime();
+        var sr = "America/Sao_Paulo",
+          Ot = new Map();
+        function ar(e) {
+          let t = Ot.get(e);
+          return (
+            t ||
+              ((t = new Intl.DateTimeFormat("en-US", {
+                timeZone: e,
+                hourCycle: "h23",
+                year: "numeric",
+                month: "2-digit",
+                day: "2-digit",
+                hour: "2-digit",
+                minute: "2-digit",
+                second: "2-digit",
+              })),
+              Ot.set(e, t)),
+            t
+          );
+        }
+        function ir(e, t) {
+          let n = {};
+          for (let r of ar(t).formatToParts(new Date(e)))
+            r.type !== "literal" && (n[r.type] = Number(r.value));
+          return {
+            y: n.year,
+            m: n.month,
+            d: n.day,
+            h: n.hour % 24,
+            min: n.minute,
+            s: n.second,
+          };
+        }
+        var Dt = (e) => String(e).padStart(2, "0");
+        function U(e, t = sr) {
+          if (!Number.isFinite(e)) return "";
+          let n = ir(e, t);
+          return `${n.y}-${Dt(n.m)}-${Dt(n.d)}`;
+        }
+        var ss = 20 * 864e5;
+        var cr =
+          "Todos os atendentes estão ocupados no momento, já já alguém te responde.";
+        var Pt = [
+            { name: "Férias", kind: "temp" },
+            { name: "Afastamento", kind: "temp" },
+            { name: "Licença", kind: "temp" },
+            { name: "Dispensa", kind: "def" },
+          ],
+          $e = () => [
+            { id: "ig", name: "Instagram" },
+            { id: "gg", name: "Google" },
+            { id: "ind", name: "Indicação" },
+            { id: "site", name: "Site" },
+            { id: "out", name: "Outros" },
+          ];
+        function ur(e) {
+          let { verOutros: t, ...n } = e.perms ?? {},
+            r = e.visibility ?? (t ? "todos" : "meus_sem_dono");
+          return { ...e, perms: n, visibility: r };
+        }
+        function Ue(e) {
+          let t = {};
+          for (let [o, a] of Object.entries(e.leads ?? {}))
+            t[o] = { ...a, value: a.value ?? null, origin: a.origin ?? null };
+          let n = new Set(e.removedTags ?? []),
+            r = Object.values(t)
+              .flatMap((o) => o.tags ?? [])
+              .filter((o) => !n.has(o));
+          return {
+            ...e,
+            tags: [...new Set([...(e.tags ?? []), ...r])],
+            tagColors: e.tagColors ?? {},
+            kits: e.kits ?? {},
+            sellers: (e.sellers ?? []).map(ur),
+            leads: t,
+            origins: e.origins ?? $e(),
+            holidays: e.holidays ?? [],
+            sla: e.sla ?? { enabled: !0, metaMin: 15 },
+            hours: e.hours ?? je(),
+            waits: e.waits ?? {},
+            waitLog: e.waitLog ?? [],
+            tasks: e.tasks ?? {},
+            allBusy: e.allBusy ?? { enabled: !1, minutes: 5, message: cr },
+            managerHw: e.managerHw ?? null,
+            deactReasons: e.deactReasons?.length
+              ? e.deactReasons
+              : Pt.map((o) => ({ ...o })),
+          };
+        }
+        var Xs = 2 * 6e4,
+          G = {
+            root: "atendeai.json",
+            estado: "gerente/estado.json",
+            licencaGerente: "gerente/licenca.json",
+            historico: "gerente/historico.json",
+            historicoIlegivel: "gerente/historico-ilegivel.json",
+            sugestao: (e) => `gerente/sugestoes/${e}.json`,
+            sugestaoAnexo: (e, t) => `gerente/sugestoes/${e}/${t}`,
+            pedidos: (e) => `pcs/${e}/pedidos.json`,
+            presenca: (e) => `pcs/${e}/presenca.json`,
+            entrada: (e) => `pcs/${e}/entrada.json`,
+            respostas: (e) => `pcs/${e}/respostas.json`,
+            backup: (e, t) => `backup/${e}/${t}.json`,
+            trial: "trial.json",
+          };
+        async function Ke(e, t) {
+          let n = await e.readText(t);
+          if (n === null) return null;
+          try {
+            return JSON.parse(n);
+          } catch {
+            return null;
+          }
+        }
+        async function Gt(e) {
+          let t = await Ke(e, G.licencaGerente);
+          return typeof t?.code == "string" && t.code.trim()
+            ? t.code.trim()
+            : null;
+        }
+        async function _t(e) {
+          let t = await Ke(e, G.trial);
+          return typeof t?.date == "string" ? t.date : null;
+        }
+        function kr(e) {
+          let t = e;
+          if (
+            !t ||
+            typeof t != "object" ||
+            typeof t.prefix != "string" ||
+            typeof t.name != "string"
+          )
+            return null;
+          let n = Ne(t.prefix);
+          if (!Ft(n)) return null;
+          let r =
+            typeof t.whatsapp == "string" && t.whatsapp ? t.whatsapp : null;
+          return { prefix: n, name: t.name.trim().slice(0, 60), whatsapp: r };
+        }
+        async function qe(e) {
+          let t = await Ke(e, G.root);
+          return t ? kr(t.setor) : null;
+        }
+        var We = "atendeai-empresa.json",
+          we = (e) => (typeof e == "string" ? e.trim().slice(0, 120) : "");
+        async function Ht(e) {
+          let t = await e.readText(We);
+          if (t === null) return null;
+          try {
+            let n = JSON.parse(t);
+            return !n ||
+              n.format !== 1 ||
+              typeof n.masterHash != "string" ||
+              !n.masterHash
+              ? null
+              : {
+                  format: 1,
+                  nome: we(n.nome),
+                  razaoSocial: we(n.razaoSocial),
+                  cnpj: we(n.cnpj),
+                  cidadeUf: we(n.cidadeUf),
+                  masterHash: n.masterHash,
+                  criadoEm: typeof n.criadoEm == "string" ? n.criadoEm : "",
+                };
+          } catch {
+            return null;
+          }
+        }
+        function Bt(e, t) {
+          let n = (r) => (r ? `${t}/${r}` : t);
+          return {
+            readText: (r) => e.readText(n(r)),
+            writeText: (r, o) => e.writeText(n(r), o),
+            writeBlob: (r, o) => e.writeBlob(n(r), o),
+            readBlob: (r) => e.readBlob(n(r)),
+            list: (r) => e.list(n(r)),
+            remove: (r) => e.remove(n(r)),
+          };
+        }
+        var qt = Object.freeze,
+          oe =
+            0x7fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffedn,
+          ve =
+            0x1000000000000000000000000000000014def9dea2f79cd65812631a5cf5d3edn,
+          Se =
+            0x52036cee2b6ffe738cc740797779e89800700a4d4141d8ab75eb4dca135978a3n,
+          Xe =
+            0x216936d3cd6e53fec0a4e231fdd6dc5c692cc7609525a7b2c9562d608f25d51an,
+          Ye =
+            0x6666666666666666666666666666666666666666666666666666666666666658n,
+          xe = oe - 1n,
+          Tr = qt({ p: oe, n: ve, h: 8n, a: xe, d: Se, Gx: Xe, Gy: Ye }),
+          Ae = 32,
+          Nt = (e) =>
+            e instanceof Uint8Array ||
+            (ArrayBuffer.isView(e) &&
+              e.constructor.name === "Uint8Array" &&
+              e.BYTES_PER_ELEMENT === 1),
+          K = (e, t, n = "") => {
+            if (Nt(e) && (t === void 0 || e.length === t)) return e;
+            let r = Nt(e),
+              o = t !== void 0 ? ` of length ${t}` : "",
+              a = r ? `length=${e.length}` : `type=${typeof e}`,
+              s =
+                (n ? `"${n}" ` : "") + "expected Uint8Array" + o + ", got " + a;
+            throw r ? new RangeError(s) : new TypeError(s);
+          },
+          Ir = (e, t = "", n) => Uint8Array.from(K(e, n, t)),
+          Wt = (e, t) => e.toString(16).padStart(t, "0"),
+          Vt = (e) => {
+            let t = "";
+            for (let n of K(e)) t += Wt(n, 2);
+            return t;
+          },
+          Xt = (e) => {
+            let t = "hex invalid";
+            if (typeof e != "string") throw new TypeError(t);
+            if (e.length % 2 || !/^[\da-f]*$/i.test(e)) throw new RangeError(t);
+            let n = new Uint8Array(e.length / 2);
+            for (let r = 0, o = 0; r < n.length; r++, o += 2) {
+              let a = e.charCodeAt(o),
+                s = e.charCodeAt(o + 1);
+              n[r] = ((a & 15) + (a >> 6) * 9) * 16 + (s & 15) + (s >> 6) * 9;
+            }
+            return n;
+          },
+          Je = (...e) => {
+            let t = 0;
+            for (let o of e) t += K(o).length;
+            let n = new Uint8Array(t),
+              r = 0;
+            for (let o of e) (n.set(o, r), (r += o.length));
+            return n;
+          };
+        var J = (e, t, n, r = "bad number: out of range") => {
+            if (typeof e != "bigint") throw new TypeError(r);
+            if (t <= e && e < n) return e;
+            throw new RangeError(r);
+          },
+          T = (e, t = oe) => ((e %= t) >= 0n ? e : t + e),
+          jt = (1n << 255n) - 1n,
+          b = (e) => {
+            if (e < 0n) throw new RangeError("negative coordinate");
+            let t = (e >> 255n) * 19n + (e & jt);
+            return ((t = (t >> 255n) * 19n + (t & jt)), t % oe);
+          },
+          Fr = (e) => T(e, ve),
+          Or = (e, t) => {
+            if (e === 0n) throw new Error("invert: expected non-zero number");
+            if (t <= 1n)
+              throw new Error("invert: expected modulus > 1, got " + t);
+            let n = T(e, t),
+              r = t,
+              o = 0n,
+              a = 1n;
+            for (; n !== 0n;) {
+              let i = r / n,
+                u = r - n * i,
+                l = o - a * i;
+              ((r = n), (n = u), (o = a), (a = l));
+            }
+            if (r !== 1n) throw new Error("invert: does not exist");
+            return T(o, t);
+          },
+          Dr = (e) => {
+            let t = Ze[e];
+            if (typeof t != "function")
+              throw new Error("hashes." + e + " not set");
+            return t;
+          };
+        var Lr = async (e, ...t) => K(await Dr(e)(Je(...t)), 64, "digest");
+        var Ve = (e) => {
+            if (e instanceof N) return e;
+            throw new TypeError("Point expected");
+          },
+          Yt = 2n ** 256n,
+          N = class e {
+            static BASE;
+            static ZERO;
+            X;
+            Y;
+            Z;
+            T;
+            constructor(t, n, r, o) {
+              let a = Yt;
+              ((this.X = J(t, 0n, a)),
+                (this.Y = J(n, 0n, a)),
+                (this.Z = J(r, 1n, a)),
+                (this.T = J(o, 0n, a)),
+                qt(this));
+            }
+            static CURVE() {
+              return Tr;
+            }
+            static fromAffine(t) {
+              return new e(t.x, t.y, 1n, b(t.x * t.y));
+            }
+            static fromBytes(t, n = !1) {
+              let r = Ir(t, "point", Ae),
+                o = r[31];
+              r[31] = o & -129;
+              let a = ze(r);
+              n || J(a, 0n, oe);
+              let s = b(a * a),
+                i = T(s - 1n),
+                u = b(Se * s + 1n),
+                { isValid: l, value: g } = Pr(i, u);
+              if (!l) throw new Error("bad point: y not sqrt");
+              let d = !!(o & 128);
+              if (!n && g === 0n && d)
+                throw new Error("bad point: x==0, isLastByteOdd");
+              return (
+                d !== !!(g & 1n) && (g = T(-g)),
+                new e(g, a, 1n, b(g * a))
+              );
+            }
+            static fromHex(t, n) {
+              return e.fromBytes(Xt(t), n);
+            }
+            get x() {
+              return this.toAffine().x;
+            }
+            get y() {
+              return this.toAffine().y;
+            }
+            assertValidity() {
+              let t = xe,
+                n = Se,
+                r = this;
+              if (r.is0()) throw new Error("bad point: ZERO");
+              let { X: o, Y: a, Z: s, T: i } = r,
+                u = b(o * o),
+                l = b(a * a),
+                g = b(s * s),
+                d = b(g * g),
+                p = b(u * t),
+                m = b(g * (p + l)),
+                A = T(d + b(n * b(u * l)));
+              if (m !== A)
+                throw new Error("bad point: equation left != right (1)");
+              let v = b(o * a),
+                h = b(s * i);
+              if (v !== h)
+                throw new Error("bad point: equation left != right (2)");
+              return this;
+            }
+            equals(t) {
+              let { X: n, Y: r, Z: o } = this,
+                { X: a, Y: s, Z: i } = Ve(t);
+              return b(n * i) === b(a * o) && b(r * i) === b(s * o);
+            }
+            is0() {
+              return this.equals(z);
+            }
+            negate() {
+              return new e(T(-this.X), this.Y, this.Z, T(-this.T));
+            }
+            double() {
+              let { X: t, Y: n, Z: r } = this,
+                o = xe,
+                a = b(t * t),
+                s = b(n * n),
+                i = b(2n * r * r),
+                u = b(o * a),
+                l = T(t + n),
+                g = T(b(l * l) - a - s),
+                d = T(u + s),
+                p = T(d - i),
+                m = T(u - s),
+                A = b(g * p),
+                v = b(d * m),
+                h = b(g * m),
+                x = b(p * d);
+              return new e(A, v, x, h);
+            }
+            add(t) {
+              let { X: n, Y: r, Z: o, T: a } = this,
+                { X: s, Y: i, Z: u, T: l } = Ve(t),
+                g = xe,
+                d = Se,
+                p = b(n * s),
+                m = b(r * i),
+                A = b(b(a * d) * l),
+                v = b(o * u),
+                h = T(b(T(n + r) * T(s + i)) - p - m),
+                x = T(v - A),
+                S = T(v + A),
+                w = T(m - b(g * p)),
+                I = b(h * x),
+                D = b(S * w),
+                L = b(h * w),
+                f = b(x * S);
+              return new e(I, D, f, L);
+            }
+            subtract(t) {
+              return this.add(Ve(t).negate());
+            }
+            multiply(t, n = !0) {
+              if ((!n && t === 0n) || (J(t, 1n, ve), !n && this.is0()))
+                return z;
+              if (t === 1n) return this;
+              if (this.equals(se)) return Nr(t).p;
+              let r = z,
+                o = se,
+                a = this;
+              for (let s = 0; n ? s < 256 : t > 0n; s++)
+                (t & 1n ? (r = r.add(a)) : n && (o = o.add(a)),
+                  (a = a.double()),
+                  (t >>= 1n));
+              return r;
+            }
+            multiplyUnsafe(t) {
+              return this.multiply(t, !1);
+            }
+            toAffine() {
+              let { X: t, Y: n, Z: r } = this;
+              if (this.equals(z)) return { x: 0n, y: 1n };
+              let o = Or(r, oe);
+              if (b(r * o) !== 1n) throw new Error("invalid inverse");
+              return { x: b(t * o), y: b(n * o) };
+            }
+            toBytes() {
+              let { x: t, y: n } = this.toAffine(),
+                r = Rr(n);
+              return ((r[31] |= t & 1n ? 128 : 0), r);
+            }
+            toHex() {
+              return Vt(this.toBytes());
+            }
+            clearCofactor() {
+              return this.multiply(8n, !1);
+            }
+            isSmallOrder() {
+              return this.clearCofactor().is0();
+            }
+            isTorsionFree() {
+              return this.multiply(ve / 2n, !1)
+                .double()
+                .add(this)
+                .is0();
+            }
+          },
+          se = new N(Xe, Ye, 1n, T(Xe * Ye)),
+          z = new N(0n, 1n, 1n, 0n);
+        N.BASE = se;
+        N.ZERO = z;
+        var Rr = (e) => Xt(Wt(J(e, 0n, Yt), 64)).reverse(),
+          ze = (e) => BigInt("0x" + Vt(Uint8Array.from(K(e)).reverse())),
+          _ = (e, t) => {
+            let n = e;
+            for (; t-- > 0;) n = b(n * n);
+            return n;
+          },
+          Cr = (e) => {
+            let t = b(e * e),
+              n = b(t * e),
+              r = b(_(n, 2) * n),
+              o = b(_(r, 1) * e),
+              a = b(_(o, 5) * o),
+              s = b(_(a, 10) * a),
+              i = b(_(s, 20) * s),
+              u = b(_(i, 40) * i),
+              l = b(_(u, 80) * u),
+              g = b(_(l, 80) * u),
+              d = b(_(g, 10) * a);
+            return b(_(d, 2) * e);
+          },
+          $t =
+            0x2b8324804fc1df0b2b4d00993dfbd7a72f431806ad2fe478c4ee1b274a0ea0b0n,
+          Pr = (e, t) => {
+            let n = b(t * b(t * t)),
+              r = b(b(n * n) * t),
+              o = Cr(b(e * r)),
+              a = b(e * b(n * o)),
+              s = b(t * b(a * a)),
+              i = a,
+              u = b(a * $t),
+              l = s === e,
+              g = s === T(-e),
+              d = s === T(-e * $t);
+            return (
+              l && (a = i),
+              (g || d) && (a = u),
+              (T(a) & 1n) === 1n && (a = T(-a)),
+              { isValid: l || g, value: a }
+            );
+          },
+          Mr = (e) => Fr(ze(e));
+        var Gr = async (e) => e[1](await Lr("sha512Async", e[0]));
+        var _r = (e) => {
+            if (e === null || typeof e != "object")
+              throw new TypeError("expected valid options object");
+            return e.zip215 ?? !0;
+          },
+          Hr = (e, t, n, r) => {
+            ((e = K(e, 64, "signature")),
+              (t = K(t, void 0, "message")),
+              (n = K(n, Ae, "publicKey")));
+            let o = _r(r),
+              a = e.subarray(0, Ae),
+              s = ze(e.subarray(Ae, 64)),
+              i,
+              u,
+              l,
+              g = Uint8Array.of(),
+              d = !1;
+            try {
+              ((i = N.fromBytes(n, o)),
+                (u = N.fromBytes(a, o)),
+                (l = se.multiply(s, !1)),
+                (g = Je(a, n, t)),
+                (d = !0));
+            } catch {}
+            return [
+              g,
+              (m) => {
+                if (!d || (!o && i.isSmallOrder())) return !1;
+                let A = Mr(m);
+                return u
+                  .add(i.multiply(A, !1))
+                  .subtract(l)
+                  .clearCofactor()
+                  .is0();
+              },
+            ];
+          },
+          Jt = async (e, t, n, r = {}) => Gr(Hr(e, t, n, r));
+        var Ze = {
+          sha512Async: async (e) => {
+            let t = globalThis?.crypto?.subtle;
+            if (!t)
+              throw new Error(
+                "crypto.subtle must be defined, consider polyfill",
+              );
+            return new Uint8Array(await t.digest("SHA-512", Je(e)));
+          },
+          sha512: void 0,
+        };
+        var Br = () => {
+            let e = [],
+              t = se,
+              n;
+            for (let r = 0; r < 33; r++) {
+              ((n = t), e.push(n));
+              for (let o = 1; o < 128; o++) ((n = n.add(t)), e.push(n));
+              t = n.double();
+            }
+            return e;
+          },
+          Ut,
+          Kt = (e, t) => {
+            let n = t.negate();
+            return e ? n : t;
+          },
+          Nr = (e) => {
+            let t = Ut || (Ut = Br()),
+              n = z,
+              r = se;
+            for (let o = 0; o < 33; o++) {
+              let a = Number(e & 255n);
+              ((e >>= 8n), a > 128 && ((a -= 256), (e += 1n)));
+              let s = o * 128,
+                i = s + Math.abs(a) - 1,
+                u = o % 2 !== 0,
+                l = a < 0;
+              a === 0 ? (r = r.add(Kt(u, t[s]))) : (n = n.add(Kt(l, t[i])));
+            }
+            if (e !== 0n) throw new Error("invalid wnaf");
+            return { p: n, f: r };
+          };
+        var ke = BigInt(4294967295),
+          zt = BigInt(32);
+        function $r(e, t = !1) {
+          return t
+            ? { h: Number(e & ke), l: Number((e >> zt) & ke) }
+            : { h: Number((e >> zt) & ke) | 0, l: Number(e & ke) | 0 };
+        }
+        function Zt(e, t = !1) {
+          let n = e.length,
+            r = new Uint32Array(n),
+            o = new Uint32Array(n);
+          for (let a = 0; a < n; a++) {
+            let { h: s, l: i } = $r(e[a], t);
+            [r[a], o[a]] = [s, i];
+          }
+          return [r, o];
+        }
+        var Ur = (e) => (e / 2 ** 32) | 0,
+          Kr = (e) => e >>> 0;
+        function Qt(e, t, n, r) {
+          let o = Ur(n),
+            a = Kr(n);
+          (e.setUint32(t, r ? a : o, r), e.setUint32(t + 4, r ? o : a, r));
+        }
+        var Qe = (e, t, n) => e >>> n,
+          et = (e, t, n) => (e << (32 - n)) | (t >>> n),
+          Z = (e, t, n) => (e >>> n) | (t << (32 - n)),
+          Q = (e, t, n) => (e << (32 - n)) | (t >>> n),
+          ce = (e, t, n) => (e << (64 - n)) | (t >>> (n - 32)),
+          ue = (e, t, n) => (e >>> (n - 32)) | (t << (64 - n));
+        function H(e, t, n, r) {
+          let o = (t >>> 0) + (r >>> 0);
+          return { h: (e + n + ((o / 2 ** 32) | 0)) | 0, l: o | 0 };
+        }
+        var en = (e, t, n) => (e >>> 0) + (t >>> 0) + (n >>> 0),
+          tn = (e, t, n, r) => (t + n + r + ((e / 2 ** 32) | 0)) | 0,
+          nn = (e, t, n, r) => (e >>> 0) + (t >>> 0) + (n >>> 0) + (r >>> 0),
+          rn = (e, t, n, r, o) => (t + n + r + o + ((e / 2 ** 32) | 0)) | 0,
+          on = (e, t, n, r, o) =>
+            (e >>> 0) + (t >>> 0) + (n >>> 0) + (r >>> 0) + (o >>> 0),
+          sn = (e, t, n, r, o, a) =>
+            (t + n + r + o + a + ((e / 2 ** 32) | 0)) | 0;
+        function an(e) {
+          return (
+            e instanceof Uint8Array ||
+            (ArrayBuffer.isView(e) &&
+              e.constructor.name === "Uint8Array" &&
+              "BYTES_PER_ELEMENT" in e &&
+              e.BYTES_PER_ELEMENT === 1)
+          );
+        }
+        var tt = (e) => (e ? `"${e}" ` : "");
+        function Wr(e, t = "") {
+          if (typeof e != "number")
+            throw new TypeError(tt(t) + "expected number, got " + typeof e);
+          if (!Number.isSafeInteger(e) || e < 0)
+            throw new RangeError(tt(t) + "expected integer >= 0, got " + e);
+          return e;
+        }
+        function nt(e, t, n = "") {
+          if (an(e) && (t === void 0 || e.length === t)) return e;
+          t !== void 0 && Wr(t, "length");
+          let r = an(e),
+            o = t !== void 0 ? ` of length ${t}` : "",
+            a = r ? `length=${e.length}` : `type=${typeof e}`,
+            s = tt(n) + "expected Uint8Array" + o + ", got " + a;
+          throw r ? new RangeError(s) : new TypeError(s);
+        }
+        var Vr = (e, t) => {
+            if (e === null || typeof e != "object" || Array.isArray(e))
+              throw new TypeError(
+                (t === "object" ? "" : `"${t}" `) +
+                  "expected object, got type=" +
+                  typeof e,
+              );
+          },
+          ln = (e, t) => {
+            Vr(e, t);
+            let n = Object.getPrototypeOf(e);
+            if (n !== Object.prototype && n !== null)
+              throw new TypeError(`"${t}" expected plain object`);
+            if (Object.hasOwn(e, "__proto__"))
+              throw new TypeError(`"${t}.__proto__" is not allowed`);
+          };
+        function rt(e, t = !0) {
+          if (e.destroyed) throw new Error("hash was destroyed");
+          if (t && e.finished) throw new Error("digest() was already called");
+        }
+        function cn(e, t) {
+          nt(e, void 0, "output");
+          let n = t.outputLen;
+          if (!(e.length >= n))
+            throw new RangeError('"output" expected length >= ' + n);
+        }
+        function ot(...e) {
+          for (let t = 0; t < e.length; t++) e[t].fill(0);
+        }
+        function Ee(e) {
+          return new DataView(e.buffer, e.byteOffset, e.byteLength);
+        }
+        function Xr(e, t, n = "opts") {
+          return (
+            ln(e, "defaults"),
+            t !== void 0 && ln(t, n),
+            Object.assign(Object.create(null), e, t)
+          );
+        }
+        function un(e, t = {}) {
+          if (typeof e != "function")
+            throw new TypeError(
+              '"hashCons" expected function, got type=' + typeof e,
+            );
+          t = Xr({}, t, "info");
+          let n = (o, a) => e(a).update(o).digest(),
+            r = e(void 0);
+          return (
+            (n.outputLen = r.outputLen),
+            (n.blockLen = r.blockLen),
+            (n.canXOF = r.canXOF),
+            (n.create = (o) => e(o)),
+            Object.assign(n, t),
+            Object.freeze(n)
+          );
+        }
+        var dn = (e) => ({
+          oid: Uint8Array.from([6, 9, 96, 134, 72, 1, 101, 3, 4, 2, e]),
+        });
+        var Te = class {
+          blockLen;
+          outputLen;
+          canXOF = !1;
+          padOffset;
+          isLE;
+          buffer;
+          view;
+          finished = !1;
+          length = 0;
+          pos = 0;
+          destroyed = !1;
+          constructor(t, n, r, o) {
+            ((this.blockLen = t),
+              (this.outputLen = n),
+              (this.padOffset = r),
+              (this.isLE = o),
+              (this.buffer = new Uint8Array(t)),
+              (this.view = Ee(this.buffer)));
+          }
+          update(t) {
+            (rt(this), nt(t));
+            let { view: n, buffer: r, blockLen: o } = this,
+              a = t.length,
+              s = !1;
+            for (let i = 0; i < a;) {
+              let u = Math.min(o - this.pos, a - i);
+              if (u === o) {
+                let l = Ee(t);
+                for (; o <= a - i; i += o) this.process(l, i);
+                s = !0;
+                continue;
+              }
+              (r.set(i === 0 && u === a ? t : t.subarray(i, i + u), this.pos),
+                (this.pos += u),
+                (i += u),
+                this.pos === o &&
+                  (this.process(n, 0), (this.pos = 0), (s = !0)));
+            }
+            return ((this.length += t.length), s && this.roundClean(), this);
+          }
+          digestInto(t) {
+            (rt(this), cn(t, this), (this.finished = !0));
+            let { buffer: n, view: r, blockLen: o, isLE: a } = this,
+              { pos: s } = this;
+            ((n[s++] = 128),
+              n.fill(0, s),
+              this.padOffset > o - s && (this.process(r, 0), n.fill(0)),
+              Qt(r, o - 8, this.length * 8, a),
+              this.process(r, 0),
+              this.roundClean());
+            let i = t === n ? r : Ee(t),
+              u = this.outputLen,
+              l = u / 4,
+              g = this.get();
+            if (u % 4 || l > g.length) throw new Error("invalid outputLen");
+            for (let d = 0; d < l; d++) i.setUint32(4 * d, g[d], a);
+          }
+          digest() {
+            let { buffer: t, outputLen: n } = this;
+            this.digestInto(t);
+            let r = t.slice(0, n);
+            return (this.destroy(), r);
+          }
+          _cloneIntoMeta(t) {
+            let {
+              buffer: n,
+              length: r,
+              finished: o,
+              destroyed: a,
+              pos: s,
+            } = this;
+            return (
+              (t.destroyed = a),
+              (t.finished = o),
+              (t.length = r),
+              (t.pos = s),
+              s && t.buffer.set(n),
+              t
+            );
+          }
+          clone() {
+            return this._cloneInto();
+          }
+        };
+        var fn = Uint32Array.from([
+          1779033703, 4089235720, 3144134277, 2227873595, 1013904242,
+          4271175723, 2773480762, 1595750129, 1359893119, 2917565137,
+          2600822924, 725511199, 528734635, 4215389547, 1541459225, 327033209,
+        ]);
+        var pn = Zt(
+            [
+              "0x428a2f98d728ae22",
+              "0x7137449123ef65cd",
+              "0xb5c0fbcfec4d3b2f",
+              "0xe9b5dba58189dbbc",
+              "0x3956c25bf348b538",
+              "0x59f111f1b605d019",
+              "0x923f82a4af194f9b",
+              "0xab1c5ed5da6d8118",
+              "0xd807aa98a3030242",
+              "0x12835b0145706fbe",
+              "0x243185be4ee4b28c",
+              "0x550c7dc3d5ffb4e2",
+              "0x72be5d74f27b896f",
+              "0x80deb1fe3b1696b1",
+              "0x9bdc06a725c71235",
+              "0xc19bf174cf692694",
+              "0xe49b69c19ef14ad2",
+              "0xefbe4786384f25e3",
+              "0x0fc19dc68b8cd5b5",
+              "0x240ca1cc77ac9c65",
+              "0x2de92c6f592b0275",
+              "0x4a7484aa6ea6e483",
+              "0x5cb0a9dcbd41fbd4",
+              "0x76f988da831153b5",
+              "0x983e5152ee66dfab",
+              "0xa831c66d2db43210",
+              "0xb00327c898fb213f",
+              "0xbf597fc7beef0ee4",
+              "0xc6e00bf33da88fc2",
+              "0xd5a79147930aa725",
+              "0x06ca6351e003826f",
+              "0x142929670a0e6e70",
+              "0x27b70a8546d22ffc",
+              "0x2e1b21385c26c926",
+              "0x4d2c6dfc5ac42aed",
+              "0x53380d139d95b3df",
+              "0x650a73548baf63de",
+              "0x766a0abb3c77b2a8",
+              "0x81c2c92e47edaee6",
+              "0x92722c851482353b",
+              "0xa2bfe8a14cf10364",
+              "0xa81a664bbc423001",
+              "0xc24b8b70d0f89791",
+              "0xc76c51a30654be30",
+              "0xd192e819d6ef5218",
+              "0xd69906245565a910",
+              "0xf40e35855771202a",
+              "0x106aa07032bbd1b8",
+              "0x19a4c116b8d2d0c8",
+              "0x1e376c085141ab53",
+              "0x2748774cdf8eeb99",
+              "0x34b0bcb5e19b48a8",
+              "0x391c0cb3c5c95a63",
+              "0x4ed8aa4ae3418acb",
+              "0x5b9cca4f7763e373",
+              "0x682e6ff3d6b2b8a3",
+              "0x748f82ee5defb2fc",
+              "0x78a5636f43172f60",
+              "0x84c87814a1f0ab72",
+              "0x8cc702081a6439ec",
+              "0x90befffa23631e28",
+              "0xa4506cebde82bde9",
+              "0xbef9a3f7b2c67915",
+              "0xc67178f2e372532b",
+              "0xca273eceea26619c",
+              "0xd186b8c721c0c207",
+              "0xeada7dd6cde0eb1e",
+              "0xf57d4f7fee6ed178",
+              "0x06f067aa72176fba",
+              "0x0a637dc5a2c898a6",
+              "0x113f9804bef90dae",
+              "0x1b710b35131c471b",
+              "0x28db77f523047d84",
+              "0x32caab7b40c72493",
+              "0x3c9ebe0a15c9bebc",
+              "0x431d67c49c100d4c",
+              "0x4cc5d4becb3e42b6",
+              "0x597f299cfc657e2a",
+              "0x5fcb6fab3ad6faec",
+              "0x6c44198c4a475817",
+            ].map((e) => BigInt(e)),
+          ),
+          Yr = pn[0],
+          Jr = pn[1],
+          q = new Uint32Array(80),
+          W = new Uint32Array(80),
+          st = class extends Te {
+            Ah = 0;
+            Al = 0;
+            Bh = 0;
+            Bl = 0;
+            Ch = 0;
+            Cl = 0;
+            Dh = 0;
+            Dl = 0;
+            Eh = 0;
+            El = 0;
+            Fh = 0;
+            Fl = 0;
+            Gh = 0;
+            Gl = 0;
+            Hh = 0;
+            Hl = 0;
+            constructor(t, n) {
+              (super(128, t, 16, !1),
+                (this.Ah = n[0] | 0),
+                (this.Al = n[1] | 0),
+                (this.Bh = n[2] | 0),
+                (this.Bl = n[3] | 0),
+                (this.Ch = n[4] | 0),
+                (this.Cl = n[5] | 0),
+                (this.Dh = n[6] | 0),
+                (this.Dl = n[7] | 0),
+                (this.Eh = n[8] | 0),
+                (this.El = n[9] | 0),
+                (this.Fh = n[10] | 0),
+                (this.Fl = n[11] | 0),
+                (this.Gh = n[12] | 0),
+                (this.Gl = n[13] | 0),
+                (this.Hh = n[14] | 0),
+                (this.Hl = n[15] | 0));
+            }
+            get() {
+              let {
+                Ah: t,
+                Al: n,
+                Bh: r,
+                Bl: o,
+                Ch: a,
+                Cl: s,
+                Dh: i,
+                Dl: u,
+                Eh: l,
+                El: g,
+                Fh: d,
+                Fl: p,
+                Gh: m,
+                Gl: A,
+                Hh: v,
+                Hl: h,
+              } = this;
+              return [t, n, r, o, a, s, i, u, l, g, d, p, m, A, v, h];
+            }
+            set(t, n, r, o, a, s, i, u, l, g, d, p, m, A, v, h) {
+              ((this.Ah = t | 0),
+                (this.Al = n | 0),
+                (this.Bh = r | 0),
+                (this.Bl = o | 0),
+                (this.Ch = a | 0),
+                (this.Cl = s | 0),
+                (this.Dh = i | 0),
+                (this.Dl = u | 0),
+                (this.Eh = l | 0),
+                (this.El = g | 0),
+                (this.Fh = d | 0),
+                (this.Fl = p | 0),
+                (this.Gh = m | 0),
+                (this.Gl = A | 0),
+                (this.Hh = v | 0),
+                (this.Hl = h | 0));
+            }
+            _cloneInto(t) {
+              return (
+                (t ||= new this.constructor()).set(...this.get()),
+                this._cloneIntoMeta(t)
+              );
+            }
+            process(t, n) {
+              for (let w = 0; w < 16; w++, n += 4)
+                ((q[w] = t.getUint32(n)), (W[w] = t.getUint32((n += 4))));
+              for (let w = 16; w < 80; w++) {
+                let I = q[w - 15] | 0,
+                  D = W[w - 15] | 0,
+                  L = Z(I, D, 1) ^ Z(I, D, 8) ^ Qe(I, D, 7),
+                  f = Q(I, D, 1) ^ Q(I, D, 8) ^ et(I, D, 7),
+                  y = q[w - 2] | 0,
+                  E = W[w - 2] | 0,
+                  k = Z(y, E, 19) ^ ce(y, E, 61) ^ Qe(y, E, 6),
+                  F = Q(y, E, 19) ^ ue(y, E, 61) ^ et(y, E, 6),
+                  O = nn(f, F, W[w - 7], W[w - 16]),
+                  P = rn(O, L, k, q[w - 7], q[w - 16]);
+                ((q[w] = P | 0), (W[w] = O | 0));
+              }
+              let {
+                Ah: r,
+                Al: o,
+                Bh: a,
+                Bl: s,
+                Ch: i,
+                Cl: u,
+                Dh: l,
+                Dl: g,
+                Eh: d,
+                El: p,
+                Fh: m,
+                Fl: A,
+                Gh: v,
+                Gl: h,
+                Hh: x,
+                Hl: S,
+              } = this;
+              for (let w = 0; w < 80; w++) {
+                let I = Z(d, p, 14) ^ Z(d, p, 18) ^ ce(d, p, 41),
+                  D = Q(d, p, 14) ^ Q(d, p, 18) ^ ue(d, p, 41),
+                  L = (d & m) ^ (~d & v),
+                  f = (p & A) ^ (~p & h),
+                  y = on(S, D, f, Jr[w], W[w]),
+                  E = sn(y, x, I, L, Yr[w], q[w]),
+                  k = y | 0,
+                  F = Z(r, o, 28) ^ ce(r, o, 34) ^ ce(r, o, 39),
+                  O = Q(r, o, 28) ^ ue(r, o, 34) ^ ue(r, o, 39),
+                  P = (r & a) ^ (r & i) ^ (a & i),
+                  te = (o & s) ^ (o & u) ^ (s & u);
+                ((x = v | 0),
+                  (S = h | 0),
+                  (v = m | 0),
+                  (h = A | 0),
+                  (m = d | 0),
+                  (A = p | 0),
+                  ({ h: d, l: p } = H(l | 0, g | 0, E | 0, k | 0)),
+                  (l = i | 0),
+                  (g = u | 0),
+                  (i = a | 0),
+                  (u = s | 0),
+                  (a = r | 0),
+                  (s = o | 0));
+                let R = en(k, O, te);
+                ((r = tn(R, E, F, P)), (o = R | 0));
+              }
+              (({ h: r, l: o } = H(this.Ah | 0, this.Al | 0, r | 0, o | 0)),
+                ({ h: a, l: s } = H(this.Bh | 0, this.Bl | 0, a | 0, s | 0)),
+                ({ h: i, l: u } = H(this.Ch | 0, this.Cl | 0, i | 0, u | 0)),
+                ({ h: l, l: g } = H(this.Dh | 0, this.Dl | 0, l | 0, g | 0)),
+                ({ h: d, l: p } = H(this.Eh | 0, this.El | 0, d | 0, p | 0)),
+                ({ h: m, l: A } = H(this.Fh | 0, this.Fl | 0, m | 0, A | 0)),
+                ({ h: v, l: h } = H(this.Gh | 0, this.Gl | 0, v | 0, h | 0)),
+                ({ h: x, l: S } = H(this.Hh | 0, this.Hl | 0, x | 0, S | 0)),
+                this.set(r, o, a, s, i, u, l, g, d, p, m, A, v, h, x, S));
+            }
+            roundClean() {
+              ot(q, W);
+            }
+            destroy() {
+              ((this.destroyed = !0),
+                ot(this.buffer),
+                this.set(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0));
+            }
+          },
+          at = class extends st {
+            constructor() {
+              super(64, fn);
+            }
+          };
+        var gn = un(() => new at(), dn(3));
+        Ze.sha512 = gn;
+        var lt = "atendeai";
+        var zr = 3;
+        var mn = "0000000000000000";
+        var Zr = "2099-12-31",
+          Qr = new TextEncoder();
+        function it(e) {
+          let t = e.replace(/-/g, "+").replace(/_/g, "/"),
+            n = atob(t + "=".repeat((4 - (t.length % 4)) % 4));
+          return Uint8Array.from(n, (r) => r.charCodeAt(0));
+        }
+        function Ie(e, t) {
+          let [n, r, o] = e.split("-").map(Number);
+          return new Date(Date.UTC(n, r - 1, o + t)).toISOString().slice(0, 10);
+        }
+        function hn(e, t) {
+          let n = (r) => {
+            let [o, a, s] = r.split("-").map(Number);
+            return Date.UTC(o, a - 1, s);
+          };
+          return Math.round((n(t) - n(e)) / 864e5);
+        }
+        async function ct(e, t) {
+          return eo(e, { ...t, hw: t.managerHw ?? [] });
+        }
+        async function eo(e, t) {
+          let {
+              publicKey: n,
+              product: r,
+              hw: o,
+              now: a = new Date(),
+              lastSeen: s = null,
+            } = t,
+            i = (A, v) => ({ ok: !1, reason: A, message: v }),
+            u = String(e || "")
+              .trim()
+              .split(".");
+          if (u.length !== 3 || u[0] !== "LIC1")
+            return i("formato", "Código de licença inválido.");
+          let l;
+          try {
+            if (!(await Jt(it(u[2]), Qr.encode(u[0] + "." + u[1]), it(n))))
+              return i("assinatura", "Licença inválida.");
+            l = JSON.parse(new TextDecoder().decode(it(u[1])));
+          } catch {
+            return i("formato", "Código de licença inválido.");
+          }
+          if (l.product !== r)
+            return i("produto", "Esta licença é de outro programa.");
+          let g = l.hw || [],
+            d = g.filter((A) => A !== mn).length,
+            p = g.filter((A, v) => A !== mn && A === o[v]).length;
+          if (d === 0 || p < Math.min(zr, d))
+            return i("pc", "Esta licença foi emitida para outro computador.");
+          let m = X(a);
+          return s && m < s
+            ? i(
+                "relogio",
+                "A data do computador está errada. Ajuste o relógio.",
+              )
+            : m > l.expires
+              ? i("vencida", "Licença vencida em " + l.expires + ".")
+              : {
+                  ok: !0,
+                  info: {
+                    name: l.name,
+                    doc: l.doc,
+                    product: l.product,
+                    issued: l.issued,
+                    expires: l.expires,
+                    lifetime: l.expires === Zr,
+                    daysLeft: hn(m, l.expires),
+                  },
+                  lastSeen: s && s > m ? s : m,
+                };
+        }
+        var ut = "qKjJwe7UpV5JPEay0w-3cEP3Jlb_a_5DKlK2UqlfVfE";
+        var to = 10;
+        function yn(e) {
+          return Ie(e, to - 1);
+        }
+        var no = /^\d{4}-\d{2}-\d{2}$/;
+        async function bn(e, t, n, r, o = ut) {
+          if (e) {
+            let s = await ct(e, {
+              publicKey: o,
+              product: lt,
+              managerHw: t?.managerHw ?? null,
+              now: r,
+            });
+            return s.ok
+              ? { status: "paga", expires: s.info.expires }
+              : {
+                  status: s.reason === "vencida" ? "vencida" : "sem",
+                  expires: null,
+                };
+          }
+          if (!n || !no.test(n) || Number.isNaN(Date.parse(n)))
+            return { status: "sem", expires: null };
+          let a = yn(n);
+          return { status: X(r) > a ? "vencida" : "teste", expires: a };
+        }
+        var ro = "O Painel do Diretor só lê a pasta.",
+          dt = async () => {
+            throw new Error(ro);
+          };
+        function pt(e) {
+          return {
+            readText: (t) => e.readText(t),
+            readBlob: (t) => e.readBlob(t),
+            list: (t) => e.list(t),
+            writeText: dt,
+            writeBlob: dt,
+            remove: dt,
+          };
+        }
+        var oo = /^([A-Za-z0-9]{2,6}) - (.+)$/;
+        function ft(e) {
+          try {
+            return JSON.parse(e);
+          } catch {
+            return;
+          }
+        }
+        var so = (e) => {
+            let t = e;
+            return (
+              !!t &&
+              typeof t == "object" &&
+              t.format === 1 &&
+              !!t.days &&
+              typeof t.days == "object"
+            );
+          },
+          fe = (e) => !!e && typeof e == "object" && !Array.isArray(e),
+          Fe = (e) => (Array.isArray(e) ? e.filter(fe) : []),
+          de = (e) =>
+            fe(e)
+              ? Object.fromEntries(Object.entries(e).filter(([, t]) => fe(t)))
+              : {},
+          ae = (e, t) => (typeof e == "string" ? e : t);
+        function ao(e) {
+          let t = Object.fromEntries(
+              Object.entries(de(e.leads)).map(([o, a]) => [
+                o,
+                {
+                  ...a,
+                  id: ae(a.id, o),
+                  stage: ae(a.stage, ""),
+                  ownerId: ae(a.ownerId, null),
+                  tags: Array.isArray(a.tags) ? a.tags : [],
+                  history: Fe(a.history).filter(
+                    (s) => typeof s.type == "string" && typeof s.at == "string",
+                  ),
+                  value:
+                    typeof a.value == "number" && Number.isFinite(a.value)
+                      ? a.value
+                      : null,
+                  origin: ae(a.origin, null),
+                  createdAt: ae(a.createdAt, void 0),
+                },
+              ]),
+            ),
+            n = (o) =>
+              typeof o.state == "string" &&
+              typeof o.dueAt == "string" &&
+              typeof o.leadId == "string",
+            r = (o) =>
+              typeof o.openedAt == "string" && typeof o.leadId == "string";
+          return Ue({
+            ...e,
+            leads: t,
+            sellers: Fe(e.sellers)
+              .filter((o) => typeof o.id == "string")
+              .map((o) => ({ ...o, name: ae(o.name, "") })),
+            tasks: Object.fromEntries(
+              Object.entries(de(e.tasks)).filter(([, o]) => n(o)),
+            ),
+            waits: Object.fromEntries(
+              Object.entries(de(e.waits)).filter(([, o]) => r(o)),
+            ),
+            waitLog: Fe(e.waitLog).filter(r),
+            pcs: de(e.pcs),
+            ...(e.origins !== void 0
+              ? {
+                  origins: Fe(e.origins).filter(
+                    (o) => typeof o.id == "string" && typeof o.name == "string",
+                  ),
+                }
+              : {}),
+            ...(e.access !== void 0
+              ? {
+                  access: fe(e.access)
+                    ? { managerHash: "", sellers: de(e.access.sellers) }
+                    : void 0,
+                }
+              : {}),
+          });
+        }
+        function io(e) {
+          let t = Object.fromEntries(
+              Object.entries(e.leads ?? {}).map(([r, o]) => [
+                r,
+                { ...o, name: "", phone: "" },
+              ]),
+            ),
+            n = e.access && {
+              managerHash: "",
+              sellers: Object.fromEntries(
+                Object.entries(e.access.sellers ?? {}).map(([r, o]) => [
+                  r,
+                  { hash: "", active: o?.active !== !1 },
+                ]),
+              ),
+            };
+          return {
+            ...e,
+            leads: t,
+            managerHw: null,
+            ...(n ? { access: n } : {}),
+          };
+        }
+        async function lo(e, t, n, r) {
+          let o = Bt(e, t),
+            a = oo.exec(t),
+            s = {
+              dirName: t,
+              prefix: a ? a[1].toUpperCase() : t,
+              name: a ? a[2] : t,
+              whatsapp: null,
+              state: null,
+              history: null,
+              license: "sem",
+              licenseExpires: null,
+              error: null,
+            };
+          try {
+            let i = await o.readText(G.root);
+            if (i === null) return null;
+            let u = ft(i);
+            if (!u || typeof u != "object")
+              return { ...s, error: "Arquivo atendeai.json ilegível." };
+            let l = await qe(o);
+            if (!l) return null;
+            let g = {
+                ...s,
+                prefix: l.prefix,
+                name: l.name,
+                whatsapp: l.whatsapp,
+              },
+              d = null,
+              p = await o.readText(G.estado);
+            if (p === null)
+              g.error =
+                "Setor sem gerente/estado.json (o gerente ainda não abriu o AtendeAI nesta pasta).";
+            else {
+              let S = ft(p);
+              fe(S)
+                ? (d = ao(S))
+                : (g.error = "Arquivo gerente/estado.json ilegível.");
+            }
+            let m = await o.readText(G.historico),
+              A = m === null ? null : ft(m);
+            g.history = so(A) ? A : null;
+            let v = await o.readText(G.licencaGerente),
+              h = await Gt(o),
+              x =
+                v !== null && !h
+                  ? { status: "vencida", expires: null }
+                  : await bn(h, d, await _t(o), n, r);
+            return (
+              (g.license = x.status),
+              (g.licenseExpires = x.expires),
+              (g.state = d && io(d)),
+              g
+            );
+          } catch {
+            return { ...s, error: "Não consegui ler a pasta deste setor." };
+          }
+        }
+        async function wn(e, t = {}) {
+          let n = pt(e),
+            r = t.now ?? new Date(),
+            o = await n.list(""),
+            a = null;
+          try {
+            a = await Ht(n);
+          } catch {
+            a = null;
+          }
+          let s = [];
+          for (let i of o) {
+            if (i === We || i.includes("/") || i.endsWith(".json")) continue;
+            let u = await lo(n, i, r, t.publicKey);
+            u && s.push(u);
+          }
+          return (
+            s.sort(
+              (i, u) =>
+                i.prefix.localeCompare(u.prefix) ||
+                i.dirName.localeCompare(u.dirName),
+            ),
+            { empresa: a, setores: s }
+          );
+        }
+        var gt = (e, t) => !e.lateAt && (e.responseMs ?? 0) <= t * 6e4;
+        function co(e, t) {
+          if (e === "tudo") return -1 / 0;
+          let n = e === "hoje" ? 0 : e === "7d" ? 6 : 29;
+          return new Date(
+            t.getFullYear(),
+            t.getMonth(),
+            t.getDate() - n,
+          ).getTime();
+        }
+        function Sn(e, t, n) {
+          let r = t.map((i) => i.responseMs ?? 0).sort((i, u) => i - u),
+            o = r.length,
+            a = t.filter((i) => gt(i, n)).length,
+            s = o >> 1;
+          return {
+            esperas: e.length + o,
+            respondidas: o,
+            mediaMs: o ? r.reduce((i, u) => i + u, 0) / o : null,
+            medianaMs: o ? (o % 2 ? r[s] : (r[s - 1] + r[s]) / 2) : null,
+            noPrazoPct: o ? Math.round((a / o) * 1e3) / 10 : null,
+            piorMs: o ? r[o - 1] : null,
+            abertasAgora: e.length,
+            atrasadasAgora: e.filter((i) => i.lateAt).length,
+          };
+        }
+        function xn(e, t, n) {
+          let r = e.sla?.metaMin ?? 15,
+            o = co(t, n),
+            a = (l) => Date.parse(l.openedAt) >= o,
+            s = Object.values(e.waits ?? {}).filter(a),
+            i = (e.waitLog ?? [])
+              .filter((l) => l.closedAt && l.responseMs !== null)
+              .filter(a);
+          return {
+            rows: e.sellers.map((l) => ({
+              sellerId: l.id,
+              name: l.name,
+              ...Sn(
+                s.filter((g) => g.ownerId === l.id),
+                i.filter((g) => g.ownerId === l.id),
+                r,
+              ),
+            })),
+            totais: Sn(s, i, r),
+          };
+        }
+        var An = "sem";
+        var uo = () => ({
+          aguardando: 0,
+          atendimento: 0,
+          concluidas: 0,
+          esperas: 0,
+          noPrazo: 0,
+          atrasadas: 0,
+        });
+        function Oe(e, t, n) {
+          let r = e.history.filter(
+            (o) =>
+              o.type === "etapa" && o.reason !== "Etapa excluída" && n(o.at),
+          );
+          return r.length > 0 && t(r[r.length - 1].to) && !t(r[0].from);
+        }
+        function vn(e, t, n) {
+          let r = Y(e),
+            o = ne(r),
+            a = (d) => {
+              let p = d ? re(r, d) : null;
+              return p === "ganho" || p === "perdido";
+            },
+            s = new Map(e.sellers.map((d) => [d.id, uo()])),
+            i = {
+              aguardando: 0,
+              atendimento: 0,
+              concluidas: 0,
+              novas: 0,
+              valorPorEtapa: Object.fromEntries(r.map((d) => [d.id, 0])),
+              esperas: 0,
+              noPrazo: 0,
+              atrasadas: 0,
+              pendAbertas: 0,
+              pendAtrasadas: 0,
+              novasPorOrigem: {},
+              porVendedor: {},
+            },
+            u = e.sla?.metaMin ?? 15,
+            l = [...Object.values(e.waits ?? {}), ...(e.waitLog ?? [])];
+          for (let d of l) {
+            let p = Date.parse(d.openedAt);
+            if (!Number.isFinite(p) || U(p) !== t) continue;
+            let m = !!d.closedAt && gt(d, u),
+              A = !!d.lateAt || (!!d.closedAt && !m);
+            for (let v of [i, s.get(d.ownerId)])
+              v && (v.esperas++, m && v.noPrazo++, A && v.atrasadas++);
+          }
+          let g = new Map();
+          for (let d of Object.values(e.leads)) {
+            let p = d.ownerId ? s.get(d.ownerId) : void 0;
+            if (
+              (Object.hasOwn(i.valorPorEtapa, d.stage) &&
+                (i.valorPorEtapa[d.stage] += d.value ?? 0),
+              !a(d.stage))
+            ) {
+              let m =
+                !d.ownerId || d.stage === o ? "aguardando" : "atendimento";
+              (i[m]++, p && p[m]++);
+            }
+            if (
+              (Oe(d, a, (m) => U(Date.parse(m)) === t) &&
+                (i.concluidas++, p && p.concluidas++),
+              d.createdAt && U(Date.parse(d.createdAt)) === t)
+            ) {
+              i.novas++;
+              let m = d.origin ?? An;
+              g.set(m, (g.get(m) ?? 0) + 1);
+            }
+          }
+          i.novasPorOrigem = Object.fromEntries(
+            [...g].sort(([d], [p]) => (d < p ? -1 : 1)),
+          );
+          for (let d of Object.values(e.tasks ?? {}))
+            d.state === "aberta" &&
+              (i.pendAbertas++, le(d, n) && i.pendAtrasadas++);
+          return ((i.porVendedor = Object.fromEntries(s)), i);
+        }
+        var Me = { periodo: 7, setor: "", vendedor: "", origem: "", off: !1 },
+          In = [
+            [1, "Hoje"],
+            [7, "Últimos 7 dias"],
+            [30, "Últimos 30 dias"],
+            [90, "Últimos 90 dias"],
+          ],
+          wt = "sem",
+          Le = "Sem origem",
+          fo = "Origem excluída",
+          po = "Nenhum setor com licença ativa nesta pasta.",
+          go = 4,
+          yt = [
+            ["aguardando", "Aguardando atendimento"],
+            ["atendimento", "Em atendimento"],
+            ["concluidas", "Concluídas no dia"],
+            ["total", "Total de conversas"],
+          ],
+          Fn = (e) =>
+            !e.error &&
+            !!e.state &&
+            (e.license === "paga" || e.license === "teste"),
+          Re = (e) => e.trim().toLowerCase();
+        function kn(e, t) {
+          return t ? (e.origins?.find((n) => n.id === t)?.name ?? fo) : Le;
+        }
+        function St(e) {
+          return (t) => {
+            let n = t ? re(e, t) : null;
+            return n === "ganho" || n === "perdido";
+          };
+        }
+        function mo(e, t) {
+          let n = t.access?.sellers ?? {};
+          return t.sellers.map((r) => ({
+            key: `${e.prefix}:${r.id}`,
+            id: r.id,
+            name: r.name,
+            active: n[r.id]?.active !== !1,
+            absent: !!r.absent,
+            setor: e.prefix,
+          }));
+        }
+        function ho(e, t, n) {
+          let r = { ...e };
+          (In.some(([a]) => a === r.periodo) || (r.periodo = Me.periodo),
+            r.setor &&
+              !t.some((a) => a.s.prefix === r.setor) &&
+              (r.setor = ""));
+          let o = t
+            .filter((a) => !r.setor || a.s.prefix === r.setor)
+            .flatMap((a) => a.sellers)
+            .filter((a) => r.off || a.active);
+          return (
+            r.vendedor &&
+              !o.some((a) => a.key === r.vendedor) &&
+              (r.vendedor = ""),
+            r.origem &&
+              r.origem !== wt &&
+              !n.some((a) => Re(a) === Re(r.origem)) &&
+              (r.origem = ""),
+            r
+          );
+        }
+        function On(e, t, n) {
+          let r = U(n.getTime()),
+            o = e.setores.filter(Fn).map((f, y) => {
+              let E = f.state;
+              return {
+                s: f,
+                state: E,
+                idx: y,
+                funnel: Y(E),
+                sellers: mo(f, E),
+              };
+            }),
+            a = [
+              ...new Set(
+                o.flatMap((f) => (f.state.origins ?? []).map((y) => y.name)),
+              ),
+            ].sort((f, y) => f.localeCompare(y, "pt-BR")),
+            s = ho(
+              t,
+              o.map((f) => ({
+                ...f,
+                leads: [],
+                waits: [],
+                waitLog: [],
+                tasks: [],
+                sellerId: null,
+              })),
+              a,
+            ),
+            i = Array.from({ length: s.periodo }, (f, y) =>
+              Ie(r, y - s.periodo + 1),
+            ),
+            u = i[0],
+            l = (f) => {
+              let y = f ? Date.parse(f) : NaN;
+              return Number.isFinite(y) && U(y) >= u;
+            },
+            g = o.map((f) => {
+              let [y, E] = s.vendedor ? s.vendedor.split(/:(.*)/s) : ["", ""],
+                k = s.vendedor ? (y === f.s.prefix ? E : "\0") : null,
+                F = Object.values(f.state.leads).filter(
+                  (R) =>
+                    (k === null || R.ownerId === k) &&
+                    (!s.origem ||
+                      (s.origem === wt
+                        ? !R.origin
+                        : Re(kn(f.state, R.origin)) === Re(s.origem))),
+                ),
+                O = new Set(F.map((R) => R.id)),
+                P = (R) => !s.origem || O.has(R),
+                te = (R) => (k === null || R.ownerId === k) && P(R.leadId);
+              return {
+                ...f,
+                leads: F,
+                sellerId: k,
+                waits: Object.values(f.state.waits ?? {}).filter(te),
+                waitLog: (f.state.waitLog ?? []).filter(te),
+                tasks: Object.values(f.state.tasks ?? {}).filter(
+                  (R) => (k === null || R.assignee === k) && P(R.leadId),
+                ),
+              };
+            }),
+            d = g.filter((f) => !s.setor || f.s.prefix === s.setor),
+            p = {
+              setores: d.length,
+              vendedoresAtivos: 0,
+              vendedoresDesativados: 0,
+              conversasAtivas: 0,
+              novas: 0,
+              aguardando: 0,
+              concluidas: 0,
+              pendAtrasadas: 0,
+              valorAberto: 0,
+            };
+          for (let f of d) {
+            let y = St(f.funnel),
+              E = ne(f.funnel);
+            for (let k of f.sellers)
+              (f.sellerId !== null && k.id !== f.sellerId) ||
+                (k.active ? p.vendedoresAtivos++ : p.vendedoresDesativados++);
+            for (let k of f.leads) {
+              if ((l(k.createdAt) && p.novas++, y(k.stage))) {
+                Oe(k, y, l) && p.concluidas++;
+                continue;
+              }
+              (p.conversasAtivas++,
+                (p.valorAberto += k.value ?? 0),
+                (!k.ownerId || k.stage === E) && p.aguardando++);
+            }
+            p.pendAtrasadas += f.tasks.filter((k) => le(k, n)).length;
+          }
+          let m = (f, y) =>
+              y === "total"
+                ? f.aguardando + f.atendimento + f.concluidas
+                : f[y],
+            A = Object.fromEntries(yt.map(([f]) => [f, []]));
+          for (let f of d) {
+            let y = vn(
+              {
+                ...f.state,
+                leads: Object.fromEntries(f.leads.map((E) => [E.id, E])),
+              },
+              r,
+              n,
+            );
+            for (let [E] of yt)
+              A[E].push({
+                setor: f,
+                values: i.map((k) => {
+                  if (k === r) return m(y, E);
+                  let F = f.s.history?.days[k];
+                  if (!F || s.origem) return null;
+                  if (f.sellerId !== null) {
+                    let O = F.porVendedor?.[f.sellerId];
+                    return O ? m(O, E) : 0;
+                  }
+                  return m(F, E);
+                }),
+              });
+          }
+          let v = [];
+          for (let f of d)
+            for (let y of f.funnel) v.includes(y.name) || v.push(y.name);
+          let h = v.map((f) => ({
+              name: f,
+              porSetor: d.map((y) => {
+                let E = new Set(
+                    y.funnel.filter((F) => F.name === f).map((F) => F.id),
+                  ),
+                  k = y.leads.filter((F) => E.has(F.stage));
+                return {
+                  count: k.length,
+                  value: k.reduce((F, O) => F + (O.value ?? 0), 0),
+                };
+              }),
+            })),
+            x = d.map((f) => {
+              let y = new Map();
+              for (let E of f.leads)
+                if (l(E.createdAt)) {
+                  let k = kn(f.state, E.origin);
+                  y.set(k, (y.get(k) ?? 0) + 1);
+                }
+              return y;
+            }),
+            S = (f) => x.reduce((y, E) => y + (E.get(f) ?? 0), 0),
+            w = [...new Set(x.flatMap((f) => [...f.keys()]))]
+              .sort(
+                (f, y) =>
+                  +(f === Le) - +(y === Le) ||
+                  S(y) - S(f) ||
+                  f.localeCompare(y, "pt-BR"),
+              )
+              .map((f) => ({
+                name: f,
+                porSetor: x.map((y) => y.get(f) ?? 0),
+                total: S(f),
+              })),
+            I = d.map((f) => {
+              let y = (O) => l(O.openedAt),
+                E = {
+                  ...f.state,
+                  waits: Object.fromEntries(
+                    f.waits.filter(y).map((O) => [O.leadId, O]),
+                  ),
+                  waitLog: f.waitLog.filter(y),
+                },
+                k = xn(E, "tudo", n),
+                F = k.rows.flatMap((O) => {
+                  let P = f.sellers.find((te) => te.id === O.sellerId);
+                  return !P ||
+                    (f.sellerId !== null && P.id !== f.sellerId) ||
+                    (!s.off && !P.active)
+                    ? []
+                    : [{ name: P.name, active: P.active, st: O }];
+                });
+              return { setor: f, rows: F, total: k.totais };
+            }),
+            D = d.map((f) => ({
+              setor: f,
+              abertas: f.tasks.filter((y) => y.state === "aberta").length,
+              atrasadas: f.tasks.filter((y) => le(y, n)).length,
+              aguardandoAprovacao: f.tasks.filter(
+                (y) => y.state === "resolvida",
+              ).length,
+            })),
+            L = g
+              .filter((f) => !s.setor || f.s.prefix === s.setor)
+              .flatMap((f) => f.sellers)
+              .filter((f) => s.off || f.active);
+          return {
+            filters: s,
+            ativos: g,
+            vis: d,
+            days: i,
+            totais: p,
+            series: A,
+            etapas: h,
+            origens: w,
+            sla: I,
+            pendencias: D,
+            vendedores: L,
+            origemOptions: a,
+          };
+        }
+        function c(e, t = {}, ...n) {
+          let o = e.startsWith("svg:")
+            ? document.createElementNS("http://www.w3.org/2000/svg", e.slice(4))
+            : document.createElement(e);
+          for (let [s, i] of Object.entries(t))
+            i == null ||
+              i === !1 ||
+              (typeof i == "function"
+                ? o.addEventListener(s.slice(2), i)
+                : o.setAttribute(s, String(i)));
+          let a = (s) => {
+            s == null ||
+              s === !1 ||
+              (Array.isArray(s) ? s.forEach(a) : o.append(s));
+          };
+          return (n.forEach(a), o);
+        }
+        var Ce = ["", "6 4", "2 3", "10 4 2 4"],
+          En = ["circle", "square", "diamond", "triangle"];
+        function yo(e) {
+          let t = String(e ?? "")
+            .replace(/\D/g, "")
+            .replace(/^55(?=\d{10,11}$)/, "");
+          return t.length === 11
+            ? `(${t.slice(0, 2)}) ${t.slice(2, 7)}-${t.slice(7)}`
+            : t.length === 10
+              ? `(${t.slice(0, 2)}) ${t.slice(2, 6)}-${t.slice(6)}`
+              : t || "—";
+        }
+        var bt = (e) =>
+            /^\d{4}-\d{2}-\d{2}$/.test(e)
+              ? `${e.slice(8, 10)}/${e.slice(5, 7)}/${e.slice(0, 4)}`
+              : "—",
+          Dn = (e) => {
+            let t = e ? Date.parse(e) : NaN;
+            return Number.isFinite(t)
+              ? new Date(t).toLocaleString("pt-BR", {
+                  dateStyle: "short",
+                  timeStyle: "short",
+                  timeZone: "America/Sao_Paulo",
+                })
+              : "sem dados ainda";
+          },
+          mt = (e) =>
+            e === null ? "—" : `${(e / 6e4).toFixed(1).replace(".", ",")} min`,
+          bo = (e) => (e === null ? "—" : `${e.toFixed(1).replace(".", ",")}%`),
+          wo = "2099-12-31",
+          Ln = (e) =>
+            e.license === "teste"
+              ? `Em teste até ${bt(e.licenseExpires ?? "")}`
+              : e.licenseExpires === wo
+                ? "Paga · vitalícia"
+                : `Paga até ${bt(e.licenseExpires ?? "")}`,
+          Rn = (e) =>
+            e.license === "teste"
+              ? c("span", { class: "badge" }, "Em teste")
+              : null;
+        function Cn(e, t, n, r, o) {
+          let a = En[e % En.length],
+            s = 4.5,
+            i = { fill: r, stroke: o, "stroke-width": 2 };
+          return a === "square"
+            ? c("svg:rect", {
+                x: t - s,
+                y: n - s,
+                width: s * 2,
+                height: s * 2,
+                ...i,
+              })
+            : a === "diamond"
+              ? c("svg:polygon", {
+                  points: `${t},${n - s - 1} ${t + s + 1},${n} ${t},${n + s + 1} ${t - s - 1},${n}`,
+                  ...i,
+                })
+              : a === "triangle"
+                ? c("svg:polygon", {
+                    points: `${t},${n - s - 1} ${t + s + 1},${n + s} ${t - s - 1},${n + s}`,
+                    ...i,
+                  })
+                : c("svg:circle", { cx: t, cy: n, r: s, ...i });
+        }
+        function So(e, t) {
+          return c(
+            "span",
+            {},
+            c(
+              "svg:svg",
+              {
+                width: 26,
+                height: 12,
+                viewBox: "0 0 26 12",
+                "aria-hidden": "true",
+              },
+              c("svg:line", {
+                x1: 1,
+                y1: 6,
+                x2: 25,
+                y2: 6,
+                stroke: t.color(e),
+                "stroke-width": 2,
+                "stroke-dasharray": Ce[e.idx % Ce.length],
+              }),
+              Cn(e.idx, 13, 6, t.color(e), t.pal.card),
+            ),
+            e.s.name,
+          );
+        }
+        var ht = (e, t) =>
+          c(
+            "div",
+            { class: "legend" },
+            e.map((n) => So(n, t)),
+          );
+        function xo(e, t, n, r) {
+          let g = Math.max(
+              4,
+              ...n.flatMap((S) => S.values.filter((w) => w !== null)),
+            ),
+            d = Math.ceil(g / 4) * 4,
+            p = (S) =>
+              t.length === 1 ? 358 / 2 : 28 + (S * 302) / (t.length - 1),
+            m = (S) => 10 + 136 * (1 - S / d),
+            A = c("svg:svg", {
+              viewBox: "0 0 340 170",
+              role: "img",
+              "aria-label": e,
+            });
+          for (let S = 0; S <= 4; S++) {
+            let w = (d / 4) * S;
+            A.append(
+              c("svg:line", {
+                class: "gridl",
+                x1: 28,
+                x2: 330,
+                y1: m(w),
+                y2: m(w),
+              }),
+              c(
+                "svg:text",
+                { class: "axis", x: 22, y: m(w) + 3, "text-anchor": "end" },
+                String(w),
+              ),
+            );
+          }
+          let v = Math.max(1, Math.ceil(t.length / 5));
+          t.forEach((S, w) => {
+            (w % v === 0 || w === t.length - 1) &&
+              A.append(
+                c(
+                  "svg:text",
+                  { class: "axis", x: p(w), y: 164, "text-anchor": "middle" },
+                  `${S.slice(8, 10)}/${S.slice(5, 7)}`,
+                ),
+              );
+          });
+          for (let { setor: S, values: w } of n) {
+            let I = "",
+              D = !1;
+            (w.forEach((f, y) => {
+              if (f === null) {
+                D = !1;
+                return;
+              }
+              ((I += (D ? "L" : "M") + p(y).toFixed(1) + "," + m(f).toFixed(1)),
+                (D = !0));
+            }),
+              I &&
+                A.append(
+                  c("svg:path", {
+                    d: I,
+                    fill: "none",
+                    stroke: r.color(S),
+                    "stroke-width": 2,
+                    "stroke-linejoin": "round",
+                    "stroke-linecap": "round",
+                    "stroke-dasharray": Ce[S.idx % Ce.length],
+                  }),
+                ));
+            let L = w
+              .map((f, y) => (f === null ? -1 : y))
+              .filter((f) => f >= 0)
+              .pop();
+            L !== void 0 &&
+              A.append(Cn(S.idx, p(L), m(w[L]), r.color(S), r.pal.card));
+          }
+          let h = c("svg:line", {
+            class: "xh",
+            y1: 10,
+            y2: 146,
+            visibility: "hidden",
+          });
+          A.append(h);
+          let x = c("svg:rect", {
+            x: 28,
+            y: 10,
+            width: 302,
+            height: 136,
+            fill: "transparent",
+          });
+          return (
+            x.addEventListener("mousemove", (S) => {
+              let w = S,
+                I = A.getBoundingClientRect(),
+                D = I.width ? ((w.clientX - I.left) / I.width) * 340 : 28,
+                L =
+                  t.length === 1
+                    ? 0
+                    : Math.max(
+                        0,
+                        Math.min(
+                          t.length - 1,
+                          Math.round(((D - 28) / 302) * (t.length - 1)),
+                        ),
+                      );
+              (h.setAttribute("x1", String(p(L))),
+                h.setAttribute("x2", String(p(L))),
+                h.setAttribute("visibility", "visible"),
+                r.tip.replaceChildren(
+                  c("b", {}, bt(t[L])),
+                  ...n.map(({ setor: f, values: y }) =>
+                    c(
+                      "div",
+                      {},
+                      c(
+                        "span",
+                        {},
+                        c("i", { style: `background:${r.color(f)}` }),
+                        f.s.name,
+                      ),
+                      c(
+                        "strong",
+                        {},
+                        y[L] === null ? "sem dado" : String(y[L]),
+                      ),
+                    ),
+                  ),
+                ),
+                (r.tip.hidden = !1),
+                (r.tip.style.left =
+                  Math.min(window.innerWidth - 200, w.clientX + 14) + "px"),
+                (r.tip.style.top = w.clientY + 14 + "px"));
+            }),
+            x.addEventListener("mouseleave", () => {
+              (h.setAttribute("visibility", "hidden"), (r.tip.hidden = !0));
+            }),
+            A.append(x),
+            c("div", { class: "chart" }, c("h3", {}, e), A)
+          );
+        }
+        function Tn(e, t, n, r, o, a) {
+          let s = Math.max(1, ...e.flatMap((i) => r.map((u, l) => t(i, l))));
+          return c(
+            "div",
+            { class: "stages" },
+            e.map((i) =>
+              c(
+                "div",
+                { class: "stage-row" },
+                c(
+                  "div",
+                  { class: "name" },
+                  i,
+                  a ? c("div", { class: "note" }, a(i)) : null,
+                ),
+                c(
+                  "div",
+                  { class: "bars" },
+                  r.map((u, l) =>
+                    c(
+                      "div",
+                      { class: "bar", title: `${u.s.name}: ${n(i, l)}` },
+                      c("i", {
+                        style: `width:${Math.max(0.4, (t(i, l) / s) * 70)}%;background:${o.color(u)}`,
+                      }),
+                      c("strong", {}, n(i, l)),
+                      r.length > 1 ? c("span", {}, u.s.prefix) : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
+        function V(e, t, ...n) {
+          let r = c(
+            "details",
+            { class: "blk", "data-blk": e },
+            c("summary", {}, t),
+            ...n,
+          );
+          return ((r.open = !0), r);
+        }
+        function Pe(e, t, n) {
+          return c(
+            "table",
+            { class: "t" },
+            c(
+              "thead",
+              {},
+              c(
+                "tr",
+                {},
+                e.map((r, o) => c("th", { class: t(o) ? "n" : null }, r)),
+              ),
+            ),
+            c("tbody", {}, n),
+          );
+        }
+        var C = (e, t = !0) => c("td", { class: t ? "n" : null }, String(e));
+        function De(e, t, n) {
+          let r = JSON.stringify(t);
+          (e.dataset.sig !== r &&
+            (e.replaceChildren(...t.map(([o, a]) => new Option(a, o))),
+            (e.dataset.sig = r)),
+            e.value !== n && (e.value = n));
+        }
+        function Ao(e, t, n) {
+          let r = e.querySelector(":scope > .filters");
+          if (!r) {
+            let i = c("div", { class: "filters" }),
+              u = (d) => {
+                i._f && i._on && i._on({ ...i._f, ...d });
+              },
+              l = (d, p) => {
+                let m = c("select", { name: d, "aria-label": p });
+                return (
+                  m.addEventListener("change", () =>
+                    u({ [d]: d === "periodo" ? Number(m.value) : m.value }),
+                  ),
+                  c("label", {}, p, m)
+                );
+              },
+              g = c("button", { class: "toggle", type: "button", name: "off" });
+            (g.addEventListener("click", () => u({ off: !i._f?.off })),
+              i.append(
+                l("periodo", "Período"),
+                l("setor", "Setor"),
+                l("vendedor", "Vendedor"),
+                l("origem", "Origem"),
+                g,
+              ),
+              (r = i));
+          }
+          let o = t.filters;
+          ((r._f = o), (r._on = n));
+          let a = (i) => r.querySelector(`select[name="${i}"]`);
+          (De(
+            a("periodo"),
+            In.map(([i, u]) => [String(i), u]),
+            String(o.periodo),
+          ),
+            De(
+              a("setor"),
+              [
+                ["", "Todos os setores"],
+                ...t.ativos.map((i) => [
+                  i.s.prefix,
+                  `${i.s.prefix} · ${i.s.name}`,
+                ]),
+              ],
+              o.setor,
+            ),
+            De(
+              a("vendedor"),
+              [
+                ["", "Todos os vendedores"],
+                ...t.vendedores.map((i) => [
+                  i.key,
+                  i.name +
+                    (i.active ? "" : " (desativado)") +
+                    (o.setor ? "" : ` · ${i.setor}`),
+                ]),
+              ],
+              o.vendedor,
+            ),
+            De(
+              a("origem"),
+              [
+                ["", "Todas as origens"],
+                ...t.origemOptions.map((i) => [i, i]),
+                [wt, Le],
+              ],
+              o.origem,
+            ));
+          let s = r.querySelector('button[name="off"]');
+          return (
+            s.setAttribute("aria-pressed", String(o.off)),
+            (s.textContent = o.off
+              ? "Ocultar desativados"
+              : "Mostrar desativados"),
+            r
+          );
+        }
+        function vo(e, t, n) {
+          let r = new Map(t.vis.map((s) => [s.s, s])),
+            a = e.setores
+              .filter((s) => !t.filters.setor || s.prefix === t.filters.setor)
+              .map((s) => {
+                let i = c("td", {}, c("b", {}, s.name)),
+                  u = r.get(s);
+                if (s.error)
+                  return c(
+                    "tr",
+                    { class: "warn", "data-setor": s.prefix },
+                    i,
+                    c("td", {}, s.prefix),
+                    c(
+                      "td",
+                      { colspan: 6 },
+                      c("span", { class: "situ off" }, "Aviso"),
+                      " ",
+                      s.error,
+                    ),
+                  );
+                if (!u)
+                  return c(
+                    "tr",
+                    { class: "warn", "data-setor": s.prefix },
+                    i,
+                    c("td", {}, s.prefix),
+                    c(
+                      "td",
+                      { colspan: 6 },
+                      c("span", { class: "situ off" }, "Licença vencida"),
+                      s.license === "sem"
+                        ? c(
+                            "span",
+                            { class: "note" },
+                            " · sem licença nem teste ativo",
+                          )
+                        : null,
+                    ),
+                  );
+                let l = St(u.funnel),
+                  g = ne(u.funnel),
+                  d = u.leads.filter((m) => !l(m.stage)),
+                  p = u.leads.filter(
+                    (m) =>
+                      l(m.stage) &&
+                      Oe(m, l, (A) => U(Date.parse(A)) >= t.days[0]),
+                  ).length;
+                return (
+                  i.prepend(
+                    c("i", { class: "dot", style: `background:${n.color(u)}` }),
+                  ),
+                  c(
+                    "tr",
+                    { "data-setor": s.prefix },
+                    i,
+                    c("td", {}, s.prefix),
+                    c("td", {}, Ln(s), " ", Rn(s)),
+                    C(u.sellers.filter((m) => m.active).length),
+                    C(d.length),
+                    C(d.filter((m) => !m.ownerId || m.stage === g).length),
+                    C(p),
+                    c("td", {}, Dn(u.state.updatedAt)),
+                  )
+                );
+              });
+          return Pe(
+            [
+              "Setor",
+              "Prefixo",
+              "Licença",
+              "Vendedores ativos",
+              "Conversas ativas",
+              "Aguardando",
+              "Concluídas no período",
+              "Última alteração",
+            ],
+            (s) => s >= 3 && s <= 6,
+            a,
+          );
+        }
+        function ko(e, t) {
+          return e.vis.map((n) => {
+            let r = n.state,
+              o = Object.values(r.pcs ?? {}),
+              a = o
+                .filter((l) => l.role === "gerente")
+                .map(
+                  (l) =>
+                    r.sellers.find((g) => g.id === l.sellerId)?.name ??
+                    "Gerente",
+                ),
+              s = St(n.funnel),
+              i = n.sellers
+                .filter((l) => e.filters.off || l.active)
+                .sort(
+                  (l, g) =>
+                    Number(g.active) - Number(l.active) ||
+                    l.name.localeCompare(g.name, "pt-BR"),
+                ),
+              u = c(
+                "details",
+                { class: "sub", "data-cadastro": n.s.prefix },
+                c(
+                  "summary",
+                  {},
+                  c("i", { class: "dot", style: `background:${t.color(n)}` }),
+                  `${n.s.name} `,
+                  c("span", { class: "note" }, `(${n.s.prefix})`),
+                  Rn(n.s),
+                ),
+                c(
+                  "div",
+                  { class: "kv" },
+                  c(
+                    "span",
+                    {},
+                    "WhatsApp do setor: ",
+                    c("b", {}, n.s.whatsapp ? yo(n.s.whatsapp) : "—"),
+                  ),
+                  c("span", {}, "Gerente: ", c("b", {}, a.join(", ") || "—")),
+                  c("span", {}, "PCs: ", c("b", {}, `${o.length} de ${go}`)),
+                  c("span", {}, "Licença: ", c("b", {}, Ln(n.s))),
+                  c(
+                    "span",
+                    {},
+                    "Última alteração: ",
+                    c("b", {}, Dn(r.updatedAt)),
+                  ),
+                ),
+                i.length
+                  ? Pe(
+                      ["Vendedor", "Situação", "Conversas ativas"],
+                      (l) => l === 2,
+                      i.map((l) =>
+                        c(
+                          "tr",
+                          { class: l.active ? null : "off" },
+                          c("td", {}, c("b", {}, l.name)),
+                          c(
+                            "td",
+                            {},
+                            l.active
+                              ? c(
+                                  "span",
+                                  { class: "situ on" },
+                                  l.absent ? "Ativo · ausente" : "Ativo",
+                                )
+                              : c("span", { class: "situ off" }, "Desativado"),
+                          ),
+                          C(
+                            n.leads.filter(
+                              (g) => g.ownerId === l.id && !s(g.stage),
+                            ).length,
+                          ),
+                        ),
+                      ),
+                    )
+                  : c("p", { class: "note" }, "Nenhum vendedor ativo."),
+              );
+            return ((u.open = e.vis.length === 1), u);
+          });
+        }
+        function Pn(e, t, n, r) {
+          let o = new Map(
+              [...e.querySelectorAll("details[data-blk]")].map((p) => [
+                p.dataset.blk,
+                p.open,
+              ]),
+            ),
+            a = new Map(
+              [...e.querySelectorAll("details[data-cadastro]")].map((p) => [
+                p.dataset.cadastro,
+                p.open,
+              ]),
+            ),
+            s =
+              e.ownerDocument.getElementById("tip") ??
+              c("div", { class: "tip", hidden: !0 }),
+            i = r.palette,
+            u = { pal: i, color: (p) => i.set[p.idx % i.set.length], tip: s };
+          if (!t.setores.length)
+            return (
+              e.replaceChildren(
+                c(
+                  "div",
+                  { class: "empty" },
+                  c("h2", {}, "Nenhum setor nesta pasta"),
+                  c(
+                    "p",
+                    {},
+                    `A pasta “${t.folderName}” não tem setores do AtendeAI. Escolha a pasta da empresa (a que contém as pastas dos setores).`,
+                  ),
+                ),
+              ),
+              null
+            );
+          t = To(t, r.now, u);
+          let l, g;
+          try {
+            ((l = On(t, n, r.now)), (g = l.ativos.length ? Mn(t, l, u) : []));
+          } catch {
+            return (
+              e.replaceChildren(
+                c(
+                  "div",
+                  { class: "empty" },
+                  c("h2", {}, "Não consegui montar o painel"),
+                  c(
+                    "p",
+                    {},
+                    "Algum setor tem dados num formato inesperado. Tente outro filtro ou fale com o suporte.",
+                  ),
+                ),
+              ),
+              null
+            );
+          }
+          if (!l.ativos.length)
+            return (
+              e.replaceChildren(
+                c(
+                  "div",
+                  { class: "empty" },
+                  c("h2", {}, po),
+                  c(
+                    "p",
+                    {},
+                    "Os setores desta pasta estão com a licença vencida ou sem licença. Fale com o gerente de cada setor.",
+                  ),
+                  c(
+                    "ul",
+                    { class: "plain" },
+                    t.setores.map((p) =>
+                      c(
+                        "li",
+                        { "data-setor": p.prefix },
+                        c("b", {}, p.name),
+                        ` (${p.prefix}) — `,
+                        p.error ? p.error : "Licença vencida",
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              l
+            );
+          for (let p of g) {
+            let m = p.dataset.blk;
+            m && o.has(m) && (p.open = o.get(m));
+          }
+          for (let p of g.flatMap((m) => [
+            ...m.querySelectorAll("details[data-cadastro]"),
+          ])) {
+            let m = p.dataset.cadastro;
+            m && a.has(m) && (p.open = a.get(m));
+          }
+          let d = Ao(e, l, r.onFilter);
+          for (let p of [...e.childNodes]) p !== d && p.remove();
+          return (d.parentNode !== e && e.prepend(d), e.append(...g), l);
+        }
+        var Eo =
+          "Dados deste setor num formato inesperado; os números dele ficaram de fora.";
+        function To(e, t, n) {
+          let r = { ...Me, periodo: 90, off: !0 },
+            o = !1,
+            a = e.setores.map((s) => {
+              if (!Fn(s)) return s;
+              try {
+                let i = { ...e, setores: [s] };
+                return (Mn(i, On(i, r, t), n), s);
+              } catch {
+                return ((o = !0), { ...s, state: null, error: Eo });
+              }
+            });
+          return o ? { ...e, setores: a } : e;
+        }
+        function Mn(e, t, n) {
+          let r = n.pal,
+            o = t.totais,
+            a = [
+              [
+                "setores",
+                "Setores",
+                String(o.setores),
+                t.filters.setor
+                  ? "filtrado"
+                  : `de ${e.setores.length} na pasta`,
+                r.p[2],
+              ],
+              [
+                "vendedores",
+                "Vendedores ativos",
+                String(o.vendedoresAtivos),
+                `${o.vendedoresDesativados} desativados`,
+                r.set[0],
+              ],
+              [
+                "conversas",
+                "Conversas ativas",
+                String(o.conversasAtivas),
+                `${o.novas} novas no período`,
+                r.st[1],
+              ],
+              [
+                "aguardando",
+                "Aguardando atendimento",
+                String(o.aguardando),
+                "sem vendedor ou na primeira etapa",
+                r.st[0],
+              ],
+              [
+                "concluidas",
+                "Concluídas",
+                String(o.concluidas),
+                "no período",
+                r.st[2],
+              ],
+              [
+                "pendencias",
+                "Pendências atrasadas",
+                String(o.pendAtrasadas),
+                "abertas e vencidas",
+                r.st[3],
+              ],
+              [
+                "valor",
+                "Valor em aberto",
+                ye(o.valorAberto),
+                "soma das conversas ativas",
+                r.p[2],
+              ],
+            ],
+            s = c(
+              "div",
+              { class: "glass-stage" },
+              c("div", {
+                class: "blob",
+                style: `width:220px;height:220px;left:-40px;top:-60px;background:${r.sh[0]}`,
+              }),
+              c("div", {
+                class: "blob",
+                style: `width:180px;height:180px;left:42%;top:40px;background:${r.sh[1]}`,
+              }),
+              c("div", {
+                class: "blob",
+                style: `width:200px;height:200px;right:-40px;top:-70px;background:${r.sh[2]}`,
+              }),
+              c(
+                "div",
+                { class: "grid" },
+                a.map(([h, x, S, w, I]) =>
+                  c(
+                    "div",
+                    { class: "lg", "data-kpi": h },
+                    c(
+                      "div",
+                      { class: "k" },
+                      c("i", { style: `background:${I}` }),
+                      x,
+                    ),
+                    c("strong", {}, S),
+                    c("small", {}, w),
+                  ),
+                ),
+              ),
+            ),
+            i = t.vis.length > 1,
+            u = V(
+              "graficos",
+              ["Gráficos por setor", ht(t.vis, n)],
+              t.filters.origem
+                ? c(
+                    "p",
+                    { class: "note" },
+                    "Com filtro de origem, os dias anteriores ficam sem dado (o histórico diário não separa por origem).",
+                  )
+                : null,
+              c(
+                "div",
+                { class: "charts" },
+                yt.map(([h, x]) => xo(x, t.days, t.series[h], n)),
+              ),
+            ),
+            l = V(
+              "etapas",
+              ["Quantidade e valor por etapa", i ? ht(t.vis, n) : null],
+              Tn(
+                t.etapas.map((h) => h.name),
+                (h, x) => t.etapas.find((S) => S.name === h).porSetor[x].count,
+                (h, x) => {
+                  let S = t.etapas.find((w) => w.name === h).porSetor[x];
+                  return `${S.count} · ${ye(S.value)}`;
+                },
+                t.vis,
+                n,
+                (h) => {
+                  let x = t.etapas.find((S) => S.name === h);
+                  return ye(x.porSetor.reduce((S, w) => S + w.value, 0));
+                },
+              ),
+            ),
+            g = t.origens.reduce((h, x) => h + x.total, 0),
+            d = V(
+              "origens",
+              ["Origem dos leads (novos no período)", i ? ht(t.vis, n) : null],
+              t.origens.length
+                ? Tn(
+                    t.origens.map((h) => h.name),
+                    (h, x) => t.origens.find((S) => S.name === h).porSetor[x],
+                    (h, x) =>
+                      String(t.origens.find((S) => S.name === h).porSetor[x]),
+                    t.vis,
+                    n,
+                    (h) => {
+                      let x = t.origens.find((S) => S.name === h).total;
+                      return `${x} · ${Math.round((x / g) * 100)}%`;
+                    },
+                  )
+                : c(
+                    "p",
+                    { class: "note" },
+                    "Nenhuma conversa nova no período.",
+                  ),
+            ),
+            p = (h, x, S = null) =>
+              c(
+                "tr",
+                { class: S },
+                c("td", {}, h),
+                C(x.esperas),
+                C(x.respondidas),
+                C(mt(x.mediaMs)),
+                C(mt(x.medianaMs)),
+                C(bo(x.noPrazoPct)),
+                C(mt(x.piorMs)),
+                C(x.abertasAgora),
+                C(x.atrasadasAgora),
+              ),
+            m = t.sla.flatMap(({ setor: h, rows: x, total: S }) => [
+              p(
+                [
+                  c("i", { class: "dot", style: `background:${n.color(h)}` }),
+                  c("b", {}, `${h.s.name} (total)`),
+                ],
+                S,
+                "tot",
+              ),
+              ...x.map((w) =>
+                p(
+                  w.name + (w.active ? "" : " (desativado)"),
+                  w.st,
+                  w.active ? null : "off",
+                ),
+              ),
+            ]),
+            A = V(
+              "sla",
+              "Tempo de atendimento",
+              c(
+                "p",
+                { class: "note" },
+                "Esperas abertas no período; tempo contado só no horário de atendimento de cada setor.",
+              ),
+              Pe(
+                [
+                  "Setor / vendedor",
+                  "Esperas",
+                  "Respondidas",
+                  "Média",
+                  "Mediana",
+                  "No prazo",
+                  "Pior",
+                  "Abertas agora",
+                  "Atrasadas agora",
+                ],
+                (h) => h > 0,
+                m,
+              ),
+            ),
+            v = V(
+              "pendencias",
+              "Pendências",
+              Pe(
+                ["Setor", "Abertas", "Atrasadas", "Aguardando aprovação"],
+                (h) => h > 0,
+                t.pendencias.map((h) =>
+                  c(
+                    "tr",
+                    {},
+                    c(
+                      "td",
+                      {},
+                      c("i", {
+                        class: "dot",
+                        style: `background:${n.color(h.setor)}`,
+                      }),
+                      c("b", {}, h.setor.s.name),
+                    ),
+                    C(h.abertas),
+                    C(h.atrasadas),
+                    C(h.aguardandoAprovacao),
+                  ),
+                ),
+              ),
+            );
+          return [
+            V("totais", "Totais", s),
+            u,
+            l,
+            d,
+            A,
+            v,
+            V("setores", "Setores encontrados na pasta", vo(e, t, n)),
+            V("cadastro", "Cadastro dos setores", ko(t, n)),
+          ];
+        }
+        var Io = 3e4,
+          Fo = "atendeai-painel-diretor",
+          Hn = "raiz",
+          $ = (e) => document.getElementById(e),
+          ee = B[Et()],
+          j = null,
+          M = null,
+          Gn = { ...Me },
+          pe = null,
+          xt = !1;
+        function Bn(e, t) {
+          return new Promise((n, r) => {
+            let o = indexedDB.open(Fo, 1);
+            ((o.onupgradeneeded = () => o.result.createObjectStore("h")),
+              (o.onerror = () => r(o.error)),
+              (o.onsuccess = () => {
+                let a = o.result;
+                try {
+                  let s = a.transaction("h", e),
+                    i = t(s.objectStore("h"));
+                  ((s.oncomplete = () => {
+                    (a.close(), n(i ? i.result : void 0));
+                  }),
+                    (s.onerror = () => {
+                      (a.close(), r(s.error));
+                    }));
+                } catch (s) {
+                  (a.close(), r(s));
+                }
+              }));
+          });
+        }
+        var Oo = (e) => Bn("readwrite", (t) => t.put(e, Hn)).catch(() => {}),
+          Do = () => Bn("readonly", (e) => e.get(Hn)).catch(() => {});
+        function _n(e) {
+          ee = B[e] ?? B[1];
+          for (let [t, n] of Object.entries(It(ee)))
+            document.documentElement.style.setProperty("--" + t, n);
+          (document.body.classList.toggle("dark", ee.dark),
+            Tt(B.indexOf(ee)),
+            M && At());
+        }
+        var Nn = (e, t) =>
+            c(
+              "button",
+              { class: "btn primary", type: "button", onclick: t },
+              e,
+            ),
+          jn = (e, t) =>
+            c("button", { class: "toggle", type: "button", onclick: t }, e);
+        function $n(e, t, ...n) {
+          $("app").replaceChildren(
+            c(
+              "div",
+              { class: "empty" },
+              c("h2", {}, e),
+              c("p", {}, t),
+              ...n.flatMap((r) => [r, " "]),
+            ),
+          );
+        }
+        function Lo() {
+          $n(
+            "Continuar de onde parou",
+            `Última pasta: ${j?.name ?? ""}. O navegador pede um clique para liberar a leitura.`,
+            Nn("Abrir " + (j?.name ?? "pasta"), () => {
+              ge(!0);
+            }),
+            jn("Escolher outra pasta", () => {
+              Ge();
+            }),
+          );
+        }
+        var Ro = (e) =>
+          e
+            .split(/\s+/)
+            .filter(Boolean)
+            .slice(0, 2)
+            .map((t) => t[0])
+            .join("")
+            .toUpperCase() || "AA";
+        function Co() {
+          if (!M) return;
+          let e = M.empresa,
+            t = e?.nome || M.folderName,
+            n = M.setores.filter(
+              (r) =>
+                !r.error &&
+                r.state &&
+                (r.license === "paga" || r.license === "teste"),
+            ).length;
+          (($("empNome").textContent = t),
+            ($("logo").textContent = Ro(t)),
+            $("empMeta").replaceChildren(
+              ...[
+                e?.razaoSocial,
+                e?.cnpj ? "CNPJ " + e.cnpj : "",
+                e?.cidadeUf,
+                `${M.setores.length} setor${M.setores.length === 1 ? "" : "es"} · ${n} com licença ativa`,
+              ]
+                .filter(Boolean)
+                .map((r) => c("span", {}, r)),
+            ),
+            ($("folderInfo").textContent =
+              `Pasta: ${M.folderName} · atualizado às ${new Date(M.at).toLocaleTimeString("pt-BR")}`),
+            (document.title = `Painel do Diretor · ${t}`));
+        }
+        function At() {
+          M &&
+            (Co(),
+            Pn($("app"), M, Gn, {
+              now: new Date(),
+              palette: ee,
+              onFilter: (e) => {
+                ((Gn = e), At());
+              },
+            }));
+        }
+        async function Ge() {
+          let e = window.showDirectoryPicker;
+          if (!e) {
+            alert(
+              "Abra este painel no Google Chrome ou no Microsoft Edge (computador).",
+            );
+            return;
+          }
+          try {
+            let t = await e({ id: "atendeai-painel-diretor", mode: "read" });
+            ((j = t), Oo(t), await ge(!0));
+          } catch (t) {
+            t?.name !== "AbortError" && alert("Não consegui abrir essa pasta.");
+          }
+        }
+        async function ge(e) {
+          if (!(!j || xt)) {
+            xt = !0;
+            try {
+              let t = "prompt";
+              try {
+                t = await j.queryPermission({ mode: "read" });
+              } catch {}
+              if (
+                t !== "granted" &&
+                (!e ||
+                  (await j.requestPermission({ mode: "read" })) !== "granted")
+              ) {
+                (Po(), Lo());
+                return;
+              }
+              try {
+                M = {
+                  ...(await wn(pt(vt(j)))),
+                  at: Date.now(),
+                  folderName: j.name,
+                };
+              } catch {
+                $n(
+                  "Não consegui ler a pasta",
+                  "Confira se o Google Drive para computador está aberto e se a pasta ainda existe.",
+                  Nn("Tentar de novo", () => {
+                    ge(!0);
+                  }),
+                  jn("Escolher outra pasta", () => {
+                    Ge();
+                  }),
+                );
+                return;
+              }
+              (At(),
+                pe ||
+                  (pe = setInterval(() => {
+                    ge(!1);
+                  }, Io)));
+            } finally {
+              xt = !1;
+            }
+          }
+        }
+        function Po() {
+          pe && (clearInterval(pe), (pe = null));
+        }
+        function Mo() {
+          let e = $("palette");
+          (B.forEach((t, n) =>
+            e.append(new Option("Paleta: " + t.n, String(n))),
+          ),
+            (e.value = String(B.indexOf(ee))),
+            e.addEventListener("change", () => _n(Number(e.value))),
+            _n(B.indexOf(ee)),
+            $("changeFolder").addEventListener("click", () => {
+              Ge();
+            }),
+            $("pickFirst").addEventListener("click", () => {
+              Ge();
+            }),
+            Do().then((t) => {
+              t && ((j = t), ge(!1));
+            }));
+        }
+        Mo();
+      })();
+    </script>
+  </body>
+</html>
