@@ -8375,6 +8375,8 @@
         }
         p = w;
         let I = w.sender?.tab?.windowId;
+        // 1.1.0: Kanban embutido no painel geral (iframe) também precisa que o painel do WhatsApp se conecte.
+        w.sender?.frameId > 0 && o.onEmbed?.(!0);
         (I !== void 0 && !(w.sender?.frameId > 0) && o.onWindow?.(I),
           c
             ? me(c, { t: "kanban:watch", on: !0 })
@@ -8428,7 +8430,8 @@
             }
           }),
           w.onDisconnect.addListener(() => {
-            w === p && ((p = null), me(c, { t: "kanban:watch", on: !1 }));
+            (w.sender?.frameId > 0 && o.onEmbed?.(!1),
+              w === p && ((p = null), me(c, { t: "kanban:watch", on: !1 })));
           }));
       };
     return {
@@ -8474,6 +8477,12 @@
       },
       onWindow: (o) => {
         chrome.storage.session.set({ [Ce]: o }).catch(() => {});
+      },
+      onEmbed: (o) => {
+        (o
+          ? chrome.storage.session.set({ kanbanEmbed: Date.now() })
+          : chrome.storage.session.remove("kanbanEmbed")
+        ).catch(() => {});
       },
     }),
     Wu = Yo({

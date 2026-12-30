@@ -309,13 +309,14 @@ function z(e) {
     c = async () => {
       if (!i && e.session)
         try {
-          let t = (await e.session.get(j))[j];
+          let n = await e.session.get([j, `kanbanEmbed`]),
+            t = n[j] ?? n.kanbanEmbed;
           if (i) return;
           t == null ? s() : o();
         } catch {}
     },
     l = (e, t) => {
-      t === `session` && `kanbanWindow` in e && c();
+      t === `session` && (`kanbanWindow` in e || `kanbanEmbed` in e) && c();
     };
   return (
     e.events?.addListener(l),
