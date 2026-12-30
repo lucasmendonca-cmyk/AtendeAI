@@ -4218,7 +4218,8 @@ function Ar({ sync: t }) {
             ? r.state.waits[z]
             : null,
         a = i && !i.closedAt ? aaTempoAtend(i, at, r.state) : null,
-        l = a ? /(\d+) min/.exec(a.text) : null;
+        // o primeiro número é o tempo decorrido ("⏱ 5 de 30 min", "Atrasado · 42 min"); o segundo é a meta
+        l = a ? /(\d+)/.exec(a.text) : null;
       e = {
         vendedor: t?.name ?? null,
         cor: t?.color ?? null,
