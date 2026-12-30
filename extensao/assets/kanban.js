@@ -630,5 +630,17 @@ function L({ connect: e, onReplaced: t = () => window.close() }) {
   })
   .catch(() => {}),
   (0, S.createRoot)(document.getElementById(`root`)).render(
-    (0, w.jsx)(L, { connect: () => chrome.runtime.connect({ name: _ }) }),
+    (0, w.jsx)(L, {
+      connect: () => chrome.runtime.connect({ name: _ }),
+      // 1.1.0 (item 4): dentro do painel geral (iframe) não fecha a página; avisa o painel.
+      ...(window.parent !== window
+        ? {
+            onReplaced: () =>
+              window.parent.postMessage(
+                { t: `aa-kanban:replaced` },
+                location.origin,
+              ),
+          }
+        : {}),
+    }),
   ));

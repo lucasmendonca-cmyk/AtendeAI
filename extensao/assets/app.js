@@ -25157,6 +25157,7 @@ var N0 = [
   `bot`,
   `respostas`,
   `ia`,
+  `kanban`,
 ];
 function P0(e) {
   let t = e.replace(/^#\/?/, ``);
@@ -25238,13 +25239,6 @@ function H0({ page: e }) {
   (0, X.useEffect)(() => {
     R0(e) && c(!0);
   }, [e]);
-  let l = () => {
-    o(null);
-    let e = () => o(`Não foi possível abrir o Kanban.`);
-    ee({ t: `kanban:window` }).then((t) => {
-      t?.ok || e();
-    }, e);
-  };
   if (
     ((0, X.useEffect)(() => {
       chrome.storage.local.get(`role`).then((e) => n(e.role ?? null));
@@ -25304,22 +25298,7 @@ function H0({ page: e }) {
             (0, Z.jsx)(
               `li`,
               {
-                children:
-                  e === `kanban`
-                    ? (0, Z.jsxs)(`button`, {
-                        type: `button`,
-                        title: t,
-                        onClick: l,
-                        className: `${p} w-full hover:bg-white/20`,
-                        children: [
-                          (0, Z.jsx)(N, { name: n }),
-                          (0, Z.jsx)(`span`, {
-                            className: r ? `sr-only` : `truncate`,
-                            children: t,
-                          }),
-                        ],
-                      })
-                    : m(e, t, n),
+                children: m(e, t, n),
               },
               e,
             ),
@@ -25373,6 +25352,92 @@ function U0({ page: e, children: t }) {
     children: [
       (0, Z.jsx)(H0, { page: e }),
       (0, Z.jsx)(`div`, { className: `min-w-0 flex-1`, children: t }),
+    ],
+  });
+}
+// 1.1.0 (item 4): Kanban dentro do painel geral. Carrega kanban.html num iframe (mesmo código da
+// janela flutuante, sem duplicar o quadro). O background só aceita um quadro conectado por vez:
+// se a janela flutuante abrir, o quadro daqui avisa (aa-kanban:replaced) e mostra o botão para voltar.
+function aaKanbanPagina() {
+  let [t, n] = (0, X.useState)(0),
+    [r, i] = (0, X.useState)(!1),
+    [a, o] = (0, X.useState)(null),
+    s = (0, X.useRef)(null);
+  (0, X.useEffect)(() => {
+    let e = (e) => {
+      e.origin === location.origin &&
+        e.source === s.current?.contentWindow &&
+        e.data?.t === `aa-kanban:replaced` &&
+        i(!0);
+    };
+    return (
+      window.addEventListener(`message`, e),
+      () => window.removeEventListener(`message`, e)
+    );
+  }, []);
+  let c = () => {
+    o(null);
+    let e = () => o(`Não foi possível abrir o Kanban.`);
+    ee({ t: `kanban:window` }).then((t) => {
+      t?.ok || e();
+    }, e);
+  };
+  return (0, Z.jsxs)(`main`, {
+    className: `aa-kanban-pagina`,
+    children: [
+      (0, Z.jsxs)(`header`, {
+        className: `flex items-center gap-3 border-b border-gray-200 bg-white px-3 py-2`,
+        children: [
+          (0, Z.jsx)(`h1`, {
+            className: `flex-1 text-xl font-semibold`,
+            children: `Kanban`,
+          }),
+          a &&
+            (0, Z.jsx)(`p`, {
+              role: `alert`,
+              className: `text-sm text-red-700`,
+              children: a,
+            }),
+          (0, Z.jsxs)(e, {
+            variant: `ghost`,
+            onClick: c,
+            title: `Abrir flutuante`,
+            "aria-label": `Abrir flutuante`,
+            className: `aa-icon-btn gap-1`,
+            children: [
+              (0, Z.jsx)(N, { name: `popout`, size: 16 }),
+              (0, Z.jsx)(`span`, { children: `Abrir flutuante` }),
+            ],
+          }),
+        ],
+      }),
+      r
+        ? (0, Z.jsxs)(`div`, {
+            role: `status`,
+            className: `flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center text-sm text-gray-600`,
+            children: [
+              (0, Z.jsx)(`p`, {
+                children: `O Kanban está aberto na janela flutuante.`,
+              }),
+              (0, Z.jsx)(e, {
+                variant: `ghost`,
+                onClick: () => {
+                  (i(!1), n((e) => e + 1));
+                },
+                children: `Mostrar o Kanban aqui`,
+              }),
+            ],
+          })
+        : (0, Z.jsx)(
+            `iframe`,
+            {
+              ref: s,
+              src: `kanban.html`,
+              title: `Quadro Kanban`,
+              className: `aa-kanban-frame`,
+            },
+            t,
+          ),
     ],
   });
 }
@@ -25435,6 +25500,8 @@ function aaIaPagina() {
 function W0({ page: e }) {
   return e === `inicio`
     ? (0, Z.jsx)(g0, {})
+    : e === `kanban`
+    ? (0, Z.jsx)(aaKanbanPagina, {})
     : e === `config`
       ? (0, Z.jsx)(Zn, {})
       : e === `backup`

@@ -8375,7 +8375,7 @@
         }
         p = w;
         let I = w.sender?.tab?.windowId;
-        (I !== void 0 && o.onWindow?.(I),
+        (I !== void 0 && !(w.sender?.frameId > 0) && o.onWindow?.(I),
           c
             ? me(c, { t: "kanban:watch", on: !0 })
             : me(p, { t: "kanban:none" }),
@@ -8435,7 +8435,8 @@
       connect(w) {
         w.name === Hu ? m(w) : w.name === Uu && x(w);
       },
-      windowId: () => p?.sender?.tab?.windowId,
+      windowId: () =>
+        p && !(p.sender?.frameId > 0) ? p.sender?.tab?.windowId : void 0,
     };
   }
   async function Gu(o) {

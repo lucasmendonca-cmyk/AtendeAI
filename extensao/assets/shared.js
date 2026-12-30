@@ -21102,6 +21102,7 @@ var ke = o((e) => {
     x: `M18 6L6 18M6 6l12 12`,
     arrowUp: `M12 19V5M5 12l7-7 7 7`,
     arrowDown: `M12 5v14M19 12l-7 7-7-7`,
+    popout: `M8 8h12v12H8zM16 8V4H4v12h4`,
   };
 function Ne({ name: e, size: t = 20, className: n = `` }) {
   return (0, je.jsx)(`svg`, {
