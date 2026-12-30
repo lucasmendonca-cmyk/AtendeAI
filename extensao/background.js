@@ -7910,7 +7910,7 @@
     let D = O.hw || [],
       K = D.filter((Y) => Y !== Co).length,
       H = D.filter((Y, Q) => Y !== Co && Y === h[Q]).length;
-    if (K === 0 || H < Math.min(mu, K))
+    if (!s.anyPc && (K === 0 || H < Math.min(mu, K)))
       return w("pc", "Esta licen\xE7a foi emitida para outro computador.");
     let q = Nt(m);
     return x && q < x
@@ -7955,6 +7955,7 @@
         now: h,
         lastSeen: m,
         publicKey: x = Qr,
+        anyPc: aaQualquerPc,
       } = o,
       w = Nt(h),
       I = Go(m, w),
@@ -7974,6 +7975,7 @@
         machineRaw: p,
         now: h,
         lastSeen: m,
+        anyPc: aaQualquerPc === !0,
       });
       if (H.ok)
         return O(
@@ -8045,6 +8047,7 @@
       lastSeen: w,
       publicKey: I = Qr,
       pcApproved: O,
+      anyPc: aaQualquerPc,
     } = o;
     if (s === "gerente")
       return Ru({
@@ -8054,6 +8057,7 @@
         now: x,
         lastSeen: w,
         publicKey: I,
+        anyPc: aaQualquerPc,
       });
     let D = Nt(x),
       K = Go(w, D),
@@ -8080,6 +8084,7 @@
         managerHw: p,
         now: x,
         lastSeen: w,
+        anyPc: aaQualquerPc === !0,
       });
       return X.ok
         ? H(
@@ -8126,9 +8131,15 @@
     try {
       let c = await o();
       if (!c) return null;
-      let [p, h, m] = await Promise.all([eo(c), Ji(c), to(c)]);
+      let [p, h, m, aaArq] = await Promise.all([
+        eo(c),
+        Ji(c),
+        to(c),
+        Or(c, Tr.licencaGerente).catch(() => null),
+      ]);
       return {
         code: p,
+        anyPc: aaArq?.anyPc === !0,
         managerHw: h?.managerHw ?? null,
         trialStart: m,
         approved: !!s && h?.pcs[s]?.approved === !0,
@@ -8149,6 +8160,7 @@
         "role",
         "pcId",
         "license",
+        "licenseAnyPc",
         "trialStart",
         "lastSeen",
         ti,
@@ -8163,6 +8175,7 @@
       x = await ei({
         role: c,
         setorCode: s.license ?? null,
+        anyPc: s.licenseAnyPc === !0,
         managerHw: null,
         trialStart: s.trialStart ?? null,
         machineRaw: p,
@@ -8193,6 +8206,7 @@
         lastSeen: h,
         publicKey: o.publicKey,
         pcApproved: O.approved === !0,
+        anyPc: O.anyPc === !0,
       });
     }
     return (await chrome.storage.local.set({ lastSeen: x.lastSeen }), x);

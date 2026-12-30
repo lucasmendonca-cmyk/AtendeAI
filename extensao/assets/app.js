@@ -22750,6 +22750,8 @@ async function e0(e) {
   return n.ok
     ? (await chrome.storage.local.set({
         license: e.trim(),
+        // 1.1.0: licença digitada é conferida com este PC (só a restaurada de backup vale em qualquer PC)
+        licenseAnyPc: !1,
         lastSeen: n.lastSeen,
       }),
       null)

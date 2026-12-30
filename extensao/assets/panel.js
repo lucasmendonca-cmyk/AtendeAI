@@ -4745,10 +4745,12 @@ async function Nr() {
                 ? async () => {
                     let e = await chrome.storage.local.get([
                       `license`,
+                      `licenseAnyPc`,
                       `trialStart`,
                     ]);
                     return {
                       code: e.license ?? null,
+                      anyPc: e.licenseAnyPc === !0,
                       hw: He(await Qe()),
                       trialStart: e.trialStart ?? null,
                     };

@@ -2183,7 +2183,7 @@ async function $r(e = j) {
 var G = `Arquivo de backup inválido.`,
   ei = [`config`, `fluxos`, `mensagens`, `anotacoes`, `grupo`],
   ti = {
-    config: `Configurações`,
+    config: `Configurações (no gerente, inclui a licença)`,
     fluxos: `Fluxos`,
     mensagens: `Mensagens (respostas rápidas e follow-up)`,
     anotacoes: `Anotações`,
@@ -2238,6 +2238,9 @@ async function ai(e, t = j, n, r = ei) {
           ...(a.ai?.model ? { model: a.ai.model } : {}),
         },
       }),
+    i.has(`config`) &&
+      e === `gerente` &&
+      (o.license = await aaLicencaParaBackup()),
     i.has(`mensagens`) &&
       ((o.quickReplies = await Promise.all(
         (await t.quickReplies.orderBy(`order`).toArray()).map(async (e) => ({
@@ -2443,6 +2446,39 @@ async function ui(e, t) {
     },
   ),
     l && (await Xr(l, r)));
+  o.has(`config`) && i === `gerente` && (await aaRestaurarLicenca(n.license));
+}
+// 1.1.0: a licença do gerente vai no backup. Restaurada, vale em qualquer PC até vencer (anyPc);
+// se este PC já tem uma licença que vence depois, ela fica.
+function aaVencLicenca(e) {
+  try {
+    let t = String(e ?? ``).trim().split(`.`);
+    if (t.length !== 3 || t[0] !== `LIC1`) return null;
+    let n = t[1].replace(/-/g, `+`).replace(/_/g, `/`),
+      r = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(n + `===`.slice((n.length + 3) % 4)), (e) => e.charCodeAt(0))));
+    return typeof r.expires == `string` ? r.expires : null;
+  } catch {
+    return null;
+  }
+}
+async function aaLicencaParaBackup() {
+  try {
+    let e = await chrome.storage.local.get([`license`]);
+    return typeof e.license == `string` && e.license.trim() ? { code: e.license.trim() } : void 0;
+  } catch {
+    return;
+  }
+}
+async function aaRestaurarLicenca(e) {
+  try {
+    let t = typeof e?.code == `string` ? e.code.trim() : ``,
+      n = aaVencLicenca(t);
+    if (!n) return;
+    let r = await chrome.storage.local.get([`license`]),
+      i = aaVencLicenca(r.license);
+    if (r.license && r.license.trim() !== t && i && i >= n) return;
+    await chrome.storage.local.set({ license: t, licenseAnyPc: !0 });
+  } catch {}
 }
 var di = /^\d{4}-\d{2}-\d{2}\.json$/;
 async function fi(e, t, n, r) {
@@ -3764,10 +3800,18 @@ function Ba(e) {
     n.hw.length === 4 &&
       JSON.stringify(o.managerHw ?? null) !== JSON.stringify(n.hw) &&
       ((await ot({ t: `setManagerHw`, hw: n.hw })) || (await B(t, !1)));
-    let i = await he(t);
+    let i = await he(t),
+      aaQualquerPc = !1;
+    try {
+      aaQualquerPc =
+        JSON.parse((await t.readText(k.licencaGerente)) ?? `{}`)?.anyPc === !0;
+    } catch {}
     if (
-      (n.code && i !== n.code
-        ? await r(t, n.code)
+      (n.code && (i !== n.code || aaQualquerPc !== (n.anyPc === !0))
+        ? await t.writeText(
+            k.licencaGerente,
+            JSON.stringify(n.anyPc === !0 ? { code: n.code, anyPc: !0 } : { code: n.code }),
+          )
         : !n.code &&
           (await t.readText(k.licencaGerente)) !== null &&
           (await t.remove(k.licencaGerente)),
@@ -5843,7 +5887,8 @@ async function Cc(e, t) {
   let u = l.hw || [],
     d = u.filter((e) => e !== sc).length,
     f = u.filter((e, t) => e !== sc && e === i[t]).length;
-  if (d === 0 || f < Math.min(oc, d))
+  // 1.1.0: licença restaurada de backup (anyPc) vale em qualquer PC até vencer.
+  if (!t.anyPc && (d === 0 || f < Math.min(oc, d)))
     return s(`pc`, `Esta licença foi emitida para outro computador.`);
   let p = L(a);
   return o && p < o
@@ -5885,6 +5930,7 @@ async function Mc(e) {
       now: i,
       lastSeen: a,
       publicKey: o = wc,
+      anyPc: aaQualquerPc,
     } = e,
     s = L(i),
     c = jc(a, s),
@@ -5904,6 +5950,7 @@ async function Mc(e) {
       machineRaw: r,
       now: i,
       lastSeen: a,
+      anyPc: aaQualquerPc === !0,
     });
     return e.ok
       ? l(
@@ -5972,6 +6019,7 @@ async function Lc(e) {
     lastSeen: s,
     publicKey: c = wc,
     pcApproved: l,
+    anyPc: aaQualquerPc,
   } = e;
   if (t === `gerente`)
     return Mc({
@@ -5981,6 +6029,7 @@ async function Lc(e) {
       now: o,
       lastSeen: s,
       publicKey: c,
+      anyPc: aaQualquerPc,
     });
   let u = L(o),
     d = jc(s, u),
@@ -6007,6 +6056,7 @@ async function Lc(e) {
       managerHw: r,
       now: o,
       lastSeen: s,
+      anyPc: aaQualquerPc === !0,
     });
     return e.ok
       ? f(
@@ -6069,9 +6119,19 @@ async function Vc(e, t) {
   try {
     let n = await e();
     if (!n) return null;
-    let [r, i, a] = await Promise.all([he(n), ce(n), oe(n)]);
+    let [r, i, a, aaArq] = await Promise.all([
+      he(n),
+      ce(n),
+      oe(n),
+      n.readText(k.licencaGerente).catch(() => null),
+    ]);
+    let aaQualquerPc = !1;
+    try {
+      aaQualquerPc = JSON.parse(aaArq ?? `{}`)?.anyPc === !0;
+    } catch {}
     return {
       code: r,
+      anyPc: aaQualquerPc,
       managerHw: i?.managerHw ?? null,
       trialStart: a,
       approved: !!t && i?.pcs[t]?.approved === !0,
@@ -6092,6 +6152,7 @@ async function Uc(e) {
       `role`,
       `pcId`,
       `license`,
+      `licenseAnyPc`,
       `trialStart`,
       `lastSeen`,
       zc,
@@ -6112,6 +6173,7 @@ async function Uc(e) {
       now: a,
       lastSeen: i,
       publicKey: e.publicKey,
+      anyPc: t.licenseAnyPc === !0,
     });
   else {
     let s = await Vc(e.folder, t.pcId ?? ``),
@@ -6139,6 +6201,7 @@ async function Uc(e) {
       lastSeen: i,
       publicKey: e.publicKey,
       pcApproved: c.approved === !0,
+      anyPc: c.anyPc === !0,
     });
   }
   return (await chrome.storage.local.set({ lastSeen: o.lastSeen }), o);
