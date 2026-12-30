@@ -126,6 +126,9 @@ import {
   aaMotorPasso as en,
   aaMotorPosIA as tn,
   aaInterpola,
+  aaHorarioBot,
+  aaDentroHorarioBot,
+  aaPeriodoForaBot,
 } from "./ui.js";
 import {
   c as _t,
@@ -533,6 +536,7 @@ var rn = (e) => (m(e.funnel, `atendimento`) ? `atendimento` : e.reply),
   sn = (e) => [...new Set(e)];
 function cn(e) {
   let { db: t } = e,
+    aaAgora = () => e.now(),
     n = () => (e.getStageRules ? e.getStageRules() : De(t)),
     r = new Map(),
     i = new Set(),
@@ -671,7 +675,7 @@ function cn(e) {
           let t = (await e.ai(i.prompt, s)).trim();
           if (a.has(d)) return { session: f, ok: !1 };
           if (t) {
-            let e = tn(r, f, i.blockId, t);
+            let e = tn(r, f, i.blockId, t, aaAgora());
             return y(r, e.session, e.effects, s, l, u);
           }
           ((f = { ...f, at: null, done: !0 }),
@@ -686,7 +690,7 @@ function cn(e) {
   }
   async function b(e, t, n) {
     await g({ ...t, pending: n });
-    let r = n.kind === `start` ? $t(e, t.leadId, t.vars) : en(e, t, n.input),
+    let r = n.kind === `start` ? $t(e, t.leadId, t.vars, aaAgora()) : en(e, t, n.input, aaAgora()),
       i = `${t.leadId}:${t.stepSeq}`,
       { session: o, ok: s } = await y(
         e,
@@ -708,12 +712,24 @@ function cn(e) {
     };
     (delete c.pending, await g(c));
   }
+  // 1.1.0 (item 17): horário do bot (aaDentroHorarioBot/aaPeriodoForaBot no ui.js). Os feriados do grupo
+  // só são lidos quando o horário do bot está marcado para fechar nos feriados.
+  async function aaFeriadosBot(e) {
+    return aaHorarioBot(e)?.feriados
+      ? ((await t.kv.get(`group`))?.value?.holidays ?? [])
+      : [];
+  }
+  // Mensagem fora do horário: no máximo 1 vez por período fechado ao mesmo contato. A chave do período é a
+  // próxima abertura (a mesma da 1.0.0 quando é o primeiro intervalo do dia); awayLast:<contato> guarda a
+  // data/hora do último aviso enviado a ele.
   async function x(e, n, r) {
-    let i = `away:${e.chatId}:${dt(n.hours, r)}`;
+    let i = `away:${e.chatId}:${aaPeriodoForaBot(n, await aaFeriadosBot(n), r)}`;
     n.awayMessage.trim() &&
       !(await t.kv.get(i)) &&
       (await t.kv.put({ key: i, value: r.toISOString() }),
-      (await h(e.chatId, i, n.awayMessage, { firstResponse: !1 })) ||
+      (await h(e.chatId, i, aaInterpola(n.awayMessage, { nome: e.senderName ?? `` }, r), { firstResponse: !1 }))
+        ? await t.kv.put({ key: `awayLast:${e.chatId}`, value: r.toISOString() })
+        :
         (await t.kv.delete(i)));
   }
   async function S(r) {
@@ -729,11 +745,12 @@ function cn(e) {
     let m = s();
     if (z(r.body)) return C(i);
     c && Ie(c, s(), await n()) && (await w(i));
-    let h =
+    let aaAberto = aaDentroHorarioBot(a, await aaFeriadosBot(a), o),
+      h =
         a.botEnabled && !c?.noAutomation && !c?.botOff && (p || f)
           ? await e.getFlow()
           : null,
-      g = !!h && (f || (p && Ue(a.hours, o)));
+      g = !!h && (f || (p && aaAberto));
     if (
       (!f &&
         !c?.ownerId &&
@@ -752,7 +769,7 @@ function cn(e) {
         );
       }
       return p
-        ? Ue(a.hours, o)
+        ? aaAberto
           ? (await t.leads.update(i, { botActive: !0 }),
             b(
               h,

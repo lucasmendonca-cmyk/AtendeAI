@@ -6267,12 +6267,12 @@ function aaCondicao(e, t) {
       ? aaNormaliza(n) === aaNormaliza(e.value)
       : aaNormaliza(n).includes(aaNormaliza(e.value));
 }
-function aaMotorRoda(e, t, n, r) {
+function aaMotorRoda(e, t, n, r, aaAgora = new Date()) {
   let i = { ...t, vars: { ...t.vars }, at: null },
     a = new Map(e.blocks.map((e) => [e.id, e])),
     o = (e) => (r.push(e), (i.done = !0), (i.at = null), i),
     s = n,
-    Z = aaInterpola;
+    Z = (e, t) => aaInterpola(e, t, aaAgora);
   for (let e = 0; e < 50; e++) {
     let e = a.get(s);
     if (!e)
@@ -6330,7 +6330,7 @@ function aaMotorRoda(e, t, n, r) {
   }
   return o({ kind: `transfer`, reason: `Fluxo em loop`, blockId: s });
 }
-function aaMotorIniciar(e, t, n) {
+function aaMotorIniciar(e, t, n, aaAgora = new Date()) {
   let r = [];
   return {
     session: aaMotorRoda(
@@ -6345,11 +6345,12 @@ function aaMotorIniciar(e, t, n) {
       },
       e.startId,
       r,
+      aaAgora,
     ),
     effects: r,
   };
 }
-function aaMotorPasso(e, t, n) {
+function aaMotorPasso(e, t, n, aaAgora = new Date()) {
   if (t.done || !t.at) return { session: t, effects: [] };
   let r = e.blocks.find((e) => e.id === t.at),
     i = [];
@@ -6365,6 +6366,7 @@ function aaMotorPasso(e, t, n) {
         { ...t, vars: { ...t.vars, [r.variable]: n.trim() }, misses: 0 },
         r.next,
         i,
+        aaAgora,
       ),
       effects: i,
     };
@@ -6372,7 +6374,7 @@ function aaMotorPasso(e, t, n) {
     let a = aaCasaOpcao(r, n);
     if (a)
       return {
-        session: aaMotorRoda(e, { ...t, misses: 0 }, a.next, i),
+        session: aaMotorRoda(e, { ...t, misses: 0 }, a.next, i, aaAgora),
         effects: i,
       };
     let o = t.misses + 1,
@@ -6392,24 +6394,99 @@ function aaMotorPasso(e, t, n) {
         { session: s, effects: i })
       : (i.push({
           kind: `send`,
-          text: aaInterpola(e.fallback.message, t.vars),
+          text: aaInterpola(e.fallback.message, t.vars, aaAgora),
           blockId: r.id,
         }),
         i.push({
           kind: `send`,
-          text: aaInterpola(r.text, t.vars),
+          text: aaInterpola(r.text, t.vars, aaAgora),
           blockId: r.id,
         }),
         { session: s, effects: i });
   }
   return { session: t, effects: [] };
 }
-function aaMotorPosIA(e, t, n, r) {
+function aaMotorPosIA(e, t, n, r, aaAgora = new Date()) {
   let i = e.blocks.find((e) => e.id === n);
   if (t.done || t.at !== n || !i || i.type !== `ia`)
     return { session: t, effects: [] };
   let a = [{ kind: `send`, text: r, blockId: n }];
-  return { session: aaMotorRoda(e, t, i.next, a), effects: a };
+  return { session: aaMotorRoda(e, t, i.next, a, aaAgora), effects: a };
+}
+// 1.1.0 (item 17): horário do bot (settings.botHorario).
+// modo "atendimento" (padrão; igual à 1.0.0): segue o horário de atendimento de Configurações > Geral
+// (settings.hours). "proprio": dias da semana com até 3 intervalos (botHorario.dias). "sempre": 24 horas.
+// feriados: true fecha nos feriados cadastrados no grupo (padrão false, como na 1.0.0).
+var aaPad2 = (e) => String(e).padStart(2, `0`),
+  aaDataLocal = (e) =>
+    `${e.getFullYear()}-${aaPad2(e.getMonth() + 1)}-${aaPad2(e.getDate())}`;
+function aaMinutos(e) {
+  let [t, n] = String(e ?? ``).split(`:`).map(Number);
+  return (t || 0) * 60 + (n || 0);
+}
+function aaHorarioBot(e) {
+  let t = e?.botHorario ?? {},
+    n = t.modo === `proprio` || t.modo === `sempre` ? t.modo : `atendimento`;
+  if (n === `sempre`) return null;
+  let r = {};
+  for (let i = 0; i < 7; i++) {
+    let a =
+      n === `proprio` ? t.dias?.[i] : e?.hours?.[i] ? [e.hours[i]] : [];
+    r[i] = (Array.isArray(a) ? a : [])
+      .filter(
+        (e) =>
+          e &&
+          typeof e.open == `string` &&
+          typeof e.close == `string` &&
+          aaMinutos(e.open) < aaMinutos(e.close),
+      )
+      .sort((e, t) => aaMinutos(e.open) - aaMinutos(t.open));
+  }
+  return { modo: n, dias: r, feriados: t.feriados === !0 };
+}
+var aaEhFeriado = (e, t, n) =>
+  !!e.feriados &&
+  (Array.isArray(n) ? n : []).some((e) => e?.date === aaDataLocal(t));
+// `feriados`: lista do grupo ({ date: "AAAA-MM-DD" }). Sem horário (modo "sempre") = sempre dentro.
+function aaDentroHorarioBot(e, t, n = new Date()) {
+  let r = aaHorarioBot(e);
+  if (!r) return !0;
+  if (aaEhFeriado(r, n, t)) return !1;
+  let i = n.getHours() * 60 + n.getMinutes();
+  return r.dias[n.getDay()].some(
+    (e) => i >= aaMinutos(e.open) && i < aaMinutos(e.close),
+  );
+}
+// Identifica o período fechado atual pela próxima abertura: "AAAA-MM-DD" quando é o primeiro intervalo
+// do dia (mesma chave da 1.0.0) ou "AAAA-MM-DDTHH:MM" para os intervalos seguintes; "nunca" se não abre.
+function aaPeriodoForaBot(e, t, n = new Date()) {
+  let r = aaHorarioBot(e);
+  if (!r) return `nunca`;
+  let i = n.getHours() * 60 + n.getMinutes();
+  for (let a = 0; a <= 14; a++) {
+    let o = new Date(n.getFullYear(), n.getMonth(), n.getDate() + a);
+    if (aaEhFeriado(r, o, t)) continue;
+    let s = r.dias[o.getDay()];
+    for (let c = 0; c < s.length; c++)
+      if (a > 0 || aaMinutos(s[c].open) > i)
+        return c === 0 ? aaDataLocal(o) : `${aaDataLocal(o)}T${s[c].open}`;
+  }
+  return `nunca`;
+}
+// Valida os dias do horário próprio: até 3 intervalos por dia, abertura antes do fechamento, sem sobrepor.
+function aaValidaDiasBot(e) {
+  for (let t = 0; t < 7; t++) {
+    let n = Array.isArray(e?.[t]) ? e[t] : [];
+    if (n.length > 3) return `Use no máximo 3 intervalos por dia.`;
+    let r = [...n].sort((e, t) => aaMinutos(e.open) - aaMinutos(t.open));
+    for (let e = 0; e < r.length; e++) {
+      if (!(aaMinutos(r[e].open) < aaMinutos(r[e].close)))
+        return `O horário de abertura precisa ser antes do fechamento.`;
+      if (e > 0 && aaMinutos(r[e].open) < aaMinutos(r[e - 1].close))
+        return `Os intervalos de um mesmo dia não podem se sobrepor.`;
+    }
+  }
+  return null;
 }
 export {
   Bi as $,
@@ -6543,4 +6620,8 @@ export {
   aaMotorIniciar,
   aaMotorPasso,
   aaMotorPosIA,
+  aaHorarioBot,
+  aaDentroHorarioBot,
+  aaPeriodoForaBot,
+  aaValidaDiasBot,
 };

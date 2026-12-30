@@ -20981,6 +20981,15 @@ function Se() {
     retornoDias: 30,
     hours: xe(),
     awayMessage: _e,
+    // 1.1.0 (item 17): horário do bot. "atendimento" = segue o horário de atendimento acima (como na
+    // 1.0.0); "proprio" usa os dias abaixo (até 3 intervalos por dia); "sempre" = 24 horas.
+    botHorario: {
+      modo: `atendimento`,
+      dias: Object.fromEntries(
+        Object.entries(xe()).map(([e, t]) => [e, t ? [t] : []]),
+      ),
+      feriados: !1,
+    },
     storeContent: !1,
     distribution: {
       mode: `manual`,
