@@ -23967,14 +23967,19 @@ function y0({ groupOpts: t } = {}) {
   (0, X.useEffect)(() => {
     (async () => {
       let [e, t] = await Promise.all([
-        chrome.storage.local.get([`role`, `pcId`]),
+        chrome.storage.local.get([`role`, `pcId`, `aaSupervisor`]),
         Y(),
       ]);
-      a({ role: e.role ?? null, sellerId: t.sellerId, pcId: e.pcId ?? null });
+      a({
+        role: e.role ?? null,
+        sellerId: t.sellerId,
+        pcId: e.pcId ?? null,
+        sup: e.role === `vendedor` && e.aaSupervisor === !0,
+      });
     })();
   }, []);
   let b = n.state,
-    x = i?.role === `gerente`,
+    x = i?.role === `gerente` || i?.sup === !0,
     C = i
       ? (i.sellerId ?? b?.sellers.find((e) => e.pcId === i.pcId)?.id ?? null)
       : null,
@@ -25523,6 +25528,23 @@ function A0({
                     },
                     `aa-trocar`,
                   ),
+                  (0, Z.jsxs)(
+                    `label`,
+                    {
+                      className: `flex items-center gap-2 text-sm`,
+                      title: `Aprova pendências e cuida do funil, dos kits e dos vendedores. Bot, liberação de computadores e licença continuam só no PC do gerente.`,
+                      children: [
+                        (0, Z.jsx)(`input`, {
+                          type: `checkbox`,
+                          role: `switch`,
+                          checked: v.supervisor === !0,
+                          onChange: (t) => y({ ...v, supervisor: t.target.checked }),
+                        }),
+                        ` Supervisor (ajuda o gerente no dia a dia)`,
+                      ],
+                    },
+                    `aa-supervisor`,
+                  ),
                 ].concat(Object.keys(ge)
                 .filter((e) => e !== `etiquetas` && e !== `transferir` && e !== `distribuir`)
                 .map((e) =>
@@ -25908,11 +25930,23 @@ function P0(e) {
   // 1.1.0: Fluxos agora fica dentro da página Bot; o link antigo #fluxos continua valendo.
   return t === `fluxos` ? `bot` : N0.includes(t) ? t : `inicio`;
 }
+// 1.2.0: páginas do gerente que o Supervisor também usa (as alterações vão para o PC do gerente aplicar).
+var aaPaginasSupervisor = [`funil`, `vendedores`, `kits`];
 function F0({ children: e }) {
   let [t, n] = (0, X.useState)(void 0);
   return (
     (0, X.useEffect)(() => {
-      chrome.storage.local.get(`role`).then((e) => n(e.role ?? null));
+      chrome.storage.local
+        .get([`role`, `aaSupervisor`])
+        .then((e) =>
+          n(
+            e.role === `vendedor` &&
+              e.aaSupervisor === !0 &&
+              aaPaginasSupervisor.includes(P0(location.hash))
+              ? `gerente`
+              : (e.role ?? null),
+          ),
+        );
     }, []),
     t === void 0
       ? null
@@ -25940,6 +25974,12 @@ var I0 = {
       [`atendimento`, `Atendimento`, `clock`],
       [`pendencias`, `Pendências`, `check`],
     ],
+    supervisor: [
+      [`kanban`, `Kanban`, `board`],
+      [`dashboard`, `Dashboard`, `chart`],
+      [`atendimento`, `Atendimento`, `clock`],
+      [`pendencias`, `Pendências`, `check`],
+    ],
   },
   L0 = {
     gerente: [
@@ -25959,6 +25999,17 @@ var I0 = {
       [`config`, `Geral`, `sliders`],
       [`ideias`, `Ideias`, `bulb`],
       [`followup`, `Follow-up`, `repeat`],
+      [`backup`, `Backup`, `archive`],
+      [`licenca`, `Licença`, `key`],
+    ],
+    // 1.2.0: Supervisor = vendedor que também cuida do dia a dia do gerente.
+    supervisor: [
+      [`config`, `Geral`, `sliders`],
+      [`vendedores`, `Vendedores`, `users`],
+      [`ideias`, `Ideias`, `bulb`],
+      [`followup`, `Follow-up`, `repeat`],
+      [`kits`, `Kits de documentos`, `list`],
+      [`funil`, `Funil`, `funnel`],
       [`backup`, `Backup`, `archive`],
       [`licenca`, `Licença`, `key`],
     ],
@@ -25987,12 +26038,16 @@ function H0({ page: e }) {
   }, [e]);
   if (
     ((0, X.useEffect)(() => {
-      chrome.storage.local.get(`role`).then((e) => n(e.role ?? null));
+      chrome.storage.local
+        .get([`role`, `aaSupervisor`])
+        .then((e) =>
+          n(e.role === `vendedor` && e.aaSupervisor === !0 ? `supervisor` : (e.role ?? null)),
+        );
     }, []),
     t === void 0)
   )
     return null;
-  let u = t === `gerente` || t === `vendedor` ? t : null,
+  let u = t === `gerente` || t === `vendedor` || t === `supervisor` ? t : null,
     d = u ? I0[u] : I0.gerente.slice(0, 1),
     f = () => {
       let e = !r;

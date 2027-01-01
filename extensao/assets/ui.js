@@ -914,6 +914,20 @@ function rn(r, a, s, u) {
       }
       return U(`invalido`);
     }
+    case `supervisor`: {
+      let e = a.op;
+      if (s.supervisor !== !0 && s.perms?.supervisor !== !0) return U(`sem_permissao`);
+      if (!e || typeof e != `object` || !aaOpsSupervisor.has(e.t)) return U(`invalido`);
+      if (e.t === `updateSeller` && e.id === s.id && e.patch?.perms) return U(`sem_permissao`);
+      let t;
+      try {
+        t = kn(r, En(e));
+      } catch {
+        return U(`invalido`);
+      }
+      for (let e of Object.keys(r)) e in t || delete r[e];
+      return (Object.assign(r, t), H);
+    }
     case `kit`: {
       let e = a.kit;
       if (!f || !e || !W(e.kitId)) return U(`invalido`);
@@ -2104,9 +2118,20 @@ function kr(e, t, n) {
         !Ar(r, t) &&
         Or.includes(n.visibility) &&
         (i.visibility = n.visibility),
+      n.supervisor !== void 0 && !Ar(r, t) && (i.supervisor = n.supervisor === !0),
       r)
     : e;
 }
+// 1.2.0: o que o Supervisor pode pedir ao PC do gerente (o gerente aplica como se fosse dele).
+var aaOpsSupervisor = new Set([
+  `createTask`, `resolveTask`, `approveTask`, `rejectTask`, `editTask`, `deleteTask`,
+  `addStage`, `updateStage`, `moveStage`, `deleteStage`,
+  `addSeller`, `editSeller`, `updateSeller`, `setSellerAbsent`,
+  `addTagDef`, `setTagColor`, `renameTag`, `removeTag`,
+  `saveKit`, `deleteKit`, `setLeadValue`,
+  `addOrigin`, `renameOrigin`, `removeOrigin`, `moveOrigin`,
+  `approveConclusion`, `returnConclusion`,
+]);
 var Ar = (e, t) =>
   Object.values(e.pcs).some((e) => e.role === `gerente` && e.sellerId === t);
 function jr(e, t, n) {

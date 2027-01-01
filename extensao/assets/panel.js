@@ -4407,6 +4407,12 @@ function Ar({ sync: t }) {
       [n],
     );
   (0, q.useEffect)(() => {
+    // 1.2.0: o painel geral usa isto para mostrar as páginas do Supervisor.
+    try {
+      chrome.storage.local.set({ aaSupervisor: o === `vendedor` && u?.perms?.supervisor === !0 });
+    } catch {}
+  }, [o, u?.perms?.supervisor]);
+  (0, q.useEffect)(() => {
     // 1.2.0: o painel geral (Pendências) pede para abrir a conversa de um contato aqui.
     let e = (e) => {
       e?.t === `aa:openChat` && typeof e.chatId == `string` && At(e.chatId);
@@ -4918,7 +4924,7 @@ function Ar({ sync: t }) {
                     list: fe,
                     onChanged: Ge,
                     team:
-                      o === `gerente` && t.folder
+                      (o === `gerente` || u?.perms?.supervisor === !0) && t.folder
                         ? {
                             sellers: an.filter((e) => e.id !== u?.id),
                             folder: t.folder,
@@ -5138,7 +5144,13 @@ async function Nr() {
                         }),
                       ),
                     !0)
-                  : e?.t === `group:req` && t === `vendedor`
+                  : e?.t === `group:op` && t === `vendedor`
+                    ? (p.request({ kind: `supervisor`, op: e.op }).then(
+                        () => r({ ok: !0 }),
+                        () => r({ ok: !1, error: `Não foi possível enviar ao gerente.` }),
+                      ),
+                      !0)
+                    : e?.t === `group:req` && t === `vendedor`
                     ? (p.request(e.req).then(
                         () => r({ ok: !0 }),
                         (e) =>
