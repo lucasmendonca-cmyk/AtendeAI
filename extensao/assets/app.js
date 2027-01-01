@@ -23815,8 +23815,31 @@ var _0 = (e) =>
       minute: `2-digit`,
     }),
   v0 = `rounded-md border border-gray-300 p-1 text-sm`;
+// 1.2.0: abre a conversa do contato na aba do WhatsApp Web (o mini painel de lá faz a troca).
+async function aaAbrirConversa(e) {
+  try {
+    let [t] = await chrome.tabs.query({ url: `https://web.whatsapp.com/*` });
+    if (!t) {
+      await chrome.tabs.create({ url: `https://web.whatsapp.com/` });
+      return;
+    }
+    (await chrome.tabs.update(t.id, { active: !0 }),
+      t.windowId !== void 0 &&
+        (await chrome.windows.update(t.windowId, { focused: !0 }).catch(() => {})));
+    await chrome.runtime.sendMessage({ t: `aa:openChat`, chatId: e }).catch(() => {});
+  } catch {}
+}
+// 1.2.0: pedido do vendedor (resolver/editar pendência) vai pelo WhatsApp Web aberto neste PC.
+async function aaPedidoVendedor(e) {
+  let t;
+  try {
+    t = await chrome.runtime.sendMessage({ t: `group:req`, req: e });
+  } catch {}
+  if (!t?.ok)
+    throw Error(t?.error || `Abra o WhatsApp Web neste computador para enviar ao gerente.`);
+}
 function y0({ groupOpts: t } = {}) {
-  let { view: n, update: r } = Ot(t),
+  let { view: n, update: r, reload: aaRecarregar } = Ot(t),
     [i, a] = (0, X.useState)(null),
     [o, s] = (0, X.useState)(`abertas`),
     [c, l] = (0, X.useState)(``),
@@ -23824,7 +23847,13 @@ function y0({ groupOpts: t } = {}) {
     [f, p] = (0, X.useState)(``),
     [m, h] = (0, X.useState)(``),
     [g, _] = (0, X.useState)(``),
-    [v, y] = (0, X.useState)(``);
+    [v, y] = (0, X.useState)(``),
+    [aaBusca, aaSetBusca] = (0, X.useState)(``),
+    [aaEd, aaSetEd] = (0, X.useState)(null),
+    [aaEdT, aaSetEdT] = (0, X.useState)(``),
+    [aaEdD, aaSetEdD] = (0, X.useState)(``),
+    [aaErro, aaSetErro] = (0, X.useState)(null),
+    [aaNova, aaSetNova] = (0, X.useState)(!1);
   (0, X.useEffect)(() => {
     (async () => {
       let [e, t] = await Promise.all([
@@ -23852,13 +23881,45 @@ function y0({ groupOpts: t } = {}) {
     });
   let E = (e) => b.sellers.find((t) => t.id === e)?.name ?? `(removido)`,
     D = (e) => b.leads[e]?.name || e.replace(/@.*/, ``),
-    O = (
-      o === `aguardando`
-        ? T.aguardando
-        : o === `atrasadas`
-          ? T.abertas.filter((e) => S(e, w))
-          : T.abertas
-    ).filter((e) => !c || e.assignee === c),
+    aaCor = (e) => b.sellers.find((t) => t.id === e)?.color ?? `#9ca3af`,
+    aaSit = (e) =>
+      e.state === `resolvida`
+        ? `aguardando`
+        : S(e, w)
+          ? `atrasadas`
+          : e.rejectReason
+            ? `recusadas`
+            : `prazo`,
+    aaQ = aaBusca.trim().toLowerCase(),
+    O = Object.values(b.tasks ?? {})
+      .filter(
+        (e) =>
+          (e.state === `aberta` || e.state === `resolvida`) &&
+          (x || (!!C && e.assignee === C)) &&
+          (!c || e.assignee === c) &&
+          (o === `abertas` || aaSit(e) === o) &&
+          (!aaQ ||
+            e.text.toLowerCase().includes(aaQ) ||
+            D(e.leadId).toLowerCase().includes(aaQ)),
+      )
+      .sort((e, t) => Date.parse(e.dueAt) - Date.parse(t.dueAt)),
+    aaGrupos = [
+      [`atrasadas`, `Atrasadas`, `clock`],
+      [`aguardando`, `Aguardando aprovação`, `checklist`],
+      [`recusadas`, `Recusadas`, `x`],
+      [`prazo`, `No prazo`, `check`],
+    ],
+    aaAgir = async (e, t) => {
+      aaSetErro(null);
+      try {
+        if (x) {
+          if (!(await r(e))) return !1;
+        } else (await aaPedidoVendedor(t), setTimeout(() => void aaRecarregar?.(), 1500));
+        return !0;
+      } catch (e) {
+        return (aaSetErro(e?.message || `Não foi possível.`), !1);
+      }
+    },
     k =
       !!f &&
       !!m &&
@@ -23883,54 +23944,60 @@ function y0({ groupOpts: t } = {}) {
           className: `text-sm text-red-700`,
           children: n.error,
         }),
-      x &&
-        (0, Z.jsxs)(Z.Fragment, {
-          children: [
-            (0, Z.jsxs)(`div`, {
-              className: `flex flex-wrap items-center gap-2`,
+      (0, Z.jsxs)(`div`, {
+        className: `flex flex-wrap items-center gap-2`,
+        children: [
+          x &&
+            (0, Z.jsxs)(`select`, {
+              "aria-label": `Vendedor`,
+              className: v0,
+              value: c,
+              onChange: (e) => l(e.target.value),
               children: [
-                (0, Z.jsx)(`div`, {
-                  role: `tablist`,
-                  "aria-label": `Situação`,
-                  className: `flex gap-1`,
-                  children: A.map(([e, t, n]) =>
-                    (0, Z.jsxs)(
-                      `button`,
-                      {
-                        type: `button`,
-                        role: `tab`,
-                        "aria-selected": o === e,
-                        onClick: () => s(e),
-                        className: `rounded-md border px-3 py-1 text-sm ${o === e ? `border-primary bg-primary text-white` : `border-gray-300 bg-white`}`,
-                        children: [t, ` (`, n, `)`],
-                      },
-                      e,
-                    ),
-                  ),
-                }),
-                (0, Z.jsxs)(`label`, {
-                  className: `flex items-center gap-1 text-sm`,
-                  children: [
-                    `Vendedor`,
-                    (0, Z.jsxs)(`select`, {
-                      className: v0,
-                      value: c,
-                      onChange: (e) => l(e.target.value),
-                      children: [
-                        (0, Z.jsx)(`option`, { value: ``, children: `Todos` }),
-                        b.sellers.map((e) =>
-                          (0, Z.jsx)(
-                            `option`,
-                            { value: e.id, children: z(e) },
-                            e.id,
-                          ),
-                        ),
-                      ],
-                    }),
-                  ],
-                }),
+                (0, Z.jsx)(`option`, { value: ``, children: `Todos os vendedores` }),
+                b.sellers.map((e) =>
+                  (0, Z.jsx)(`option`, { value: e.id, children: z(e) }, e.id),
+                ),
               ],
             }),
+          (0, Z.jsx)(`select`, {
+            "aria-label": `Situação`,
+            className: v0,
+            value: o,
+            onChange: (e) => s(e.target.value),
+            children: [
+              [`abertas`, `Todas em aberto`],
+              [`atrasadas`, `Atrasadas`],
+              [`aguardando`, `Aguardando aprovação`],
+              [`recusadas`, `Recusadas`],
+              [`prazo`, `No prazo`],
+            ].map(([e, t]) => (0, Z.jsx)(`option`, { value: e, children: t }, e)),
+          }),
+          (0, Z.jsx)(`input`, {
+            className: `${v0} min-w-0 flex-1`,
+            placeholder: `Buscar contato ou texto`,
+            "aria-label": `Buscar`,
+            value: aaBusca,
+            onChange: (e) => aaSetBusca(e.target.value),
+          }),
+          x &&
+            (0, Z.jsx)(e, {
+              variant: `ghost`,
+              className: `aa-icon-btn`,
+              "aria-label": `Nova pendência`,
+              title: `Nova pendência`,
+              "aria-expanded": aaNova,
+              onClick: () => aaSetNova((e) => !e),
+              children: (0, Z.jsx)(N, { name: aaNova ? `x` : `plus`, size: 16 }),
+            }),
+        ],
+      }),
+      aaErro &&
+        (0, Z.jsx)(`p`, { role: `alert`, className: `text-sm text-red-700`, children: aaErro }),
+      x &&
+        aaNova &&
+        (0, Z.jsxs)(Z.Fragment, {
+          children: [
             (0, Z.jsxs)(`form`, {
               className: `flex flex-wrap items-end gap-2 rounded-md border border-gray-200 p-3 text-sm`,
               onSubmit: (e) => {
@@ -24035,7 +24102,213 @@ function y0({ groupOpts: t } = {}) {
             className: `text-sm text-gray-500`,
             children: `Nenhuma pendência aqui.`,
           })
-        : (0, Z.jsx)(`ul`, {
+        : (0, Z.jsx)(`div`, {
+            className: `rounded-lg border border-gray-200 bg-white px-4 pb-2`,
+            children: aaGrupos.map(([k, rot, ic]) => {
+              let L = O.filter((e) => aaSit(e) === k);
+              return L.length === 0
+                ? null
+                : (0, Z.jsxs)(
+                    `section`,
+                    {
+                      children: [
+                        (0, Z.jsxs)(`h2`, {
+                          className: `aa-pgroup`,
+                          children: [(0, Z.jsx)(N, { name: ic, size: 14 }), `${rot} · ${L.length}`],
+                        }),
+                        L.map((t) => {
+                          let n = u[t.id] ?? ``,
+                            i = aaEd === t.id,
+                            aaDono = x || t.assignee === C;
+                          return (0, Z.jsxs)(
+                            `div`,
+                            {
+                              className: `aa-prow`,
+                              children: [
+                                (0, Z.jsx)(`span`, {
+                                  className: `aa-dot`,
+                                  style: { background: aaCor(t.assignee) },
+                                }),
+                                i
+                                  ? (0, Z.jsxs)(`div`, {
+                                      className: `aa-prow-main flex flex-wrap items-center gap-2`,
+                                      children: [
+                                        (0, Z.jsx)(`input`, {
+                                          className: `${v0} min-w-0 flex-1`,
+                                          "aria-label": `Texto da pendência`,
+                                          maxLength: 200,
+                                          value: aaEdT,
+                                          onChange: (e) => aaSetEdT(e.target.value),
+                                        }),
+                                        (0, Z.jsx)(`input`, {
+                                          type: `datetime-local`,
+                                          className: v0,
+                                          "aria-label": `Prazo`,
+                                          value: aaEdD,
+                                          onChange: (e) => aaSetEdD(e.target.value),
+                                        }),
+                                      ],
+                                    })
+                                  : (0, Z.jsxs)(`div`, {
+                                      className: `aa-prow-main`,
+                                      children: [
+                                        (0, Z.jsxs)(`div`, {
+                                          className: `flex flex-wrap items-center gap-2`,
+                                          children: [
+                                            (0, Z.jsx)(`span`, {
+                                              className: `font-medium`,
+                                              children: D(t.leadId),
+                                            }),
+                                            (0, Z.jsx)(`span`, {
+                                              className: `aa-tag ${k === `atrasadas` ? `aa-tag-danger` : k === `recusadas` ? `aa-tag-warn` : k === `aguardando` ? `aa-tag-ok` : `aa-tag-neutral`}`,
+                                              children: k === `aguardando` ? `resolvida` : k === `recusadas` ? `recusada` : _0(t.dueAt),
+                                            }),
+                                          ],
+                                        }),
+                                        (0, Z.jsxs)(`p`, {
+                                          className: `text-xs text-gray-600`,
+                                          children: [
+                                            k === `recusadas` ? `"${t.rejectReason}"` : t.text,
+                                            x ? ` · ${E(t.assignee)}` : ``,
+                                            k === `recusadas` || k === `atrasadas` ? ` · prazo ${_0(t.dueAt)}` : ``,
+                                          ],
+                                        }),
+                                        k === `recusadas` &&
+                                          (0, Z.jsx)(`p`, {
+                                            className: `text-xs text-gray-600`,
+                                            children: t.text,
+                                          }),
+                                      ],
+                                    }),
+                                (0, Z.jsx)(e, {
+                                  variant: `ghost`,
+                                  className: `aa-icon-btn`,
+                                  "aria-label": `Abrir conversa de ${D(t.leadId)}`,
+                                  title: `Abrir conversa`,
+                                  onClick: () => void aaAbrirConversa(t.leadId),
+                                  children: (0, Z.jsx)(N, { name: `externalLink`, size: 16 }),
+                                }),
+                                i
+                                  ? (0, Z.jsxs)(Z.Fragment, {
+                                      children: [
+                                        (0, Z.jsx)(e, {
+                                          variant: `ghost`,
+                                          className: `aa-icon-btn`,
+                                          "aria-label": `Salvar`,
+                                          title: `Salvar`,
+                                          disabled: !aaEdT.trim() || !aaEdD,
+                                          onClick: () => {
+                                            let e = new Date(aaEdD).toISOString();
+                                            aaAgir(
+                                              { t: `editTask`, id: t.id, text: aaEdT.trim(), dueAt: e },
+                                              { kind: `pendencia`, task: { op: `editar`, id: t.id, text: aaEdT.trim(), dueAt: e } },
+                                            ).then((e) => e && aaSetEd(null));
+                                          },
+                                          children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+                                        }),
+                                        (0, Z.jsx)(e, {
+                                          variant: `ghost`,
+                                          className: `aa-icon-btn`,
+                                          "aria-label": `Cancelar`,
+                                          title: `Cancelar`,
+                                          onClick: () => aaSetEd(null),
+                                          children: (0, Z.jsx)(N, { name: `x`, size: 16 }),
+                                        }),
+                                      ],
+                                    })
+                                  : t.state === `aberta` && aaDono
+                                    ? (0, Z.jsxs)(Z.Fragment, {
+                                        children: [
+                                          (0, Z.jsx)(e, {
+                                            variant: `ghost`,
+                                            className: `aa-icon-btn`,
+                                            "aria-label": `Editar ${t.text}`,
+                                            title: `Editar`,
+                                            onClick: () => {
+                                              let e = new Date(t.dueAt),
+                                                n = (e) => String(e).padStart(2, `0`);
+                                              (aaSetEdT(t.text),
+                                                aaSetEdD(
+                                                  `${e.getFullYear()}-${n(e.getMonth() + 1)}-${n(e.getDate())}T${n(e.getHours())}:${n(e.getMinutes())}`,
+                                                ),
+                                                aaSetEd(t.id));
+                                            },
+                                            children: (0, Z.jsx)(N, { name: `pencil`, size: 16 }),
+                                          }),
+                                          (0, Z.jsx)(e, {
+                                            variant: `ghost`,
+                                            className: `aa-icon-btn`,
+                                            "aria-label": `Resolver ${t.text}`,
+                                            title: `Resolver`,
+                                            onClick: () =>
+                                              void aaAgir(
+                                                { t: `resolveTask`, id: t.id },
+                                                { kind: `pendencia`, task: { op: `resolver`, id: t.id } },
+                                              ),
+                                            children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+                                          }),
+                                          x &&
+                                            (0, Z.jsx)(e, {
+                                              variant: `ghost`,
+                                              className: `aa-icon-btn`,
+                                              "aria-label": `Excluir ${t.text}`,
+                                              title: `Excluir`,
+                                              onClick: () => void r({ t: `deleteTask`, id: t.id }),
+                                              children: (0, Z.jsx)(N, { name: `trash`, size: 16 }),
+                                            }),
+                                        ],
+                                      })
+                                    : x && t.state === `resolvida`
+                                      ? (0, Z.jsxs)(Z.Fragment, {
+                                          children: [
+                                            (0, Z.jsx)(e, {
+                                              variant: `ghost`,
+                                              className: `aa-icon-btn`,
+                                              "aria-label": `Aprovar ${t.text}`,
+                                              title: `Aprovar`,
+                                              onClick: () => void r({ t: `approveTask`, id: t.id }),
+                                              children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+                                            }),
+                                            (0, Z.jsx)(`input`, {
+                                              className: `${v0} w-32`,
+                                              placeholder: `Motivo`,
+                                              "aria-label": `Motivo para recusar ${t.text}`,
+                                              value: n,
+                                              onChange: (e) => d((n) => ({ ...n, [t.id]: e.target.value })),
+                                            }),
+                                            (0, Z.jsx)(e, {
+                                              variant: `ghost`,
+                                              className: `aa-icon-btn`,
+                                              "aria-label": `Recusar ${t.text}`,
+                                              title: `Recusar`,
+                                              disabled: !n.trim(),
+                                              onClick: () =>
+                                                void r({ t: `rejectTask`, id: t.id, reason: n.trim() }).then((e) => {
+                                                  e && d((e) => ({ ...e, [t.id]: `` }));
+                                                }),
+                                              children: (0, Z.jsx)(N, { name: `x`, size: 16 }),
+                                            }),
+                                          ],
+                                        })
+                                      : t.state === `resolvida`
+                                        ? (0, Z.jsx)(`span`, {
+                                            className: `aa-tag aa-tag-info`,
+                                            children: `com o gerente`,
+                                          })
+                                        : null,
+                              ],
+                            },
+                            t.id,
+                          );
+                        }),
+                      ],
+                    },
+                    k,
+                  );
+            }),
+          }),
+      !1 &&
+        (0, Z.jsx)(`ul`, {
             className: `space-y-2`,
             children: O.map((t) => {
               let n = u[t.id] ?? ``,
@@ -24124,11 +24397,6 @@ function y0({ groupOpts: t } = {}) {
               );
             }),
           }),
-      !x &&
-        (0, Z.jsx)(`p`, {
-          className: `text-xs text-gray-500`,
-          children: `Para resolver uma pendência, abra o contato no WhatsApp Web e use a gaveta Pendências.`,
-        }),
     ],
   });
 }

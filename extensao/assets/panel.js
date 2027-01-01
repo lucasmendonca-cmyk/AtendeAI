@@ -3303,6 +3303,7 @@ function dr({
   onTake: c,
   onCreate: l,
   onResolve: u,
+  hideList: aaOcultar = !1,
 }) {
   let [d, f] = (0, q.useState)(``),
     [p, m] = (0, q.useState)(``),
@@ -3417,7 +3418,8 @@ function dr({
           className: `text-xs text-red-700`,
           children: b,
         }),
-      C.length > 0 &&
+      !aaOcultar &&
+        C.length > 0 &&
         (0, $.jsx)(`ul`, {
           className: `space-y-1`,
           children: C.map((e) =>
@@ -3444,7 +3446,9 @@ function dr({
             ),
           ),
         }),
-      S.length === 0
+      aaOcultar
+        ? null
+        : S.length === 0
         ? C.length === 0 &&
           (0, $.jsx)(`p`, {
             className: `text-sm text-gray-500`,
@@ -3487,6 +3491,247 @@ function dr({
               );
             }),
           }),
+    ],
+  });
+}
+// 1.2.0: aba Pendências do mini painel: lista todas as pendências da pessoa (gerente vê todas),
+// em cards pequenos; clicar expande, abre a conversa e mostra as ações.
+var aaLocalDT = (e) => {
+  let t = new Date(e);
+  if (!Number.isFinite(t.getTime())) return ``;
+  let n = (e) => String(e).padStart(2, `0`);
+  return `${t.getFullYear()}-${n(t.getMonth() + 1)}-${n(t.getDate())}T${n(t.getHours())}:${n(t.getMinutes())}`;
+};
+function aaSituacao(e, t) {
+  return e.state === `resolvida`
+    ? { k: `aguardando`, label: `aguardando aprovação`, cls: `aa-tag-info` }
+    : g(e, t)
+      ? { k: `atrasada`, label: `atrasada`, cls: `aa-tag-danger` }
+      : e.rejectReason
+        ? { k: `recusada`, label: `recusada`, cls: `aa-tag-warn` }
+        : { k: `prazo`, label: ur(e.dueAt), cls: `aa-tag-neutral` };
+}
+function aaPendMini({
+  items: t,
+  now: n,
+  isManager: r,
+  onOpen: i,
+  onResolve: a,
+  onEdit: o,
+  onApprove: s,
+  onReject: c,
+  children: l,
+}) {
+  let [u, d] = (0, q.useState)(null),
+    [f, p] = (0, q.useState)(null),
+    [m, h] = (0, q.useState)(``),
+    [_, v] = (0, q.useState)(``),
+    [y, b] = (0, q.useState)(``),
+    [x, S] = (0, q.useState)(!1),
+    [C2, w2] = (0, q.useState)(null),
+    T = { atrasada: 0, recusada: 1, aguardando: 2, prazo: 3 },
+    E = [...t].sort(
+      (e, t) =>
+        T[aaSituacao(e.t, n).k] - T[aaSituacao(t.t, n).k] ||
+        Date.parse(e.t.dueAt) - Date.parse(t.t.dueAt),
+    ),
+    D = async (e) => {
+      (S(!0), w2(null));
+      try {
+        (await e(), p(null), b(``));
+      } catch (e) {
+        w2(`Não foi possível: ${e?.message || `tente de novo.`}`);
+      } finally {
+        S(!1);
+      }
+    };
+  return (0, $.jsxs)(`section`, {
+    "aria-label": `Pendências`,
+    className: `space-y-2 p-3`,
+    children: [
+      C2 &&
+        (0, $.jsx)(`p`, { role: `alert`, className: `text-xs text-red-700`, children: C2 }),
+      E.length === 0 &&
+        (0, $.jsx)(`p`, {
+          className: `text-sm text-gray-500`,
+          children: `Nenhuma pendência aberta.`,
+        }),
+      E.map(({ t: e, leadName: t, color: l2, ownerName: g2 }) => {
+        let m2 = aaSituacao(e, n),
+          h2 = u === e.id,
+          _2 = f === e.id,
+          v2 = e.state === `aberta`;
+        return (0, $.jsxs)(
+          `div`,
+          {
+            className: `aa-pcard ${h2 ? `aa-pcard-open` : ``}`,
+            children: [
+              (0, $.jsxs)(`button`, {
+                type: `button`,
+                className: `aa-pcard-head`,
+                "aria-expanded": h2,
+                onClick: () => {
+                  (d(h2 ? null : e.id), p(null), h2 || i(e.leadId));
+                },
+                children: [
+                  (0, $.jsxs)(`span`, {
+                    className: `aa-pcard-row`,
+                    children: [
+                      (0, $.jsx)(`span`, {
+                        className: `aa-dot`,
+                        style: { background: l2 || `#9ca3af` },
+                      }),
+                      (0, $.jsx)(`span`, { className: `aa-pcard-name`, children: t }),
+                      (0, $.jsx)(`span`, { className: `aa-tag ${m2.cls}`, children: m2.label }),
+                      (0, $.jsx)(C, { name: h2 ? `chevronUp` : `chevronDown`, size: 14 }),
+                    ],
+                  }),
+                  !h2 &&
+                    (0, $.jsx)(`span`, { className: `aa-pcard-text`, children: e.text }),
+                ],
+              }),
+              h2 &&
+                (0, $.jsxs)(`div`, {
+                  className: `aa-pcard-body`,
+                  children: [
+                    _2
+                      ? (0, $.jsxs)(`div`, {
+                          className: `space-y-1`,
+                          children: [
+                            (0, $.jsx)(`input`, {
+                              "aria-label": `Texto da pendência`,
+                              className: `w-full rounded-md border border-gray-300 p-1 text-sm`,
+                              maxLength: 200,
+                              value: m,
+                              onChange: (e) => h(e.target.value),
+                            }),
+                            (0, $.jsx)(`input`, {
+                              type: `datetime-local`,
+                              "aria-label": `Prazo`,
+                              className: `w-full rounded-md border border-gray-300 p-1 text-sm`,
+                              value: _,
+                              onChange: (e) => v(e.target.value),
+                            }),
+                            (0, $.jsxs)(`div`, {
+                              className: `aa-pcard-actions`,
+                              children: [
+                                (0, $.jsx)(`button`, {
+                                  type: `button`,
+                                  className: `aa-pbtn`,
+                                  disabled: x || !m.trim() || !_,
+                                  "aria-label": `Salvar`,
+                                  title: `Salvar`,
+                                  onClick: () =>
+                                    void D(() => o(e.id, m.trim(), new Date(_).toISOString())),
+                                  children: (0, $.jsx)(C, { name: `check`, size: 16 }),
+                                }),
+                                (0, $.jsx)(`button`, {
+                                  type: `button`,
+                                  className: `aa-pbtn`,
+                                  "aria-label": `Cancelar`,
+                                  title: `Cancelar`,
+                                  onClick: () => p(null),
+                                  children: (0, $.jsx)(C, { name: `x`, size: 16 }),
+                                }),
+                              ],
+                            }),
+                          ],
+                        })
+                      : (0, $.jsxs)(`div`, {
+                          children: [
+                            (0, $.jsx)(`p`, { className: `text-sm`, children: e.text }),
+                            (0, $.jsxs)(`p`, {
+                              className: `text-xs text-gray-600`,
+                              children: [
+                                `Prazo: `,
+                                ur(e.dueAt),
+                                g2 ? ` · ${g2}` : ``,
+                                e.editedAt ? ` · editada` : ``,
+                              ],
+                            }),
+                            e.rejectReason &&
+                              v2 &&
+                              (0, $.jsxs)(`p`, {
+                                className: `text-xs text-red-700`,
+                                children: [`Recusada: `, e.rejectReason],
+                              }),
+                          ],
+                        }),
+                    !_2 &&
+                      (0, $.jsxs)(`div`, {
+                        className: `aa-pcard-actions`,
+                        children: [
+                          (0, $.jsxs)(`button`, {
+                            type: `button`,
+                            className: `aa-pbtn aa-pbtn-wide`,
+                            onClick: () => i(e.leadId),
+                            children: [(0, $.jsx)(C, { name: `externalLink`, size: 14 }), ` Abrir conversa`],
+                          }),
+                          v2 &&
+                            (0, $.jsx)(`button`, {
+                              type: `button`,
+                              className: `aa-pbtn`,
+                              disabled: x,
+                              "aria-label": `Resolver`,
+                              title: `Resolver`,
+                              onClick: () => void D(() => a(e.id)),
+                              children: (0, $.jsx)(C, { name: `check`, size: 16 }),
+                            }),
+                          v2 &&
+                            (0, $.jsx)(`button`, {
+                              type: `button`,
+                              className: `aa-pbtn`,
+                              "aria-label": `Editar`,
+                              title: `Editar`,
+                              onClick: () => {
+                                (h(e.text), v(aaLocalDT(e.dueAt)), p(e.id));
+                              },
+                              children: (0, $.jsx)(C, { name: `pencil`, size: 16 }),
+                            }),
+                          r &&
+                            e.state === `resolvida` &&
+                            (0, $.jsx)(`button`, {
+                              type: `button`,
+                              className: `aa-pbtn`,
+                              disabled: x,
+                              "aria-label": `Aprovar`,
+                              title: `Aprovar`,
+                              onClick: () => void D(() => s(e.id)),
+                              children: (0, $.jsx)(C, { name: `check`, size: 16 }),
+                            }),
+                        ],
+                      }),
+                    r &&
+                      e.state === `resolvida` &&
+                      (0, $.jsxs)(`div`, {
+                        className: `aa-pcard-actions`,
+                        children: [
+                          (0, $.jsx)(`input`, {
+                            className: `min-w-0 flex-1 rounded-md border border-gray-300 p-1 text-sm`,
+                            placeholder: `Motivo para recusar`,
+                            "aria-label": `Motivo para recusar`,
+                            value: y,
+                            onChange: (e) => b(e.target.value),
+                          }),
+                          (0, $.jsx)(`button`, {
+                            type: `button`,
+                            className: `aa-pbtn`,
+                            disabled: x || !y.trim(),
+                            "aria-label": `Recusar`,
+                            title: `Recusar`,
+                            onClick: () => void D(() => c(e.id, y.trim())),
+                            children: (0, $.jsx)(C, { name: `x`, size: 16 }),
+                          }),
+                        ],
+                      }),
+                  ],
+                }),
+            ],
+          },
+          e.id,
+        );
+      }),
+      l,
     ],
   });
 }
@@ -4151,8 +4396,22 @@ function Ar({ sync: t }) {
         (n.send({ t: `wa:openChat`, chatId: e }), Dt.current(`lead`));
       },
       [n],
-    ),
-    Mt = (e) => {
+    );
+  (0, q.useEffect)(() => {
+    // 1.2.0: o painel geral (Pendências) pede para abrir a conversa de um contato aqui.
+    let e = (e) => {
+      e?.t === `aa:openChat` && typeof e.chatId == `string` && At(e.chatId);
+    };
+    try {
+      chrome.runtime.onMessage.addListener(e);
+    } catch {}
+    return () => {
+      try {
+        chrome.runtime.onMessage.removeListener(e);
+      } catch {}
+    };
+  }, [At]);
+  let Mt = (e) => {
       ((y.current = !0),
         v(e),
         yt({ panelDocked: e }).catch((e) =>
@@ -4317,6 +4576,26 @@ function Ar({ sync: t }) {
             (e) => e.leadId === z && (o === `gerente` || e.assignee === u?.id),
           )
         : [],
+    aaPendItens = r.state?.tasks
+      ? Object.values(r.state.tasks)
+          .filter(
+            (e) =>
+              (e.state === `aberta` || e.state === `resolvida`) &&
+              (o === `gerente` || (!!u && e.assignee === u.id)),
+          )
+          .map((e) => {
+            let t = s.find((t) => t.id === e.assignee);
+            return {
+              t: e,
+              leadName:
+                r.state.leads?.[e.leadId]?.name ||
+                ce.find((t) => t.chatId === e.leadId)?.name ||
+                String(e.leadId).replace(/@.*/, ``),
+              color: t?.color,
+              ownerName: o === `gerente` ? (t?.name ?? `(removido)`) : ``,
+            };
+          })
+      : [],
     Q = B?.ownerId ?? null,
     $t = !!t.client && (o === `gerente` || (!!u && Q === u.id)),
     en = o === `vendedor` && !!u && !Q,
@@ -4568,26 +4847,60 @@ function Ar({ sync: t }) {
                   ],
                 }),
               d === `pendencias` &&
-                ln(
-                  () =>
-                    (0, $.jsx)(
-                      dr,
-                      {
-                        tasks: Qt,
-                        now: at,
-                        canCreate: $t,
-                        notice: rn,
-                        people: o === `gerente` ? an : void 0,
-                        defaultAssignee: Q,
-                        onCreate: sn,
-                        onResolve: cn,
-                        pending: ft.filter((e) => e.leadId === z),
-                        onTake: tn ? () => ut(z, J) : void 0,
-                      },
-                      z,
-                    ),
-                  !0,
-                ),
+                (0, $.jsx)(aaPendMini, {
+                  items: aaPendItens,
+                  now: at,
+                  isManager: o === `gerente`,
+                  onOpen: At,
+                  onResolve: async (e) => {
+                    (await cn(e), o === `gerente` ? X() : await mt());
+                  },
+                  onEdit: async (e, n, r) => {
+                    if (!t.client) return;
+                    o === `gerente`
+                      ? (await on(t.client.applyOp({ t: `editTask`, id: e, text: n, dueAt: r })), X())
+                      : (await t.client.request({
+                          kind: `pendencia`,
+                          task: { op: `editar`, id: e, text: n, dueAt: r },
+                        }),
+                        await mt());
+                  },
+                  onApprove: async (e) => {
+                    t.client && (await on(t.client.applyOp({ t: `approveTask`, id: e })), X());
+                  },
+                  onReject: async (e, n) => {
+                    t.client &&
+                      (await on(t.client.applyOp({ t: `rejectTask`, id: e, reason: n })), X());
+                  },
+                  children:
+                    Jt && z && $t
+                      ? (0, $.jsxs)(`div`, {
+                          className: `aa-pcard-new`,
+                          children: [
+                            (0, $.jsxs)(`p`, {
+                              className: `text-xs font-medium text-gray-600`,
+                              children: [`Nova pendência para `, J || `este contato`],
+                            }),
+                            (0, $.jsx)(
+                              dr,
+                              {
+                                tasks: Qt,
+                                now: at,
+                                canCreate: $t,
+                                notice: rn,
+                                people: o === `gerente` ? an : void 0,
+                                defaultAssignee: Q,
+                                onCreate: sn,
+                                onResolve: cn,
+                                pending: ft.filter((e) => e.leadId === z),
+                                hideList: !0,
+                              },
+                              z,
+                            ),
+                          ],
+                        })
+                      : null,
+                }),
               d === `respostas` &&
                 (0, $.jsx)(`div`, {
                   children: (0, $.jsx)(On, {
@@ -4816,8 +5129,18 @@ async function Nr() {
                         }),
                       ),
                     !0)
-                  : e?.t === `sync:call` &&
-                    (kt(m, e.call).then(r, () => r(void 0)), !0),
+                  : e?.t === `group:req` && t === `vendedor`
+                    ? (p.request(e.req).then(
+                        () => r({ ok: !0 }),
+                        (e) =>
+                          r({
+                            ok: !1,
+                            error: String(e?.message || `Não foi possível enviar ao gerente.`),
+                          }),
+                      ),
+                      !0)
+                    : e?.t === `sync:call` &&
+                      (kt(m, e.call).then(r, () => r(void 0)), !0),
               );
             },
           })

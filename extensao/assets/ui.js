@@ -888,6 +888,30 @@ function rn(r, a, s, u) {
               H)
             : U(`sem_permissao`);
       }
+      if (t.op === `editar`) {
+        // 1.2.0: o dono da pendência corrige texto e prazo enquanto ela está aberta.
+        let n = e(r, t.id),
+          i = t.text === void 0 ? void 0 : re(t.text);
+        return !n ||
+          n.state !== `aberta` ||
+          i === null ||
+          (t.dueAt !== void 0 && !Oe(t.dueAt))
+          ? U(`invalido`)
+          : n.assignee === s.id
+            ? ((r.tasks = {
+                ...r.tasks,
+                [n.id]: {
+                  ...n,
+                  ...(i ? { text: i } : {}),
+                  ...(t.dueAt ? { dueAt: t.dueAt } : {}),
+                  editedAt: u,
+                  editedBy: s.id,
+                  updatedAt: u,
+                },
+              }),
+              H)
+            : U(`sem_permissao`);
+      }
       return U(`invalido`);
     }
     case `kit`: {
@@ -1708,6 +1732,7 @@ function Wn(e, t) {
     if (!Oe(t.dueAt)) throw Error(`Data da pendência inválida.`);
     n.dueAt = t.dueAt;
   }
+  n.editedAt = A();
   return Hn(e, t.id, (e) => (e.state === `aprovada` ? null : n));
 }
 function Gn(e, t, n) {
