@@ -25364,8 +25364,47 @@ function A0({
               }),
               (0, Z.jsx)(`div`, {
                 className: `aa-grid-2`,
-                children: Object.keys(ge)
-                .filter((e) => e !== `etiquetas`)
+                children: [
+                  // 1.2.0: "Transferir" e "Distribuir" viraram uma permissão só, com alcance.
+                  (0, Z.jsxs)(
+                    `div`,
+                    {
+                      className: `flex flex-wrap items-center gap-2 text-sm`,
+                      children: [
+                        (0, Z.jsxs)(`label`, {
+                          className: `flex items-center gap-2`,
+                          children: [
+                            (0, Z.jsx)(`input`, {
+                              type: `checkbox`,
+                              role: `switch`,
+                              checked: !!v.transferir,
+                              onChange: (t) =>
+                                y({
+                                  ...v,
+                                  transferir: t.target.checked,
+                                  distribuir: t.target.checked ? !!v.distribuir : !1,
+                                }),
+                            }),
+                            ` Trocar o vendedor do contato`,
+                          ],
+                        }),
+                        v.transferir &&
+                          (0, Z.jsxs)(`select`, {
+                            "aria-label": `Alcance da troca de vendedor`,
+                            className: `rounded-md border border-gray-300 p-1 text-xs`,
+                            value: v.distribuir ? `todos` : `meus`,
+                            onChange: (t) => y({ ...v, distribuir: t.target.value === `todos` }),
+                            children: [
+                              (0, Z.jsx)(`option`, { value: `meus`, children: `só os meus` }),
+                              (0, Z.jsx)(`option`, { value: `todos`, children: `qualquer contato` }),
+                            ],
+                          }),
+                      ],
+                    },
+                    `aa-trocar`,
+                  ),
+                ].concat(Object.keys(ge)
+                .filter((e) => e !== `etiquetas` && e !== `transferir` && e !== `distribuir`)
                 .map((e) =>
                   (0, Z.jsxs)(
                     `label`,
@@ -25384,7 +25423,7 @@ function A0({
                     },
                     e,
                   ),
-                ),
+                )),
               }),
             ],
           }),

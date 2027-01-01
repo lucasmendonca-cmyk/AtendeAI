@@ -1329,9 +1329,9 @@ function _n({
             (0, $.jsxs)(`label`, {
               className: `block text-xs font-medium`,
               children: [
-                `Entregar para`,
+                `Vendedor`,
                 (0, $.jsxs)(`select`, {
-                  "aria-label": `Entregar para`,
+                  "aria-label": `Vendedor do contato`,
                   disabled: !!S,
                   title: S ?? void 0,
                   value: r?.ownerId ?? ``,
@@ -1364,6 +1364,7 @@ function _n({
               children: A,
             }),
           h !== void 0 &&
+            !x &&
             (0, $.jsxs)(`p`, {
               className: `flex items-center gap-2 text-xs`,
               children: [
@@ -2768,10 +2769,10 @@ function er(e, t, n, r) {
       ? i(r)
         ? L
         : n?.perms.transferir
-          ? !r || r.ownerId !== n.id
-            ? `Você só pode transferir os contatos que atende.`
+          ? (!r || r.ownerId !== n.id) && !n.perms.distribuir
+            ? `Você só pode trocar o vendedor dos contatos que atende.`
             : null
-          : `O gerente não liberou a transferência de contatos para você.`
+          : `O gerente não liberou a troca de vendedor para você.`
       : null
     : `Para transferir, conecte a pasta de trabalho do grupo (em Configurações).`;
 }
@@ -2969,7 +2970,7 @@ var ar = [
   { id: `notas`, label: `Anotações`, icon: `note` },
   { id: `pendencias`, label: `Pendências`, icon: `check` },
   { id: `respostas`, label: `Respostas rápidas`, icon: `bolt` },
-  { id: `transferir`, label: `Transferir`, icon: `transfer` },
+  // 1.2.0: Transferir saiu: a troca de vendedor fica no campo Vendedor da aba Lead.
   { id: `bot`, label: `Bot neste lead`, icon: `bot` },
   // 1.1.0: Sugestões do gerente saiu do mini painel; o vendedor responde no painel geral.
 ];
@@ -4823,7 +4824,7 @@ function Ar({ sync: t }) {
                             onChanged: X,
                             owner: Yt,
                             notes: !1,
-                            access: Y,
+                            access: Y ?? (o === `vendedor` && u?.perms?.distribuir ? `ler` : null),
                             actions: tt,
                             funnel: c,
                             origins: l,

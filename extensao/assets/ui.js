@@ -1319,14 +1319,14 @@ var wn = {
     distribuir: !0,
   },
   Tn = {
-    transferir: `Transferir contatos para outros vendedores`,
+    transferir: `Trocar o vendedor dos próprios contatos`,
     moverFunil: `Mudar a etapa do funil`,
     pegarFila: `Pegar contatos da fila`,
     etiquetas: `Criar e editar etiquetas`,
     importarCsv: `Importar contatos por planilha (CSV)`,
     dashProprio: `Ver o próprio painel de resultados`,
     dashGeral: `Ver o painel de resultados geral`,
-    distribuir: `Distribuir contatos entre vendedores`,
+    distribuir: `Trocar o vendedor de qualquer contato`,
   };
 function En(e) {
   let t = (e) =>
