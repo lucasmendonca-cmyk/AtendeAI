@@ -1214,11 +1214,13 @@ function bn(e, t, n) {
 }
 function xn(e, t, n = A(), r = {}) {
   if (r.setor) return bn(e, t, n);
+  // 1.2.0: na equipe sem código o PC só entra depois que o gerente libera (Vendedores → Liberar como…).
   let i = t
     .filter(
       (t) =>
         !e.pcs[t.pcId] &&
-        (!e.removed?.[t.pcId] || (t.rejoin === !0 && t.at > e.removed[t.pcId])),
+        !!e.admit?.[t.pcId] &&
+        (!e.removed?.[t.pcId] || (t.rejoin === !0 && t.at > e.removed[t.pcId]) || e.admit[t.pcId].at > e.removed[t.pcId]),
     )
     .sort((e, t) =>
       e.at < t.at ? -1 : e.at > t.at ? 1 : e.pcId < t.pcId ? -1 : 1,
@@ -1227,6 +1229,22 @@ function xn(e, t, n = A(), r = {}) {
   let a = e;
   for (let e of i) {
     if (fn(a) >= 4) break;
+    let aaAdm = a.admit?.[e.pcId],
+      aaExist =
+        aaAdm?.sellerId &&
+        a.sellers.find(
+          (t) => t.id === aaAdm.sellerId && (!t.pcId || !a.pcs[t.pcId]) && !t.deactivation,
+        );
+    if (aaExist) {
+      let t = structuredClone(a);
+      ((t.sellers.find((e) => e.id === aaExist.id).pcId = e.pcId),
+        (a = gn(t, e.pcId, !0, aaExist.id, n)));
+      let { [e.pcId]: r, ...i } = a.removed ?? {};
+      a.removed = i;
+      let { [e.pcId]: o, ...s } = a.admit ?? {};
+      a.admit = s;
+      continue;
+    }
     let t = new Set(a.sellers.map((e) => e.color)),
       r = cn.find((e) => !t.has(e)) ?? cn[a.sellers.length % cn.length],
       i = {
@@ -1245,8 +1263,34 @@ function xn(e, t, n = A(), r = {}) {
       let { [e.pcId]: t, ...n } = a.removed;
       a.removed = n;
     }
+    if (a.admit?.[e.pcId]) {
+      let { [e.pcId]: t, ...n } = a.admit;
+      a.admit = n;
+    }
   }
   return a;
+}
+// 1.2.0: gerente libera (como vendedor novo ou num cadastro sem PC) ou recusa o pedido de entrada.
+function aaLiberarPc(e, t, n) {
+  if (typeof t != `string` || !t) return e;
+  let r = structuredClone(e);
+  return (
+    (r.admit = {
+      ...(r.admit ?? {}),
+      [t]: { sellerId: typeof n == `string` && n ? n : null, at: A() },
+    }),
+    r
+  );
+}
+function aaRecusarPc(e, t) {
+  if (typeof t != `string` || !t || e.pcs[t]) return e;
+  let n = structuredClone(e),
+    r = A();
+  if (n.admit?.[t]) {
+    let { [t]: e, ...r2 } = n.admit;
+    n.admit = r2;
+  }
+  return ((n.removed = { ...(n.removed ?? {}), [t]: r }), n);
 }
 function Sn(e, t, n, r = A()) {
   let i = e.pcs[t];
@@ -1305,7 +1349,7 @@ function Cn(e) {
       : {
           ok: !1,
           reason: `aguardando_aprovacao`,
-          message: `Conectando ao grupo… aguarde alguns segundos.`,
+          message: `Pedido enviado. Aguardando o gerente liberar este computador (no PC dele: Configurações → Vendedores).`,
         };
 }
 var wn = {
@@ -1370,6 +1414,10 @@ function kn(e, t) {
       return Mr(e, t.sellerId, t.destino);
     case `removePc`:
       return Sn(e, t.pcId, t.destino);
+    case `admitPc`:
+      return aaLiberarPc(e, t.pcId, t.sellerId);
+    case `declinePc`:
+      return aaRecusarPc(e, t.pcId);
     case `setDistribution`:
       return Nr(e, t);
     case `setFollowupCap`:
@@ -1962,6 +2010,7 @@ function Sr(e, t) {
   ((n.pcs = structuredClone(e.pcs)),
     (n.acks = structuredClone(e.acks)),
     e.removed ? (n.removed = { ...e.removed }) : delete n.removed,
+    e.admit ? (n.admit = { ...e.admit }) : delete n.admit,
     e.opIds ? (n.opIds = [...e.opIds]) : delete n.opIds,
     (n.managerHw = e.managerHw ? [...e.managerHw] : null),
     e.access ? (n.access = structuredClone(e.access)) : delete n.access,
@@ -3821,6 +3870,14 @@ function Ba(e) {
           (e) => !u || R(e.waNumber) === R(u),
         ),
         c = _ === null ? f : xn(f, s, a(), { setor: _ });
+      // 1.2.0: pedidos de entrada esperando o gerente (aviso no mini painel do gerente).
+      O.aaEspera = _
+        ? 0
+        : s.filter(
+            (e) =>
+              !f.admit?.[e.pcId] &&
+              (!f.removed?.[e.pcId] || (e.rejoin === !0 && e.at > f.removed[e.pcId])),
+          ).length;
       c !== f && ((x.metaDirty = !0), (o = f = c), await z(o));
       let l = ne(f, e.now());
       l !== f && ((x.metaDirty = !0), (o = f = l), await z(o));

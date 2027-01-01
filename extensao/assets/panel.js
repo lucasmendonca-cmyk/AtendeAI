@@ -3781,6 +3781,14 @@ function wr(e) {
       n.folder === `ok` &&
       !n.managerOnline &&
       t.push(Sr),
+    n &&
+      e.role === `gerente` &&
+      n.aaEspera > 0 &&
+      t.push(
+        n.aaEspera === 1
+          ? `Um computador pediu para entrar na equipe. Libere em Configurações → Vendedores.`
+          : `${n.aaEspera} computadores pediram para entrar na equipe. Libere em Configurações → Vendedores.`,
+      ),
     e.sync?.result && !e.sync.result.ok && t.push(e.sync.result.message),
     e.absent && t.push(Cr),
     t.length ? { messages: t } : null
@@ -3830,7 +3838,7 @@ var Er = {
     message: `Conectando ao grupo… aguarde alguns segundos.`,
   },
   Dr = {
-    aguardando_aprovacao: `Conectando ao grupo`,
+    aguardando_aprovacao: `Aguardando liberação`,
     grupo_cheio: `Grupo completo`,
     numero_diferente: `Número diferente do da empresa`,
     sem_whatsapp: `Entre no WhatsApp Web`,

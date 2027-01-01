@@ -23524,31 +23524,55 @@ function g0() {
             (0, Z.jsxs)(`div`, {
               className: `flex flex-col gap-2`,
               children: [
+                // 1.2.0: entrada simplificada. Equipe = uma pasta, sem código; o gerente libera quem pede.
                 (0, Z.jsx)(e, {
-                  onClick: () => n(`criar`),
-                  children: `Criar setor`,
+                  onClick: () => {
+                    (i(`gerente`), n(`nome`));
+                  },
+                  children: `Sou o gerente: criar equipe`,
                 }),
                 (0, Z.jsx)(`p`, {
                   className: `-mt-1 text-xs text-gray-600`,
-                  children: `Para o gerente que vai montar a equipe.`,
+                  children: `Escolha uma pasta do Google Drive para computador (ou da rede) que a equipe vai compartilhar.`,
                 }),
                 (0, Z.jsx)(e, {
-                  onClick: () => n(`entrar`),
-                  children: `Entrar com código`,
+                  onClick: () => {
+                    (i(`vendedor`), n(`nome`));
+                  },
+                  children: `Entrar numa equipe`,
                 }),
                 (0, Z.jsx)(`p`, {
                   className: `-mt-1 text-xs text-gray-600`,
-                  children: `Para quem recebeu um código do gerente.`,
+                  children: `Escolha a pasta da equipe. O gerente recebe o pedido e libera este computador.`,
                 }),
-                (0, Z.jsx)(e, {
-                  variant: `ghost`,
-                  onClick: () => n(`recuperar`),
-                  children: `Recuperar acesso`,
-                }),
-                (0, Z.jsx)(e, {
-                  variant: `ghost`,
-                  onClick: () => n(`papel`),
-                  children: `Pasta de equipe sem empresa`,
+                (0, Z.jsxs)(`details`, {
+                  className: `rounded-md border border-gray-200 p-2 text-sm`,
+                  children: [
+                    (0, Z.jsx)(`summary`, {
+                      className: `cursor-pointer text-gray-700`,
+                      children: `Empresa com vários setores e códigos de acesso`,
+                    }),
+                    (0, Z.jsxs)(`div`, {
+                      className: `mt-2 flex flex-col gap-2`,
+                      children: [
+                        (0, Z.jsx)(e, {
+                          variant: `ghost`,
+                          onClick: () => n(`criar`),
+                          children: `Criar setor`,
+                        }),
+                        (0, Z.jsx)(e, {
+                          variant: `ghost`,
+                          onClick: () => n(`entrar`),
+                          children: `Entrar com código`,
+                        }),
+                        (0, Z.jsx)(e, {
+                          variant: `ghost`,
+                          onClick: () => n(`recuperar`),
+                          children: `Recuperar acesso`,
+                        }),
+                      ],
+                    }),
+                  ],
                 }),
                 (0, Z.jsx)($1, { kind: `comprar`, machineKey: S }),
               ],
@@ -23815,6 +23839,92 @@ var _0 = (e) =>
       minute: `2-digit`,
     }),
   v0 = `rounded-md border border-gray-300 p-1 text-sm`;
+// 1.2.0: pedidos de entrada na equipe (sem código). O gerente libera como vendedor novo ou num
+// cadastro que ainda não tem PC, ou recusa.
+function aaPedidosEntrada({ waiting: t, state: n, full: r, onAdmit: i, onDecline: a }) {
+  let [o, s] = (0, X.useState)({}),
+    c = n.sellers.filter(
+      (e) => !e.deactivation && (!e.pcId || !n.pcs[e.pcId]) && !Object.values(n.pcs).some((t) => t.sellerId === e.id),
+    );
+  return (0, Z.jsxs)(`div`, {
+    role: `status`,
+    className: `space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900`,
+    children: [
+      (0, Z.jsx)(`p`, {
+        className: `font-medium`,
+        children:
+          t.length === 1 ? `1 computador quer entrar na equipe` : `${t.length} computadores querem entrar na equipe`,
+      }),
+      r &&
+        (0, Z.jsx)(`p`, {
+          className: `text-xs`,
+          children: `A equipe está completa (4 de 4). Remova um PC antes de liberar outro.`,
+        }),
+      t.map((t) => {
+        let l = n.admit?.[t.pcId],
+          u = o[t.pcId] ?? ``;
+        return (0, Z.jsxs)(
+          `div`,
+          {
+            className: `flex flex-wrap items-center gap-2 rounded-md bg-white p-2 text-gray-800`,
+            children: [
+              (0, Z.jsxs)(`span`, {
+                className: `min-w-0 flex-1`,
+                children: [
+                  (0, Z.jsx)(`strong`, { children: t.name || `Computador` }),
+                  ` · WhatsApp …`,
+                  xe(t.waNumber),
+                ],
+              }),
+              l
+                ? (0, Z.jsx)(`span`, {
+                    className: `aa-tag aa-tag-ok`,
+                    children: `liberado, entrando…`,
+                  })
+                : (0, Z.jsxs)(Z.Fragment, {
+                    children: [
+                      (0, Z.jsxs)(`select`, {
+                        "aria-label": `Liberar como`,
+                        className: `rounded-md border border-gray-300 p-1 text-sm`,
+                        value: u,
+                        onChange: (e) => s((n) => ({ ...n, [t.pcId]: e.target.value })),
+                        children: [
+                          (0, Z.jsx)(`option`, { value: ``, children: `Liberar como vendedor novo` }),
+                          c.map((e) =>
+                            (0, Z.jsx)(`option`, { value: e.id, children: `Liberar como ${e.name}` }, e.id),
+                          ),
+                        ],
+                      }),
+                      (0, Z.jsx)(e, {
+                        className: `aa-icon-btn`,
+                        disabled: r,
+                        "aria-label": `Liberar ${t.name}`,
+                        title: `Liberar`,
+                        onClick: () => void i(t.pcId, u || null),
+                        children: (0, Z.jsx)(N, { name: `check`, size: 16 }),
+                      }),
+                      (0, Z.jsx)(e, {
+                        variant: `ghost`,
+                        className: `aa-icon-btn`,
+                        "aria-label": `Recusar ${t.name}`,
+                        title: `Recusar`,
+                        onClick: () => void a(t.pcId),
+                        children: (0, Z.jsx)(N, { name: `x`, size: 16 }),
+                      }),
+                    ],
+                  }),
+            ],
+          },
+          t.pcId,
+        );
+      }),
+      (0, Z.jsx)(`p`, {
+        className: `text-xs`,
+        children: `O computador precisa estar com o WhatsApp Web no número da equipe. Depois de liberado, ele entra em alguns segundos (o PC do gerente precisa estar com o WhatsApp Web aberto).`,
+      }),
+    ],
+  });
+}
 // 1.2.0: abre a conversa do contato na aba do WhatsApp Web (o mini painel de lá faz a troca).
 async function aaAbrirConversa(e) {
   try {
@@ -24738,7 +24848,17 @@ function D0({ opts: t }) {
               );
             }),
           }),
-          A &&
+          !n.setor &&
+            n.waiting.length > 0 &&
+            (0, Z.jsx)(aaPedidosEntrada, {
+              waiting: n.waiting,
+              state: D,
+              full: A,
+              onAdmit: (e, t) => r({ t: `admitPc`, pcId: e, sellerId: t }),
+              onDecline: (e) => r({ t: `declinePc`, pcId: e }),
+            }),
+          n.setor &&
+            A &&
             n.waiting.length > 0 &&
             (0, Z.jsxs)(`div`, {
               role: `status`,
