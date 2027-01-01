@@ -14267,31 +14267,39 @@ Error generating stack: ` +
       bg: `#F7F9FC`,
       text: `#1F2937`,
     },
-    salvia: {
-      primary: `#4A7563`,
-      accent: `#D9B98C`,
-      bg: `#F6F8F6`,
-      text: `#22302A`,
-    },
-    lavanda: {
-      primary: `#6A5DC0`,
-      accent: `#F4B8A0`,
-      bg: `#F8F7FD`,
-      text: `#2B2540`,
-    },
     petroleo: {
       primary: `#1F5F6B`,
       accent: `#F2C48D`,
       bg: `#F5F8F8`,
       text: `#17323A`,
     },
+    // 1.2.0: Sálvia e Lavanda saíram; entraram dois tons escuros e um azul neon.
+    grafite: {
+      primary: `#2E3440`,
+      accent: `#88C0D0`,
+      bg: `#F4F5F7`,
+      text: `#1B1F27`,
+    },
+    noite: {
+      primary: `#1B2A4E`,
+      accent: `#E0B354`,
+      bg: `#F4F6FA`,
+      text: `#121A2E`,
+    },
+    neon: {
+      primary: `#0A6CFF`,
+      accent: `#22D3EE`,
+      bg: `#F3F8FF`,
+      text: `#0B1530`,
+    },
   },
-  v = [`brisa`, `salvia`, `lavanda`, `petroleo`],
+  v = [`brisa`, `petroleo`, `grafite`, `noite`, `neon`],
   y = {
     brisa: `Brisa`,
-    salvia: `Sálvia`,
-    lavanda: `Lavanda`,
     petroleo: `Azul petróleo`,
+    grafite: `Grafite`,
+    noite: `Azul noite`,
+    neon: `Azul neon`,
   };
 function b(e, t = document.documentElement) {
   let n = _[e] ?? _.brisa;
