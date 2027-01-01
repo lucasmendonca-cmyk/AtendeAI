@@ -962,12 +962,38 @@ function an(e, t, n) {
   }
   return ((o.rev += 1), (o.updatedAt = n.now), o);
 }
+// 1.2.0: contato com dono que não existe mais (vendedor excluído em versão antiga ou por sincronia
+// atrasada) ficava "atendido por outro vendedor" para todo mundo. O gerente devolve para a fila.
+function aaSemDonoOrfaos(e, t = A()) {
+  let n = new Set(e.sellers.map((e) => e.id)),
+    r = Object.values(e.leads).filter((e) => e.ownerId && !n.has(e.ownerId));
+  if (!r.length) return e;
+  let i = structuredClone(e);
+  for (let e of r) {
+    let n = i.leads[e.id];
+    n.history.push({
+      at: t,
+      type: `transferido`,
+      from: n.ownerId,
+      to: null,
+      reason: `Vendedor não existe mais`,
+    });
+    n.ownerId = null;
+    delete n.conclusion;
+  }
+  return ((i.rev += 1), (i.updatedAt = t), i);
+}
 function on(e, t, n, r = A()) {
   let i = structuredClone(e);
   n === null || (n !== t && i.sellers.some((e) => e.id === n)) || (n = null);
   let a = E(i);
   for (let e of Object.values(i.leads)) {
-    if (e.ownerId !== t || s(a, e.stage)) continue;
+    if (e.ownerId !== t) continue;
+    if (s(a, e.stage)) {
+      // 1.2.0: contato já concluído não volta para a fila, mas também não fica com dono inexistente.
+      e.ownerId = n;
+      continue;
+    }
     ((e.ownerId = n),
       delete e.conclusion,
       e.history.push({
@@ -2844,11 +2870,16 @@ async function Wi(e) {
 async function Gi(e) {
   await j.notes.delete(e);
 }
+function aaAvisarRespostas() {
+  try {
+    chrome.runtime.sendMessage({ t: `aa:respostas` }).catch(() => {});
+  } catch {}
+}
 async function Ki(e) {
-  await j.quickReplies.put(e);
+  (await j.quickReplies.put(e), aaAvisarRespostas());
 }
 async function qi(e) {
-  await j.quickReplies.delete(e);
+  (await j.quickReplies.delete(e), aaAvisarRespostas());
 }
 async function Ji() {
   return j.quickReplies.orderBy(`order`).toArray();
@@ -3213,7 +3244,8 @@ function wa(e) {
 var Ta = `Já existe um gerente ativo nesta pasta.`,
   Ea = `O acesso de gerente deste setor foi recuperado em outro computador. Este computador não é mais o gerente.`,
   Da = (e) => Math.max(3e5, 6 * e),
-  Oa = (e) => 3 * e + 1e4,
+  // 1.2.0: o Drive leva de segundos a minutos para sincronizar; só considera o gerente offline após 3 min sem sinal.
+  Oa = (e) => Math.max(18e4, 3 * e + 1e4),
   ka = {
     transferir: !0,
     moverFunil: !0,
@@ -3767,6 +3799,8 @@ function Ba(e) {
       c !== f && ((x.metaDirty = !0), (o = f = c), await z(o));
       let l = ne(f, e.now());
       l !== f && ((x.metaDirty = !0), (o = f = l), await z(o));
+      let aaO = aaSemDonoOrfaos(f, a());
+      aaO !== f && ((x.metaDirty = !0), (o = f = aaO), await z(o));
     }
     if (y && !S.size && !x.metaDirty) {
       (Pe(), await z(o));
@@ -6006,7 +6040,7 @@ async function Mc(e) {
 }
 var Nc = `Licença do setor vencida — fale com o gerente.`,
   Pc = `Aguardando o gerente ativar a licença do setor.`,
-  Fc = `Este PC ainda não foi liberado pelo gerente.`,
+  Fc = `Este PC ainda não foi liberado na equipe. Abra o WhatsApp Web: o painel da AtendeAI mostra o motivo e o que fazer.`,
   Ic = `A licença do setor não confere com o PC do gerente — fale com o gerente.`;
 async function Lc(e) {
   let {

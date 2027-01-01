@@ -22932,7 +22932,7 @@ function r0({ status: e }) {
             ],
           }),
         t &&
-          e?.message === `Este PC ainda não foi liberado pelo gerente.` &&
+          e?.message === `Este PC ainda não foi liberado na equipe. Abra o WhatsApp Web: o painel da AtendeAI mostra o motivo e o que fazer.` &&
           (0, Z.jsx)(n0, { folder: t }),
       ],
     })

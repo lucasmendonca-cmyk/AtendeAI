@@ -3732,6 +3732,27 @@ function Ar({ sync: t }) {
       Ge());
   }, [U, Ge]),
     (0, q.useEffect)(() => {
+      // 1.2.0: resposta rápida aceita (Ideias) ou editada no painel geral aparece aqui sem F5.
+      let e = (e) => {
+          e?.t === `aa:respostas` && Ge();
+        },
+        t = () => {
+          document.visibilityState === `visible` && Ge();
+        };
+      try {
+        chrome.runtime.onMessage.addListener(e);
+      } catch {}
+      return (
+        document.addEventListener(`visibilitychange`, t),
+        () => {
+          try {
+            chrome.runtime.onMessage.removeListener(e);
+          } catch {}
+          document.removeEventListener(`visibilitychange`, t);
+        }
+      );
+    }, [Ge]),
+    (0, q.useEffect)(() => {
       r.state && U();
     }, [r.state, U]),
     (0, q.useEffect)(() => {
@@ -4253,11 +4274,8 @@ function Ar({ sync: t }) {
         );
     } catch {}
   }, [B, z, o, u, s, c, r.state, at]);
-  if (R?.blocked)
-    return (0, $.jsx)(bn, {
-      status: R,
-      onOpen: () => void M({ t: `app:open`, page: `licenca` }),
-    });
+  // 1.2.0: problema de acesso (removido, número diferente, aguardando) aparece antes da licença:
+  // o vendedor sem acesso também fica sem licença, e a tela de licença escondia o "Pedir para entrar de novo".
   if (!H.ok)
     return (0, $.jsx)(Or, {
       access: H,
@@ -4270,8 +4288,13 @@ function Ar({ sync: t }) {
         t.client?.requestRejoin();
       },
       rejoin:
-        o === `gerente` ? null : r.status?.setor === !1 ? `pedido` : `codigo`,
+        o === `gerente` ? null : r.status?.setor === !0 ? `codigo` : `pedido`,
       onCode: () => void M({ t: `app:open`, page: `licenca` }),
+    });
+  if (R?.blocked)
+    return (0, $.jsx)(bn, {
+      status: R,
+      onOpen: () => void M({ t: `app:open`, page: `licenca` }),
     });
   let J = ce.find((e) => e.chatId === z)?.name ?? ``,
     Jt = !!z && A(z),
