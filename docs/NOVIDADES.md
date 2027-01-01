@@ -3,6 +3,24 @@
 Fonte da página https://lucasmendonca.ia.br/atendeai/novidades/ (gerada pelo build_novidades.py).
 Mais nova em cima. Escrito para o cliente.
 
+## 1.2.0 — 01/01/2027
+**Novidades**
+- Entrar na equipe ficou simples: na tela inicial, "Sou o gerente: criar equipe" ou "Entrar numa equipe". Sem código. Setores e códigos continuam, numa opção avançada.
+- O computador novo pede para entrar e o gerente libera em Vendedores: como vendedor novo ou num cadastro já feito (ex.: "Liberar como Lucas2"), ou recusa. O mini painel do gerente avisa quando tem pedido.
+- Pendências em cards no mini painel: mostram contato, prazo e situação. Um clique abre a conversa e as ações (resolver, editar; o gerente aprova ou recusa).
+- Página de Pendências com filtros (vendedor, situação, busca) e grupos: Atrasadas, Aguardando aprovação, Recusadas e No prazo.
+- O vendedor resolve e edita as próprias pendências, no mini painel e no painel geral. O gerente aprova ou recusa, como antes.
+- Campo Vendedor na aba Lead: mudou o nome, mudou o dono do contato. A permissão agora é uma só, "Trocar o vendedor do contato", com alcance "só os meus" ou "qualquer contato".
+- Papel Supervisor: um vendedor que ajuda o gerente no dia a dia (aprova pendências, cuida do funil, dos kits e dos vendedores). Bot, liberação de computadores e licença ficam no PC do gerente.
+- Novos temas: Grafite, Azul noite e Azul neon. Sálvia e Lavanda saíram.
+
+**Correções**
+- O aviso "Gerente offline" não aparece mais à toa: só depois de 3 minutos sem sinal do gerente.
+- Computador removido não fica mais preso na tela de licença: aparece "Pedir para entrar de novo".
+- Avisos claros no computador que ainda não entrou (número diferente, aguardando liberação, removido).
+- Contatos que ficaram com um vendedor que não existe mais voltam para a fila.
+- Resposta rápida aceita em Ideias aparece na hora, sem apertar F5.
+
 ## 1.1.0 — 30/12/2026
 **Novidades**
 - Página Bot reunida num só lugar, com: liga/desliga, horário próprio do bot (ou 24 horas), mensagem de fora do horário enviada uma vez por período, pausa quando o vendedor assume a conversa, menus e um teste do fluxo que não envia nada.
