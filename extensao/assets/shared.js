@@ -14280,26 +14280,39 @@ Error generating stack: ` +
       bg: `#F4F5F7`,
       text: `#1B1F27`,
     },
-    noite: {
-      primary: `#1B2A4E`,
-      accent: `#E0B354`,
-      bg: `#F4F6FA`,
-      text: `#121A2E`,
+    // 1.2.0: temas totalmente escuros (fundo, painéis e cards escuros).
+    meianoite: {
+      primary: `#38BDF8`,
+      accent: `#818CF8`,
+      bg: `#0B1220`,
+      text: `#E2E8F0`,
+      dark: !0,
+      surface: `#0F172A`,
+      surface2: `#1E293B`,
+      border: `#334155`,
+      muted: `#94A3B8`,
+      onPrimary: `#0B1220`,
     },
-    neon: {
-      primary: `#0A6CFF`,
-      accent: `#22D3EE`,
-      bg: `#F3F8FF`,
-      text: `#0B1530`,
+    vulcao: {
+      primary: `#F97316`,
+      accent: `#FBBF24`,
+      bg: `#0A0A0A`,
+      text: `#F5F5F5`,
+      dark: !0,
+      surface: `#141414`,
+      surface2: `#1F1F1F`,
+      border: `#333333`,
+      muted: `#A3A3A3`,
+      onPrimary: `#0A0A0A`,
     },
   },
-  v = [`brisa`, `petroleo`, `grafite`, `noite`, `neon`],
+  v = [`brisa`, `petroleo`, `grafite`, `meianoite`, `vulcao`],
   y = {
     brisa: `Brisa`,
     petroleo: `Azul petróleo`,
     grafite: `Grafite`,
-    noite: `Azul noite`,
-    neon: `Azul neon`,
+    meianoite: `Meia-noite (escuro)`,
+    vulcao: `Vulcão (escuro)`,
   };
 function b(e, t = document.documentElement) {
   let n = _[e] ?? _.brisa;
@@ -14307,6 +14320,15 @@ function b(e, t = document.documentElement) {
     t.style.setProperty(`--aa-accent`, n.accent),
     t.style.setProperty(`--aa-bg`, n.bg),
     t.style.setProperty(`--aa-text`, n.text));
+  if (n.dark) {
+    (t.setAttribute(`data-aa-escuro`, ``),
+      t.style.setProperty(`--aa-surface`, n.surface),
+      t.style.setProperty(`--aa-surface2`, n.surface2),
+      t.style.setProperty(`--aa-border`, n.border),
+      t.style.setProperty(`--aa-muted`, n.muted),
+      t.style.setProperty(`--aa-on-primary`, n.onPrimary),
+      (t.style.colorScheme = `dark`));
+  } else (t.removeAttribute(`data-aa-escuro`), (t.style.colorScheme = ``));
 }
 function x(e) {
   return v[(v.indexOf(e) + 1) % v.length];

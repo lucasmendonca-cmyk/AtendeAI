@@ -12,7 +12,7 @@ Mais nova em cima. Escrito para o cliente.
 - O vendedor resolve e edita as próprias pendências, no mini painel e no painel geral. O gerente aprova ou recusa, como antes.
 - Campo Vendedor na aba Lead: mudou o nome, mudou o dono do contato. A permissão agora é uma só, "Trocar o vendedor do contato", com alcance "só os meus" ou "qualquer contato".
 - Papel Supervisor: um vendedor que ajuda o gerente no dia a dia (aprova pendências, cuida do funil, dos kits e dos vendedores). Bot, liberação de computadores e licença ficam no PC do gerente.
-- Novos temas: Grafite, Azul noite e Azul neon. Sálvia e Lavanda saíram.
+- Novos temas: Grafite (claro) e dois totalmente escuros, Meia-noite e Vulcão. Sálvia e Lavanda saíram.
 
 **Correções**
 - O aviso "Gerente offline" não aparece mais à toa: só depois de 3 minutos sem sinal do gerente.

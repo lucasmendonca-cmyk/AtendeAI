@@ -335,3 +335,47 @@ textarea::placeholder {
 .aa-pgroup { font-size: 0.75rem; color: #4b5563; margin: 0.75rem 0 0.25rem; display: flex; align-items: center; gap: 0.35rem; }
 .aa-prow { display: flex; align-items: center; gap: 0.5rem; padding: 0.5rem 0; border-top: 1px solid #e5e7eb; }
 .aa-prow-main { flex: 1; min-width: 0; }
+
+/* 1.2.0: temas escuros (Meia-noite e Vulcão). O atributo data-aa-escuro fica no <html>
+   e troca as cores claras fixas das telas pelas do tema. */
+[data-aa-escuro] body, [data-aa-escuro] .bg-surface { background: var(--aa-bg) !important; color: var(--aa-text) !important; }
+[data-aa-escuro] .bg-white, [data-aa-escuro] .bg-gray-50, [data-aa-escuro] .bg-slate-50,
+[data-aa-escuro] .aa-pcard, [data-aa-escuro] .aa-pbtn, [data-aa-escuro] dialog { background-color: var(--aa-surface) !important; color: var(--aa-text); }
+[data-aa-escuro] .bg-gray-100, [data-aa-escuro] .bg-gray-200, [data-aa-escuro] .hover\:bg-gray-100:hover,
+[data-aa-escuro] .hover\:bg-gray-50:hover, [data-aa-escuro] .aa-pcard-head:hover, [data-aa-escuro] .aa-pbtn:hover:not(:disabled),
+[data-aa-escuro] .aa-tag-neutral { background-color: var(--aa-surface2) !important; }
+[data-aa-escuro] .text-gray-900, [data-aa-escuro] .text-gray-800, [data-aa-escuro] .text-gray-700,
+[data-aa-escuro] .text-ink, [data-aa-escuro] .text-black { color: var(--aa-text) !important; }
+[data-aa-escuro] .text-gray-600, [data-aa-escuro] .text-gray-500, [data-aa-escuro] .text-gray-400,
+[data-aa-escuro] .aa-pcard-text, [data-aa-escuro] .aa-pgroup, [data-aa-escuro] .aa-tag-neutral { color: var(--aa-muted) !important; }
+[data-aa-escuro] .border-gray-100, [data-aa-escuro] .border-gray-200, [data-aa-escuro] .border-gray-300,
+[data-aa-escuro] .border, [data-aa-escuro] .aa-pcard, [data-aa-escuro] .aa-pbtn, [data-aa-escuro] .aa-prow,
+[data-aa-escuro] .divide-y > * { border-color: var(--aa-border) !important; }
+[data-aa-escuro] .aa-pcard-open { border-color: var(--aa-primary) !important; }
+[data-aa-escuro] input, [data-aa-escuro] select, [data-aa-escuro] textarea {
+  background-color: var(--aa-surface2) !important; color: var(--aa-text) !important; border-color: var(--aa-border) !important; }
+[data-aa-escuro] input::placeholder, [data-aa-escuro] textarea::placeholder { color: var(--aa-muted) !important; }
+[data-aa-escuro] option { background: var(--aa-surface); color: var(--aa-text); }
+[data-aa-escuro] .bg-primary, [data-aa-escuro] .bg-primary * { color: var(--aa-on-primary) !important; }
+[data-aa-escuro] .text-white.bg-primary { color: var(--aa-on-primary) !important; }
+[data-aa-escuro] .bg-amber-50 { background-color: #3b2a0a !important; color: #fde68a !important; }
+[data-aa-escuro] .border-amber-300, [data-aa-escuro] .border-amber-200 { border-color: #78350f !important; }
+[data-aa-escuro] .text-amber-900, [data-aa-escuro] .text-amber-800 { color: #fde68a !important; }
+[data-aa-escuro] .bg-red-50 { background-color: #3f1212 !important; }
+[data-aa-escuro] .text-red-700, [data-aa-escuro] .text-red-600 { color: #fca5a5 !important; }
+[data-aa-escuro] .bg-green-50, [data-aa-escuro] .bg-emerald-50 { background-color: #0f2e1d !important; }
+[data-aa-escuro] .text-green-700, [data-aa-escuro] .text-emerald-700 { color: #86efac !important; }
+[data-aa-escuro] .bg-blue-50 { background-color: #10203d !important; }
+[data-aa-escuro] .text-blue-700 { color: #93c5fd !important; }
+[data-aa-escuro] .aa-tag-danger { background: #7f1d1d; color: #fecaca; }
+[data-aa-escuro] .aa-tag-warn { background: #78350f; color: #fde68a; }
+[data-aa-escuro] .aa-tag-info { background: #1e3a8a; color: #bfdbfe; }
+[data-aa-escuro] .aa-tag-ok { background: #14532d; color: #bbf7d0; }
+[data-aa-escuro] .shadow, [data-aa-escuro] .shadow-md, [data-aa-escuro] .shadow-lg { box-shadow: 0 2px 10px rgba(0,0,0,.5) !important; }
+[data-aa-escuro] ::-webkit-scrollbar-thumb { background: var(--aa-border); }
+/* Menu lateral no escuro: fundo do tema, item atual com a cor de destaque. */
+[data-aa-escuro] nav.bg-primary { background: var(--aa-surface) !important; border-right: 1px solid var(--aa-border); }
+[data-aa-escuro] nav.bg-primary, [data-aa-escuro] nav.bg-primary * { color: var(--aa-text) !important; }
+[data-aa-escuro] nav.bg-primary a[aria-current="page"] { background: var(--aa-primary) !important; }
+[data-aa-escuro] nav.bg-primary a[aria-current="page"], [data-aa-escuro] nav.bg-primary a[aria-current="page"] * { color: var(--aa-on-primary) !important; }
+[data-aa-escuro] nav.bg-primary a:not([aria-current="page"]):hover { background: var(--aa-surface2) !important; }
